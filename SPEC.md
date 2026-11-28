@@ -7269,8 +7269,11 @@ holder**:
    is no export fn. In a program C may call back (X12) - one giving an export fn to a C function (X13), built as a
    library (X14), or linking C of its own that may name one (a `.c` import, a `link`, X9, X21) - each export fn C may
    call is a task's code: C may call it from a thread of its own, beside any of the program's code, with no join
-   waiting for it, so where one reaches a global, or calls code not known, nothing is freed early, and else what its
-   code lets go of on storage it did not build keeps. `os.RunOnStack`'s function, run on a thread of its own while the
+   waiting for it, so where one calls code not known nothing is freed early; where one reaches a global, every place
+   that global may reach keeps (judged as a join's tasks reaching a global are); and what its code lets go of on
+   storage it did not build keeps. A call of C there that may call an export fn back (all C but the C library's
+   input and output, text, memory and time functions) is a call of each export fn C may call: it lets go of what they
+   let go of, and of anything only where one may. `os.RunOnStack`'s function, run on a thread of its own while the
    call waits and nothing beside it, is the call `f()` would be;
 4. nothing it holds, nor anything built where it lives - an instance a constructor builds and no reference takes
    (O16) among it - is an instance whose destructor is still to run (O15) - but a value held by value, ended where its holder lets go of it, is reclaimed right after its destructor runs, where
@@ -9556,6 +9559,15 @@ evaluator, all running the same releases, agree on - shows as an output that dif
 `-memory` beside `-free late` lists no place: nothing is decided. A word after `-free` that is neither is
 an error.
 
+**B18c (memory that does not grow).** `f.Keeps`, a fact of function `f` (G42), says whether `f`, with all it may
+call, keeps storage it lets go of in code that runs again - a B18 row of a place kept, a gap, or storage a loop's turn
+builds that no place lets go of - until a scope closes. It reads `false`, a claim every build proves once early
+freeing is decided: where a row of a place kept lies in code `f` may run (for `main`, the whole program), the build
+prints those rows, with their notes, and fails at the read with `error[B18c]: F keeps what it lets go of in code that
+runs again (N places, each named above), so its memory may grow with every turn - the assert promises it does not`.
+So `assert not main.Keeps` in a program that runs for long - a server, a service - makes "its memory does not grow
+with its turns" a guarantee each build checks, at compile time only: the program is refused where it is not.
+
 **B19 (fuzzing).** `test -fuzz NAME FILE` fuzzes one test of one file: the test NAME names - as a word of B3a's
 names a test, by its target, its target's type or text of its description; naming none, or several, is an error at
 the build - built with libFuzzer (clang's `-fsanitize=fuzzer`, every object of the build compiled for its coverage) and
@@ -10933,6 +10945,7 @@ none at its end, while one an error may leave with before the hand-on does):
 | `Terminates` | **always end**: every loop of it is a for-in over an array or a range (a count known before the loop starts), it is not recursive, and nothing of it waits or calls C not known to return |
 | `Pure` | **write nothing but through its `mut` reference parameters**, as T21c's `pure` says |
 | `Returns` | **always come back**: `Terminates`, and no ending it writes (a `noreturn` call, `unreachable`, `!`, an `assert`), as T21c's `returns` says |
+| `Keeps` | keep storage it lets go of in code that runs again until a scope closes (B18c): read as `false`, a claim each build proves once early freeing is decided, failing where it does not hold |
 
 **`Allocates` counts the ways that run on, never a failing one**: code that runs only where the function fails - a
 block every way through which ends in an error raised (R3, R3a) or an ending (`unreachable`, a `noreturn` call), or

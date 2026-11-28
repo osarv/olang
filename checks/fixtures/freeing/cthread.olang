@@ -1,0 +1,46 @@
+import "std/io"
+
+# O8d condition 3 for C's threads: an export fn given to C (pthread_create) runs on a thread of C's beside anything, so
+# what a global its code reaches may reach keeps - the counter it adds to, the Vec global it reads - but nothing else:
+# a Vec local and a text field given a new value each turn free what they let go of (before, an export fn reaching any
+# global stopped every early freeing in the program: 600 MB kept over 200,000 turns)
+N I64 = 200000
+
+extern {
+    fn pthread_create(t mut Array<U64>&, attr U64, start extern fn&(arg U64) U64, arg U64) I32
+    fn pthread_join(t U64, out U64) I32
+}
+
+Done mut I64 = 0
+Seen mut Vec<I64> = Vec<I64>()
+
+export fn olang_count(arg U64) U64 {
+    Done = Done + I64(arg) + Seen.Len()
+    return 0
+}
+
+type Doc struct(text String) {
+    text
+}
+
+fn mk(k I64) Vec<I64> {
+    v := Vec<I64>()
+    for i in range 100: v.Push(i + k)
+    return v
+}
+
+fn main() {
+    Seen.Push(1)
+    th := Array<U64>(1)
+    if pthread_create(th, 0, olang_count, 2) != 0: return
+    pthread_join(th[0], 0)
+    v := mk(0)
+    d := Doc("start")
+    t := 0
+    for k in range N {
+        v = mk(k)
+        d.text = "turn " + $k
+        t += v[99]
+    }
+    io.PutLn($t + " " + $Done + " " + $d.text.Len())!
+}

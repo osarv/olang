@@ -357,6 +357,8 @@ type Effects struct(P mut generic.Program&, Bodies Vec<mut typed.Body&>) {
     whySp source.Span = source.Span(-1, -1)
     whyText String = ""
     dtorsNoted Bool = false
+    exports Vec<I64>              # the export fns' bodies C may call (exportBodies), once exportsSet
+    exportsSet Bool = false
     ownC I64 = -1                 # whether the program links C of its own and has an export fn (cMayCallBack), -1 unknown
     dtorOf Map<types.TypeId, I64> # by type: its destructor's body (C9)
     shapes Map<I64, I64>          # by function type: ExclusiveShapes's mask, which its type alone decides
@@ -433,6 +435,21 @@ fn (e mut Effects&) cMayCallBack() Bool {
     return e.ownC == 1
 }
 
+# the bodies of the export fns C may call (X12-X14, as free.olang's handedToC): built as a library, given to C, or with
+# C of the program's own linked
+fn (e mut Effects&) exportBodies() Vec<I64> {
+    if e.exportsSet: return e.exports
+    e.exportsSet = true
+    for b in range e.Bodies.Len() {
+        of := e.Bodies[b].Of
+        if of != typed.BodyOf.Fn: continue
+        fi := e.P.InstanceFn(of.instance)
+        if not e.P.FnDecl(fi).Export: continue
+        if e.P.L.SharedLib or e.P.L.HandedToC.Has(fi) or e.P.L.LinksOwnC(): e.exports.Push(b)
+    }
+    return e.exports
+}
+
 fn (e Effects&) hasExport() Bool {
     for body in e.Bodies {
         of := body.Of
@@ -453,6 +470,13 @@ fn (e mut Effects&) Of(b I64) Facts {
     if e.state[b] < 2: e.visit(b)
     if e.callsOf[b] == 0: return e.whole[b]
     return e.named(b)
+}
+
+# what body b does itself, not counting what it calls (once settled)
+fn (e mut Effects&) OwnOf(b I64) Facts {
+    if b < 0 or b >= e.Bodies.Len(): return e.Of(b)
+    e.Of(b)
+    return e.own[b]
 }
 
 # a settled body's facts with each call through one of its slots counted by the slot's type's bound
@@ -2317,9 +2341,11 @@ fn (e mut Effects&) extern(f I64) {
     # C may call the program's export fns before it returns (X13), and they may do anything: where C may call one back
     # (cMayCallBack), a C call is not known - but the runtime's own, those known to return at once, and the C library's
     # input and output, text, memory and time functions, which call nothing back (typed.NoCallbackExtern)
+    # - and those export fns are the program's own code, followed: the C call is taken to call each of them (Back),
+    # so what they may do is what it may do, not anything
     if e.cMayCallBack() and not name.StartsWith("__olang_") and not quickC(name) and not typed.NoCallbackExtern(name) {
-        e.cur.Unknown = true
         e.cur.Back = true
+        for x in e.exportBodies(): e.curCalls.Push(x)
     }
     bit := capOf(name)
     if bit != 0: e.cap(bit)

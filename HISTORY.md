@@ -44509,3 +44509,24 @@ element, both shapes) grew 345 MB before and stays under 8 MB; oagent's Log.File
 over 300 calls and now 44 kB. A plain `for o in l.Ops` or `o := l.Ops[i]` copied into the loop's or the local's own
 block already, and does.
 
+## 2026-11-28: C threads keep what they reach, and memory that does not grow is a guarantee a program asserts (O8d, B18c; the user's call for the guarantee)
+
+The user, after the OAgent Pi core kept leaking through three rounds of fixes: "The fact that O-line doesn't free
+memory well enough is a really big problem. And this has to be solved in general, not just every bug has to be
+squashed", then "this has to be a guarantee". `olang build -memory core/main.olang` said why: 501 places let go of
+storage in code that runs again, 0 freed. The core hands its request worker (an export fn) to `pthread_create`, and the
+worker calls OpenSSL. Two rules made that stop all early freeing: a C call in a program C may call back was taken to
+do anything (effects' `Unknown` and `Back`), and an export fn reaching any global made every place keep (`taskAll`).
+
+Both were coarser than condition 3 needs. C reaches the program's storage only through the export fns it may call and
+the references it is given, so a C call that may call back is now a call of each such export fn (`effects.extern`
+pushes their bodies as callees; free's walk lets go of what they let go of, and of anything only where one may); and
+an export fn reaching a global keeps what that global may reach, judged by the walk a join's tasks already use
+(`globReachOf`), its own let-goes keeping as a task's do. The core then frees 174 of 513 places; its tests pass.
+checks' freeing cthread: a pthread worker reaching two globals beside a Vec local and a text field given new values
+each turn - flat, with `-free late` and `-sanitize` agreeing.
+
+The guarantee is B18c: `f.Keeps` reads false and the build proves it once early freeing is decided, failing at the
+read with each kept row printed. Declared per program (`assert not main.Keeps`) rather than for every build: a batch
+program such as the compiler ends, and refusing it gains nothing; long-running programs declare it. Asked of the user
+(per program or for every program); per program meanwhile, kept a one-line switch. checks' cases keepsref, keepsfree.

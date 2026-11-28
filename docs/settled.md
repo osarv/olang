@@ -1122,7 +1122,13 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   instances held in elements (2.4, wt-o23bi); through a reference held in a field, per declaration. The pin and per-value views rooted at a parameter, field or global:
   not built, kept so (the user, 2026-11-26).
   A let-go the compiler does not follow is a gap:
-  `-memory` names it and `-memory -check` (B18a; `-check` alone in a build) fails the build on it. **Captures and local copies
+  `-memory` names it and `-memory -check` (B18a; `-check` alone in a build) fails the build on it. **Memory that does
+  not grow (2026-11-28, the user: "this has to be a guarantee"; B18c):** `assert not main.Keeps` (any function's
+  `Keeps`, G42) fails the build on every place kept, gap or turn row in code that function may run - declared by a
+  program, not the default (switched on for all by treating main as asserted in `keepsAsserted`). **C's threads and
+  C calls (2026-11-28, mine; O8d condition 3):** an export fn C may call keeps what a global it reaches may reach
+  (globReach), not every place; a C call that may call back is a call of each export fn - an OAgent core using
+  OpenSSL from a pthread freed nothing (501 places) and frees 174. **Captures and local copies
   (2026-11-21, mine; docs/freeing.md):** a value a lambda captures is the lambda's own copy, its parts split, made in
   the innermost scope open where a lambda held in the frame is made (before, the frame's scope: one copy a turn for the
   run); a plain local given a copy of a Vec of structs or a field of a view call's value has its parts split too; a

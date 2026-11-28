@@ -728,6 +728,12 @@ fn freeing(r mut report&) ? Failed {
         try r.expect(outOf(dir) == part[i], $p + " interpreted output", dir)
         try late(r, dir, p, "200", part[i])
     }
+    # (cthread: an export fn given to pthread_create, reaching globals, keeps only what they may reach - a Vec local
+    # and a text field given new values each turn free at once (600 MB where it stopped every early freeing); C's
+    # function pointer keeps the evaluator out: built, -free late and -sanitize agree)
+    try r.expect(sh(dir, "\"$OLANG\" build -memory -check cthread.olang > out.txt 2>&1") == 0 and outOf(dir).Contains(", 0 keep it"), "cthread frees at once", dir)
+    try r.expect(sh(dir, "(ulimit -v 65536 && ./build/cthread) > out.txt 2>&1") == 0 and outOf(dir) == "20019700000 3 11\n", "cthread under 64 MB", dir)
+    try late(r, dir, "cthread", "300", "74550 3 8\n")
     # (closurekept with M=4: such a local also given to a call, `apply(e)`, which is not followed there - every turn's
     # closure is built where that local lives: -check names the call; the oracles agree)
     try r.expect(sh(dir, "\"$OLANG\" build -memory -check -define M=4 closurekept.olang > out.txt 2>&1") != 0 and outOf(dir).Contains("closurekept.olang:40:18: the closure a call makes keeps until its scope closes"), "closurekept M=4 -memory -check names the kept closure", dir)
