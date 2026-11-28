@@ -44509,3 +44509,17 @@ element, both shapes) grew 345 MB before and stays under 8 MB; oagent's Log.File
 over 300 calls and now 44 kB. A plain `for o in l.Ops` or `o := l.Ops[i]` copied into the loop's or the local's own
 block already, and does.
 
+
+### Grouped byte dots on AVX2 without VNNI (2026-11-28)
+
+**What.** `x += (a4 * w).Sum<I32>(4)` (LaneDots over bytes) on a target with AVX2 but no VNNI - an office laptop at
+x86-64-v3 - fell to the plain sum, which LLVM scalarised into a long run of vpinsrb: oann's 4- and 8-bit decoding
+without AMX was bound by it. Now a 256-bit step is a helper `olang_dpbwd.<u|s><u|s>`: the 32 bytes of each operand
+widened to 16 bits (zero or sign by the element tag), each half multiplied and pairwise summed by vpmaddwd, the even
+and odd I32 lanes shuffled together and added to the accumulator - vpdpbusd's result exactly (the 16-bit products
+cannot overflow vpmaddwd's pair sum, since one operand is a byte widened from U8 and the other from I8).
+
+**Why.** Measured in oann (Qwen3-1.7B, 4 cores, x86-64-v3): 8-bit decoding 3.5 -> 5.3 tokens/s, 4-bit 4.1 -> 6.3.
+
+**Where.** `emit.olang` `laneDotsFn` (Wide when avx2 without VNNI), `wdStepBody`, `ints`; `laneDotForm.Wide`. Tested
+by tests/lanes.olang at the default, x86-64-v3 and x86-64-v2 targets and under OLANG_EVALUATE.

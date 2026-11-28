@@ -6225,18 +6225,53 @@ fn (e mut Emitter&) laneDotsFn(ux Bool, uy Bool, tags laneTags) String {
     d.Uy = uy
     if ux and not uy and width == 512 and e.feature("avx512vnni"): d.Dp = 512
     else if ux and not uy and width >= 256 and (e.feature("avxvnni") or e.feature("avx512vnni") and e.feature("avx512vl")): d.Dp = 256
+    else if width >= 256 and e.feature("avx2") {
+        d.Dp = 256
+        d.Wide = true
+    }
     d.L = d.Dp / 32
     d.Tags = tags
-    name := $"olang_lanedots." + $("dp" if d.Dp > 0 else "w") + $d.Dp + "." + $("u" if ux else "s") + $("u" if uy else "s") +
+    name := $"olang_lanedots." + $("dp" if d.Dp > 0 and not d.Wide else ("wd" if d.Wide else "w")) + $d.Dp + "." + $("u" if ux else "s") + $("u" if uy else "s") +
         $tags.Suffix()
     if e.has(name): return name
-    if d.Dp > 0 {
+    if d.Wide {
+        wd := "llvm.x86.avx2.pmadd.wd"
+        e.declare(wd, "<8 x i32> @" + wd + "(<16 x i16>, <16 x i16>)")
+        step := $"olang_dpbwd." + $("u" if ux else "s") + $("u" if uy else "s")
+        if not e.has(step): e.item(step, HomeShared, wdStepBody(step, ux, uy))
+    } else if d.Dp > 0 {
         vt := $"<" + $d.L + " x i32>"
         dp := $"llvm.x86.avx512.vpdpbusd." + $d.Dp
         e.declare(dp, $vt + " @" + $dp + "(" + $vt + ", " + $vt + ", " + $vt + ")")
     }
     e.item(name, HomeShared, laneDotsBody(name, d))
     return name
+}
+
+# AVX2's step of a LaneDots helper without VNNI: 32 bytes of p and of q widened to i16 (zero- or sign-extended as each
+# is unsigned or signed), adjacent pairs multiplied and added into i32 by vpmaddwd, and adjacent pair sums added into
+# the eight lanes of a: exact, as vpdpbusd (no i16 saturation, unlike vpmaddubsw)
+fn wdStepBody(name String&, ux Bool, uy Bool) String {
+    b := StringBuilder()
+    b.Push($"define linkonce_odr hidden <8 x i32> @" + $name + "(<8 x i32> %a, <8 x i32> %p, <8 x i32> %q) alwaysinline #0 {\nentry:\n")
+    for side in Array<String&>["p", "q"] {
+        ext :~ ("zext" if ux else "sext") if side == "p" else ("zext" if uy else "sext")
+        b.Push($"  %" + $side + "b = bitcast <8 x i32> %" + $side + " to <32 x i8>\n")
+        b.Push($"  %" + $side + "w = " + $ext + " <32 x i8> %" + $side + "b to <32 x i16>\n")
+        b.Push($"  %" + $side + "l = shufflevector <32 x i16> %" + $side + "w, <32 x i16> poison, <16 x i32> " + $ints(0, 16, 1) + "\n")
+        b.Push($"  %" + $side + "h = shufflevector <32 x i16> %" + $side + "w, <32 x i16> poison, <16 x i32> " + $ints(16, 16, 1) + "\n")
+    }
+    b.Push("  %sl = call <8 x i32> @llvm.x86.avx2.pmadd.wd(<16 x i16> %pl, <16 x i16> %ql)\n")
+    b.Push("  %sh = call <8 x i32> @llvm.x86.avx2.pmadd.wd(<16 x i16> %ph, <16 x i16> %qh)\n")
+    b.Push($"  %ev = shufflevector <8 x i32> %sl, <8 x i32> %sh, <8 x i32> " + $ints(0, 8, 2) + "\n")
+    b.Push($"  %od = shufflevector <8 x i32> %sl, <8 x i32> %sh, <8 x i32> " + $ints(1, 8, 2) + "\n")
+    b.Push("  %s = add <8 x i32> %ev, %od\n  %r = add <8 x i32> %a, %s\n  ret <8 x i32> %r\n}\n")
+    return b.ToString()
+}
+
+# "<n x i32> <i32 from, i32 from + step, ...>": a shuffle's mask
+fn ints(from I64, n I64, step I64) String {
+    return "<" + Array<String>[$"i32 " + $(from + i * step) for i in range n].Join(", ") + ">"
 }
 
 # the text of LaneDots helper name of form d
@@ -6246,7 +6281,9 @@ fn laneDotsBody(name String&, d laneDotForm&) String {
     if d.Dp == 0: b.Push("  br label %t\nt:\n  br label %sh\n")
     else {
         vt := $"<" + $d.L + " x i32>"
-        op := $"call " + $vt + " @llvm.x86.avx512.vpdpbusd." + $d.Dp + "(" + $vt + " %avK, " + $vt + " %pxK, " + $vt + " %qxK)"
+        f := $"olang_dpbwd." + $("u" if d.Ux else "s") + $("u" if d.Uy else "s") if d.Wide else
+            $"llvm.x86.avx512.vpdpbusd." + $d.Dp
+        op := $"call " + $vt + " @" + $f + "(" + $vt + " %avK, " + $vt + " %pxK, " + $vt + " %qxK)"
         dotsSteps(b, d.L, "i32", vt, "i8", 1, op, d.Tags)
     }
     # the groups left, one by one
@@ -6370,6 +6407,7 @@ type laneDotForm struct() {
     V I64 = 16
     L I64 = 16
     Dp I64 = 0
+    Wide Bool = false           # AVX2 without VNNI: the step widens to i16 and adds pairs (vpmaddwd), Dp 256
     Ux Bool = false
     Uy Bool = false
     Masked Bool = false
