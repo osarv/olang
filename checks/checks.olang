@@ -1471,8 +1471,11 @@ Edits := Array<Edit>[Edit("a body alone", "sed -i 's/return b.n$/return b.n * 1/
     Edit("an inferred error set grown", "sed -i 's/{ return try t.ParseInt(10) }/{\\n    if t == \"\": error Empty\\n    return " + $
          "try t.ParseInt(10)\\n}/' deep.olang", "", "deep lib", "deep.olang", "Parse")
     Edit("a scope obligation removed", "sed -i 's/a.Push(s)/a.Push(\"k\")/' deep.olang", "", "deep lib", "deep.olang", "Keep")
-    Edit("the C callback input: an export fn handed to C (G42, E31b)", "sed -i 's/^fn main() ? {/export fn olang_inc(x I64) I64 " + $
-         "{ return x + 1 }\\n\\nfn main() ? {\\n    fast.apply(olang_inc, 3)/' main.olang", "", "deep lib", "deep.olang", "work")
+    # (a C call that may call back is a call of each export fn C may call: deep's work, calling C, writes the global the
+    # export fn writes - its facts change)
+    Edit("the C callback input: an export fn handed to C (G42, E31b)", "sed -i 's/^fn main() ? {/Hits mut I64 = 0\\n\\nexport fn " + $
+         "olang_inc(x I64) I64 {\\n    Hits = Hits + x\\n    return x + 1\\n}\\n\\nfn main() ? {\\n    fast.apply(olang_inc, 3)/' main.olang", ""
+         "deep lib", "deep.olang", "work")
     Edit("a baked global's value", "sed -i 's/40 + 2/40 + 3/' deep.olang", "", "deep lib", "deep.olang", "Baked")
     Edit("a build constant", "true", "-define Baked=50 ", "deep lib", "deep.olang", "Baked")
     Edit("an embedded file", "echo two >> data.txt", "", "deep lib", "deep.olang", "Data")

@@ -179,7 +179,7 @@ OptWhat Array<String&> = Array<String&>[
     "with a notebook: goes on past a cell that failed, running the cells after it (B24)"
     "builds checked as test and -debug do (redundant with them): an index, a division or a shift the program wrote stops it with FILE:LINE:COLUMN (E16g)"
     "with -bench: runs the program N times, the later runs' output discarded, and gives the run time as the median with its spread (B19b)"
-    "early (the default) or late: late reclaims storage only as its scope closes, no let-go freeing early - an oracle for early freeing, whose output must match (B18c)"
+    "early (the default) or late: late reclaims storage only as its scope closes, no let-go freeing early - an oracle for early freeing, whose output must match (B18b)"
 ]
 
 fn modeName(m I64) String { return "scripting mode" if m == Run else $ModeWords[m] }
@@ -1402,7 +1402,7 @@ fn placement(c mut typecheck.Checker&, cfg mut build.Config&, root I64 = -1, alo
     fr.Alone = alone
     fr.Keeps = parts
     fr.Hands = hands
-    # B18c: -free late decides nothing - every place keeps until its scope closes, as a module compiled on its own does
+    # B18b: -free late decides nothing - every place keeps until its scope closes, as a module compiled on its own does
     fr.Decide(sc.Plans, -1 if cfg.Late else root)
     return fr
 }
