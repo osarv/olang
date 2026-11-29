@@ -266,6 +266,10 @@ type Rvalue enum {
     # ...the region the object reference x names was built in, or otherwise, for null and constant data: where what is
     # built through a sole place's value goes
     RegionOr(x Operand, otherwise ScopeRef)
+    # ...the region the owner's value the reference x names is built in (its anchors' region, types.Anchors), or one made
+    # in parent where it holds nothing yet: where a call building into that value through a writable reference builds
+    # (early freeing's RegionKind 4)
+    OwnerRegion(x Operand, parent ScopeRef)
     # O29: the scope the storage reference x names lives in, found while the program runs from its address - the
     # program's for storage in no chunk (a stack, a global, constant data, C's), a region read as the scope it lives in -
     # as a scope handle (an I64), which ScopeRef.Held names: where what is built through x goes
@@ -1487,7 +1491,7 @@ fn (v mut verifier&) rvalueShape(rv Rvalue) {
             v.ref(into)
         }
         case Rvalue.Region(s), Rvalue.Part(s), Rvalue.Slots(s) { v.ref(s) }
-        case Rvalue.RegionOr(x, s) {
+        case Rvalue.RegionOr(x, s), Rvalue.OwnerRegion(x, s) {
             v.operand(x)
             v.ref(s)
         }
@@ -1886,7 +1890,7 @@ fn (v mut verifier&) rvalueType(rv Rvalue) types.TypeId {
         case Rvalue.Recode(x, _, _): v.intOf(v.operandType(x), I32T, "an error code")
         case Rvalue.Text(b, _, ty): v.textType(b, ty)
         case Rvalue.Region(_), Rvalue.Part(_), Rvalue.Slots(_): I64T
-        case Rvalue.RegionOr(x, _): v.regionOrType(v.operandType(x))
+        case Rvalue.RegionOr(x, _), Rvalue.OwnerRegion(x, _): v.regionOrType(v.operandType(x))
         case Rvalue.ScopeOf(x): v.regionOrType(v.operandType(x))
         case Rvalue.ScopeOr(_, x): I64T if x == Operand.None else v.regionOrType(v.operandType(x))
         case Rvalue.ErrPush: I64T
@@ -2638,6 +2642,10 @@ fn (v mut verifier&) rvalueFlow(rv Rvalue) {
             v.reads(x)
             v.usesScope(s)
         }
+        case Rvalue.OwnerRegion(x, s) {
+            v.reads(x)
+            v.buildsIn(s)
+        }
         case Rvalue.ScopeOf(x) { v.reads(x) }
         case Rvalue.ScopeOr(s, x) {
             v.usesScope(s)
@@ -2884,6 +2892,7 @@ fn (w mut dumper&) rvalue(rv Rvalue) String {
         case Rvalue.Part(s): "part region in " + $w.ref(s)
         case Rvalue.Slots(s): "slots in " + $w.ref(s)
         case Rvalue.RegionOr(x, s): "region of " + $w.operand(x) + " or " + $w.ref(s)
+        case Rvalue.OwnerRegion(x, s): "owner region of " + $w.operand(x) + " or one in " + $w.ref(s)
         case Rvalue.ScopeOf(x): "scope of " + $w.operand(x)
         case Rvalue.ScopeOr(s, x): "scope " + $w.ref(s) + " or of " + $w.operand(x)
         case Rvalue.ErrPush: "payload push"
@@ -3478,7 +3487,7 @@ fn (f Fn&) rvMentions(rv Rvalue, uses mut Vec<LocalId>&) {
             f.refMentions(into, uses)
         }
         case Rvalue.Region(s), Rvalue.Part(s), Rvalue.Slots(s), Rvalue.Handle(s) { f.refMentions(s, uses) }
-        case Rvalue.RegionOr(x, s), Rvalue.ScopeOr(s, x) {
+        case Rvalue.RegionOr(x, s), Rvalue.ScopeOr(s, x), Rvalue.OwnerRegion(x, s) {
             f.opMentions(x, uses)
             f.refMentions(s, uses)
         }

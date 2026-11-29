@@ -4891,7 +4891,7 @@ fn (u mut scopeUse&) stmt(st mir.Stmt) {
                     u.use(into)
                 }
                 # a region's parent (O8d): its kids close with it, and its registrations go on its list (C9b)
-                case mir.Rvalue.Region(r), mir.Rvalue.Part(r), mir.Rvalue.Slots(r), mir.Rvalue.RegionOr(_, r) { u.use(r) }
+                case mir.Rvalue.Region(r), mir.Rvalue.Part(r), mir.Rvalue.Slots(r), mir.Rvalue.RegionOr(_, r), mir.Rvalue.OwnerRegion(_, r) { u.use(r) }
                 case _ { }
             }
         }
@@ -5146,6 +5146,15 @@ fn (fe mut fnEm&) rvalue(rv mir.Rvalue, to types.TypeId) String {
             o := fe.objectPtr(fe.val(x), fe.otype(x))
             r := fe.let("call ptr @__olang_region_or(ptr " + $o + ", ptr " + $fe.scope(s) + ")")
             return fe.let("ptrtoint ptr " + $fe.held(r) + " to i64")
+        }
+        case mir.Rvalue.OwnerRegion(x, s) {
+            # (the anchors' region of the value x names, else one made in s: __olang_region_or_make)
+            xt := fe.otype(x)
+            a := fe.anchorRegion(fe.objectPtr(fe.val(x), xt), fe.E.T.Referent(xt))
+            fe.E.runtime("__olang_region_make")
+            fe.E.runtime("__olang_region_or_make")
+            r := fe.let("call ptr @__olang_region_or_make(ptr " + $a + ", ptr " + $fe.scope(s) + ")")
+            return fe.let("ptrtoint ptr " + $r + " to i64")
         }
         case mir.Rvalue.ScopeOf(x) {
             fe.E.runtime("__olang_scope_of")

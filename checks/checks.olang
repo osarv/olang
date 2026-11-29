@@ -740,6 +740,14 @@ fn freeing(r mut report&) ? Failed {
     try r.expect(sh(dir, "(ulimit -v 8192 && ./build/walkcall) > out.txt 2>&1") == 0 and outOf(dir) == "299995 me99999\n", "walkcall under 8 MB", dir)
     try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=200 walkcall.olang > out.txt 2>&1") == 0 and outOf(dir) == "594 me199\n", "walkcall interpreted", dir)
     try late(r, dir, "walkcall", "200", "594 me199\n")
+    # (owncalls: an owner's value lent writably to a method building into it, through a view of two globals' values -
+    # View.lines and Store.ids decided sole, their calls building in the value's region (RegionKind 4), `Truncate` in none; built,
+    # under 8 MB, -free late, -sanitize and the evaluator agree)
+    try r.expect(sh(dir, "env OLANG_FREEDUMP=1 \"$OLANG\" build -memory -check owncalls.olang > out.txt 2>&1") == 0 and outOf(dir).Contains("View.0 sole true") and outOf(dir).Contains("Store.0 sole true") and outOf(dir).Contains(", 0 keep it"), "owncalls frees at once", dir)
+    oc := "100 8 7 id 20000 padded out to some length 14\n"
+    try r.expect(sh(dir, "(ulimit -v 8192 && ./build/owncalls) > out.txt 2>&1") == 0 and outOf(dir) == oc, "owncalls under 8 MB", dir)
+    try late(r, dir, "owncalls", "200", "100 4 7 id 200 padded out to some length 14\n")
+    try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=200 owncalls.olang > out.txt 2>&1") == 0 and outOf(dir) == "100 4 7 id 200 padded out to some length 14\n", "owncalls interpreted", dir)
     # (closurekept with M=4: such a local also given to a call, `apply(e)`, which is not followed there - every turn's
     # closure is built where that local lives: -check names the call; the oracles agree)
     try r.expect(sh(dir, "\"$OLANG\" build -memory -check -define M=4 closurekept.olang > out.txt 2>&1") != 0 and outOf(dir).Contains("closurekept.olang:40:18: the closure a call makes keeps until its scope closes"), "closurekept M=4 -memory -check names the kept closure", dir)

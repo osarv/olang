@@ -175,6 +175,21 @@ type orCall struct(Body I64, Site I64, Callee I64, Param I64, PlaceId I64, Root 
     Arg
 }
 
+# a writable reference to an owner's value handed to a call, `a.Store.NewId()`, `v.Lines.Truncate(k)`: what the callee
+# builds through it is built in the region the value is in (RegionKind 4) - or nowhere, for a callee that builds nothing
+# there - where the callee stores nothing else through it (parSumOf); else the owner keeps (ownFits)
+type ownCall struct(Body I64, Site I64, Callee I64, Param I64, PlaceId I64, Arg typed.Expr&, File I64, Sp source.Span, Why String) {
+    Body
+    Site
+    Callee
+    Param
+    PlaceId
+    Arg
+    File
+    Sp
+    Why
+}
+
 # a store through a value of a sole place (f.x = V, f a view): V's parts built where that value is
 type orStore struct(Body I64, PlaceId I64, X typed.Expr&, Root typed.Expr&) {
     Body
@@ -376,6 +391,9 @@ type Free struct(P mut generic.Program&, Bodies Vec<mut typed.Body&>, Sc mut sco
     libTaken Vec<Bool>        # by place: a value moved out of it by the library's code - what a collection holds
     why Vec<reason>
     ors Vec<orCall>
+    ownCalls Vec<ownCall>
+    ownSets Vec<I64>                        # by ownCalls' index: ownJudge's
+    parSum Map<pair.Pair<I64, I64>, I64>    # parSumOf's, by (body, parameter): SumBusy, SumOk, SumBad
     orStores Vec<orStore>
     Sole Vec<Bool>            # by place, after Decide
     noteAt I64 = -1            # where a reason's note is, when it is not the store (a callee's declaration)
@@ -473,6 +491,8 @@ type Free struct(P mut generic.Program&, Bodies Vec<mut typed.Body&>, Sc mut sco
     preservedAt Map<pair.Pair<I64, I64>, Bool> # O8f: by-value argument copies a callee only reads, let go through no place (PreservedSite)
     arraysAt Map<pair.Pair<I64, I64>, Bool> # O8f (c1's keep): copies stored into an element array place, its elements' parts split (ArraysSite)
     partsAsked Map<types.TypeId, Bool>      # O8f: PartsOnly by type - true while it is being found (a type holding itself)
+    splitTys Map<types.TypeId, Bool>        # the types a split array's elements hold, at any depth (splitHeld)
+    splitFound I64                          # the number of places splitTys was found over
     partsNew Vec<types.TypeId>              # ...the types answered, in order (an answer found false forgets those after it)
     selfAsked Map<types.TypeId, Bool>       # O8f: SelfHolding by type
     holdSeen Map<types.TypeId, Bool>        # ...the types looked into while one is found
@@ -5366,7 +5386,8 @@ fn (w mut walker&) call(c typed.Call&, ty types.TypeId, sp source.Span) Vec<I64>
         }
         wr := w.writable(a.Type())
         if fd >= 0 and w.Final and w.quiet == 0: w.F.feedCalls.Push(feedCall(w.Id, I64(c.Site), b2, j, fd, wr))
-        if wr { w.inOwner(o, w.F.feeds[fd].PlaceId if fd >= 0 else -1, sp, "a writable reference to it handed to a call") }
+        # (an owner's value lent whole, `a.Store.NewId()`: that owner judged by ownFits, the others it is part of keep)
+        if wr { w.inOwner(o, w.F.feeds[fd].PlaceId if fd >= 0 else w.ownCallOf(c, b2, unknown, j, a, sp), sp, "a writable reference to it handed to a call") }
         args.Push(o)
     }
     if w.holds(ty) and c.Site >= typed.SiteId(0): addTo(out, orig(ONew, I64(c.Site)))
@@ -7514,6 +7535,485 @@ fn (w mut walker&) orStoreOf(p typed.Lvalue&, x typed.Expr&) {
     w.F.orStores.Push(orStore(w.Id, q, x, r))
 }
 
+# ---- what a call builds through a writable reference to an owner's value (ownCalls, RegionKind 4) ----
+
+SumBusy I64 = 1
+SumOk I64 = 2
+SumBad I64 = 3
+
+# the owner place whose value a writable argument names whole, `a.Store` of `a.Store.NewId()` - recorded as a call that
+# may build in that value's region (ownFits) - -1 for none
+fn (w mut walker&) ownCallOf(c typed.Call&, b2 I64, unknown Bool, j I64, a typed.Expr&, sp source.Span) I64 {
+    if b2 < 0 or unknown or c.Site < typed.SiteId(0) or I64(c.Site) == w.taskSite: return -1
+    p :~ borrowedPlace(a)
+    if p is null or not typed.PurePlace(p): return -1
+    k := w.F.placeOfPlace(p)
+    if k < 0 or not w.F.IsOwner(k) or w.F.splitHeld(w.F.keyTy[k]): return -1
+    if w.Final and w.quiet == 0 {
+        why := $"its value is changed in place, by a writable reference to it handed to a call: '" + $w.text(sp) + "'"
+        w.F.ownCalls.Push(ownCall(w.Id, I64(c.Site), b2, j, k, a, w.body().File, sp, why))
+    }
+    return k
+}
+
+# whether a value of struct type ty may be held in a split array's element (SplitField, SplitLocal, an element array:
+# `rows := Array<Q>(4, ...)`), at any depth: its parts are then built in part regions of their own and let go of by their
+# own paths (partsFree), so a call changing one is handed no anchors' region - it keeps for the change in place
+fn (f mut Free&) splitHeld(ty types.TypeId) Bool {
+    if f.splitFound != f.keyTy.Len() {
+        n := f.keyTy.Len()
+        for k := f.splitFound, k < n, k++ {
+            if not f.arr[k] or not (f.SplitField(k) or f.SplitLocal(k) or (f.keyField[k] == -1 and f.PartPlace(k))): continue
+            r := f.T().Repr(f.valTy[k])
+            if f.T().KindOf(r) == types.Kind.Array: f.markSplit(f.T().Elem(r), 0)
+        }
+        f.splitFound = n
+    }
+    return f.splitTys.Has(f.T().Plain(f.T().Repr(ty)))
+}
+
+fn (f mut Free&) markSplit(ty types.TypeId, depth I64) {
+    t :~ f.T()
+    if depth > 16 or t.IsRef(ty): return
+    r := t.Plain(t.Repr(ty))
+    if t.KindOf(r) == types.Kind.Array {
+        f.markSplit(t.Elem(r), depth + 1)
+        return
+    }
+    if t.KindOf(r) != types.Kind.Named or not t.HasBody(r) or t.DeclKindOf(t.DeclOf(r)) != types.DeclKind.Struct: return
+    if f.splitTys.Has(r): return
+    f.splitTys.Put(r, true)
+    for ft in t.Items(t.Fields(r)): f.markSplit(ft, depth + 1)
+}
+
+fn borrowedPlace(x typed.Expr&) typed.Lvalue?& {
+    return match x {
+        case typed.Expr.Borrow(_, _, p): p
+        case typed.Expr.Away(_, _, y): borrowedPlace(y)
+        case _: null
+    }
+}
+
+OwnNo I64 = -2      # ownJudge: the call does not fit, its owner keeps
+OwnNone I64 = -1    # ...it fits, building nothing there: no region
+
+# how a writable call of an owner's value fits: the callee lets the value go nowhere and stores into it nothing but
+# what it builds there (parSumOf) - building nothing there at all (OwnNone), or building in the value's region: the
+# variables passed it (ownRegion); OwnNo where it does not
+fn (f mut Free&) ownJudge(oc ownCall) I64 {
+    b2 := oc.Callee
+    if f.Bodies[b2].Root is null or f.letsAll[b2] or f.letsVia[b2] != 0: return OwnNo
+    if has(f.lets[b2], oc.PlaceId) or has(f.walkLets[b2], oc.PlaceId): return OwnNo
+    if f.splitHeld(f.keyTy[oc.PlaceId]) or f.parSumOf(b2, oc.Param) != SumOk: return OwnNo
+    u := f.paramVar(b2, oc.Param)
+    if u < 0: return OwnNo
+    if not f.Plans.Ref(b2).MayBuild[u]: return OwnNone
+    set := f.ownRegion(oc, u)
+    return set if set >= 0 else OwnNo
+}
+
+# a writable call of an owner's value building there: the variables passed the value's region (RegionKind 4) - u's,
+# with the arguments built beside it (orVars) - where nothing else claims the call's site; -1 where it cannot be built
+# there: a callee that may register a destructor where it builds (O16), a scope that does not run, obligations it does
+# not fit
+fn (f mut Free&) ownRegion(oc ownCall, u I64) I64 {
+    # (never a slot place's: its value's word before it names no region)
+    if f.SlotPlace(oc.PlaceId) or f.regOut[oc.Callee] and not f.dtorVal[oc.PlaceId]: return -1
+    at := f.Plans.Ref(oc.Body).Passed(typed.SiteId(I32(oc.Site)), u)
+    if not runs(at) or at == typed.Scope.Found or at == typed.Scope.Passed or f.siteClaimed(oc): return -1
+    call :~ f.callAt(oc.Body, oc.Site)
+    if call is null: return -1
+    return f.orVars(oc.Body, call, oc.Callee, at, u)
+}
+
+# whether a call's site is claimed by a region of another's (writePlans): a store's value, a call given a value of a
+# sole place (ors), a feeder's call, or another owner's value lent to the same call
+fn (f mut Free&) siteClaimed(oc ownCall) Bool {
+    for st in f.stores {
+        if st.Body == oc.Body and st.X is not null and f.topSite(st.X!) == oc.Site: return true
+    }
+    for os in f.orStores {
+        if os.Body == oc.Body and f.topSite(os.X) == oc.Site: return true
+    }
+    for o2 in f.ors {
+        if o2.Body == oc.Body and o2.Site == oc.Site: return true
+    }
+    for fc in f.feedCalls {
+        if fc.Body == oc.Body and fc.Site == oc.Site: return true
+    }
+    for o2 in f.ownCalls {
+        if o2.Body == oc.Body and o2.Site == oc.Site and o2.Param != oc.Param: return true
+    }
+    return false
+}
+
+# the writable calls of owners' values that build there (ownFits): each call's site a region (kind 4) - the one its
+# owner's value is in, else one made where the call would have built (RegionParent), released after the call where the
+# value names none (lower.ownSettle) - its root the argument, guarded by the owner's decision; the arguments built
+# beside the value built there too (as ors')
+fn (f mut Free&) writeOwnCalls() {
+    for i in range f.ownCalls.Len() {
+        oc := f.ownCalls[i]
+        set := f.ownSets[i] if i < f.ownSets.Len() else OwnNo
+        if set < 0 or f.decided[oc.Body] and not f.Sole[oc.PlaceId]: continue
+        u := f.paramVar(oc.Callee, oc.Param)
+        pl :~ f.Plans.RefMut(oc.Body)
+        # (siteClaimed kept every other claim off this site; ownSets judged it before any region was written)
+        if pl.RegionKind[oc.Site] != 0: continue
+        site := typed.SiteId(I32(oc.Site))
+        at := pl.Passed(site, u)
+        call :~ f.callAt(oc.Body, oc.Site)
+        if call is null: continue
+        pl.RegionKind[oc.Site] = 4
+        pl.RegionParent[oc.Site] = at
+        pl.RegionRoot[oc.Site] ~ oc.Arg
+        pl.RegionGuard[oc.Site] = f.guard(oc.Body, oc.PlaceId)
+        for v in range 63 {
+            if (set & (I64(1) << v)) != 0: pl.SetPassed(site, v, typed.Scope.Region(site))
+        }
+        for j in range call.Args.Len() {
+            v := f.paramVar(oc.Callee, j)
+            if v < 0 or v >= 63 or (set & (I64(1) << v)) == 0 or j == oc.Param: continue
+            a :~ call.Args[j]
+            t2 := f.topSite(a)
+            if t2 >= 0 and (pl.RegionKind[t2] == 1 or pl.RegionKind[t2] == 3) {
+                pl.RegionParent[t2] = typed.Scope.Region(site)
+            } else {
+                f.redirect(oc.Body, a, oc.Site, at, false)
+            }
+        }
+    }
+}
+
+# what body b stores through its writable reference parameter j, its calls handed it followed: SumOk where everything
+# it stores into the referent - at any depth - is built in a parameter's scope variable, or read out of a parameter's
+# storage, or (into an element) constant data; where the reference, or a writable one into its referent, goes nowhere
+# but to calls whose own parameters are SumOk; no task or function value is given it. SumBad for anything else, and
+# for a body reached again while it is judged (a cycle)
+fn (f mut Free&) parSumOf(b I64, j I64) I64 {
+    key := pair.Pair(b, j)
+    have := try f.parSum.Get(key) catch default 0
+    if have != 0: return have
+    body :~ f.Bodies[b]
+    if body.Root is null or j >= body.Params.Len() {
+        f.parSum.Put(key, SumBad)
+        return SumBad
+    }
+    f.parSum.Put(key, SumBusy)
+    sw := sumWalk(b, I64(body.Params[j]), f.paramVar(b, j))
+    f.sumBlock(sw, body.Root!)
+    out := SumBad if sw.Bad else SumOk
+    for d in sw.Deps {
+        if out == SumOk and f.parSumOf(d >> 32, d & ((I64(1) << 32) - 1)) != SumOk: out = SumBad
+    }
+    f.parSum.Put(key, out)
+    return out
+}
+
+type sumWalk struct(B I64, L I64, U I64) {
+    B
+    L
+    U    # the parameter's scope variable
+    Bad Bool = false
+    Deps Vec<I64>    # (callee << 32) | parameter, for each writable lend of the referent to a body's call
+}
+
+# the local a place is reached from: a local's own storage, or a reference local's referent; -1 for any other
+fn lvRoot(p typed.Lvalue&) I64 {
+    return match p {
+        case typed.Lvalue.Local(_, _, id): I64(id)
+        case typed.Lvalue.Field(_, _, base, _): lvRoot(base)
+        case typed.Lvalue.Elem(_, _, e): lvRoot(e.Base)
+        case typed.Lvalue.Payload(_, _, py): lvRoot(py.Base)
+        case typed.Lvalue.Deref(_, _, r): readLocal(r)
+        case _: -1
+    }
+}
+
+fn readLocal(x typed.Expr&) I64 {
+    return match x {
+        case typed.Expr.Read(_, _, p, _): match p {
+            case typed.Lvalue.Local(_, _, id): I64(id)
+            case _: -1
+        }
+        case typed.Expr.Away(_, _, y): readLocal(y)
+        case _: -1
+    }
+}
+
+# whether a place is an owner's value held inside the walked referent, not the referent itself (`s.ids` of a Store's
+# NewId): a place that may be sole beside the referent's own, its values in regions of their own inside the referent's
+# - whose let-go releases the region its anchors name - so a change of it in the callee is a change in place of the
+# referent's value, as a store into it would be in the caller (inOwner)
+fn (f mut Free&) innerOwner(sw sumWalk&, p typed.Lvalue&) Bool {
+    if lvRoot(p) != sw.L or not f.ownerCand(p.Type()): return false
+    return match p {
+        case typed.Lvalue.Deref(_, _, _), typed.Lvalue.Local(_, _, _): false
+        case _: true
+    }
+}
+
+# whether a place is local l's referent itself
+fn wholeRef(p typed.Lvalue&, l I64) Bool {
+    return match p {
+        case typed.Lvalue.Deref(_, _, r): readLocal(r) == l
+        case _: false
+    }
+}
+
+fn hasElem(p typed.Lvalue&) Bool {
+    return match p {
+        case typed.Lvalue.Elem(_, _, _): true
+        case typed.Lvalue.Field(_, _, base, _): hasElem(base)
+        case typed.Lvalue.Payload(_, _, py): hasElem(py.Base)
+        case _: false
+    }
+}
+
+fn (f mut Free&) writableTy(ty types.TypeId) Bool {
+    t :~ f.T()
+    r := t.Repr(ty)
+    return t.KindOf(r) == types.Kind.Ref and (t.PermOf(r) & types.Writable) != 0
+}
+
+fn (f mut Free&) isParam(b I64, l I64) Bool {
+    for p in f.Bodies[b].Params {
+        if I64(p) == l: return true
+    }
+    return false
+}
+
+# whether a scope is one of body b's parameters' scope variables
+fn (f mut Free&) paramScope(b I64, sc typed.Scope) Bool {
+    match sc {
+        case typed.Scope.Var(i) {
+            vs := f.Bodies[b].Vars
+            if i < 0 or i >= vs.Len(): return false
+            return match vs[i] {
+                case typed.ScopeVar.Param(_): true
+                case _: false
+            }
+        }
+        case _ { return false }
+    }
+}
+
+# whether a value stored through the walked reference is one parSumOf allows. Into an element: storage of any
+# parameter's (its scope variable outlives the referent's, VarRels - a call fitting builds it in the region too where it
+# is built for the call, orVars) or constant data. Anywhere else - where an anchor of the owner may be (types.Anchors),
+# whose release and settle find its region through them - only storage built in the referent's own scope variable or
+# already in it: never another region's, nor null
+fn (f mut Free&) sumValueOk(sw sumWalk&, x typed.Expr&, elem Bool) Bool {
+    if not f.T().HoldsRefs(x.Type()): return true
+    match x {
+        case typed.Expr.Lit(_, _, _), typed.Expr.Data(_, _, _, _) { return elem }
+        case typed.Expr.Read(_, _, p, _) {
+            l := lvRoot(p)
+            return l == sw.L or (elem and l >= 0 and f.isParam(sw.B, l))
+        }
+        case typed.Expr.Away(_, _, y) { return f.sumValueOk(sw, y, elem) }
+        case typed.Expr.Cond(_, _, c) { return (c.A is null or f.sumValueOk(sw, c.A!, elem)) and f.sumValueOk(sw, c.B, elem) }
+        case _ { }
+    }
+    if f.topSite(x) < 0: return false
+    sc := f.siteScope(sw.B, x)
+    return sc == typed.Scope.Var(sw.U) or (elem and f.paramScope(sw.B, sc))
+}
+
+fn (f mut Free&) sumBlock(sw mut sumWalk&, bl typed.Block&) {
+    for st in bl.Stmts: f.sumStmt(sw, st)
+}
+
+fn (f mut Free&) sumStmt(sw mut sumWalk&, st typed.Stmt&) {
+    match st {
+        case typed.Stmt.Let(_, _, x) { f.sumExpr(sw, x) }
+        case typed.Stmt.Assign(_, p, x) {
+            # (nor the referent given a value whole: what it held let go of there, its anchors perhaps naming nothing)
+            if f.innerOwner(sw, p) or wholeRef(p, sw.L): sw.Bad = true
+            if lvRoot(p) == sw.L and not f.sumValueOk(sw, x, hasElem(p)): sw.Bad = true
+            f.sumPlace(sw, p)
+            f.sumExpr(sw, x)
+        }
+        case typed.Stmt.Eval(_, x) {
+            # (the library's vacate as a statement, `v.data[i].vacate()`: what the place held ended there, nothing taken
+            # anywhere - any other move out of the referent is unknown)
+            match x {
+                case typed.Expr.Take(_, _, p) {
+                    if lvRoot(p) == sw.L {
+                        f.sumPlace(sw, p)
+                        return
+                    }
+                }
+                case _ { }
+            }
+            f.sumExpr(sw, x)
+        }
+        case typed.Stmt.If(_, i) {
+            f.sumExpr(sw, i.Test)
+            f.sumBlock(sw, i.Then)
+            if i.Else is not null: f.sumBlock(sw, i.Else!)
+        }
+        case typed.Stmt.Loop(_, body, post) {
+            f.sumBlock(sw, body)
+            if post is not null: f.sumBlock(sw, post)
+        }
+        case typed.Stmt.Return(_, x), typed.Stmt.Suspend(_, x) { if x is not null: f.sumExpr(sw, x) }
+        case typed.Stmt.Reraise(_, x, _) { f.sumExpr(sw, x) }
+        case typed.Stmt.Exit(_, _, x) { if x is not null: f.sumExpr(sw, x) }
+        case typed.Stmt.Assert(_, x, m) {
+            f.sumExpr(sw, x)
+            if m is not null: f.sumExpr(sw, m)
+        }
+        case typed.Stmt.Block(_, b), typed.Stmt.Defer(_, b) { f.sumBlock(sw, b) }
+        case typed.Stmt.Yield(_, x) { f.sumExpr(sw, x) }
+        # (a task may build into it on a thread of its own)
+        case typed.Stmt.Join(_, _), typed.Stmt.Spawn(_, _) { sw.Bad = true }
+        case _ { }
+    }
+}
+
+# a place's own evaluation: the expressions it reads on the way (a reference, an index)
+fn (f mut Free&) sumPlace(sw mut sumWalk&, p typed.Lvalue&) {
+    match p {
+        case typed.Lvalue.Deref(_, _, r) { if readLocal(r) < 0: f.sumExpr(sw, r) }
+        case typed.Lvalue.Field(_, _, base, _) { f.sumPlace(sw, base) }
+        case typed.Lvalue.Elem(_, _, e) {
+            f.sumPlace(sw, e.Base)
+            f.sumExpr(sw, e.Index)
+        }
+        case typed.Lvalue.Payload(_, _, py) { f.sumPlace(sw, py.Base) }
+        case typed.Lvalue.Temp(_, _, x, _) { f.sumExpr(sw, x) }
+        case _ { }
+    }
+}
+
+# whether an expression is a writable reference to the walked referent or into it: the reference itself, a borrow of
+# a place reached through it
+fn (f mut Free&) lendsWalked(sw sumWalk&, x typed.Expr&) Bool {
+    if not f.writableTy(x.Type()): return false
+    return match x {
+        case typed.Expr.Read(_, _, p, _): match p {
+            case typed.Lvalue.Local(_, _, id): I64(id) == sw.L
+            case _: false
+        }
+        case typed.Expr.Borrow(_, _, p): lvRoot(p) == sw.L
+        case typed.Expr.Away(_, _, y): f.lendsWalked(sw, y)
+        case _: false
+    }
+}
+
+fn (f mut Free&) sumExpr(sw mut sumWalk&, x typed.Expr&) {
+    if f.lendsWalked(sw, x) {
+        sw.Bad = true
+        return
+    }
+    match x {
+        case typed.Expr.Read(_, _, p, _) { f.sumPlace(sw, p) }
+        case typed.Expr.Borrow(_, _, p) { f.sumPlace(sw, p) }
+        case typed.Expr.Take(_, _, p) {
+            if lvRoot(p) == sw.L: sw.Bad = true
+            f.sumPlace(sw, p)
+        }
+        case typed.Expr.Promote(_, _, pr) { f.sumExpr(sw, pr.X) }
+        case typed.Expr.Call(_, _, c) { f.sumCall(sw, c) }
+        case typed.Expr.Make(_, _, m) {
+            for a in m.Items: f.sumExpr(sw, a)
+            if m.Length is not null: f.sumExpr(sw, m.Length!)
+        }
+        case typed.Expr.Collect(_, _, c) {
+            if c.Reserve is not null: f.sumExpr(sw, c.Reserve!)
+            if c.Grown is not null: f.sumExpr(sw, c.Grown!)
+            f.sumBlock(sw, c.Loop)
+        }
+        case typed.Expr.Prim(_, _, op, _, args) {
+            for a in args {
+                # (a scalar's atomics, a value's destructors run in place, a retire: nothing stored into it)
+                if f.lendsWalked(sw, a) and not typed.PassesRefs(op) {
+                    p :~ borrowedPlace(a)
+                    if p is not null: f.sumPlace(sw, p)
+                    continue
+                }
+                f.sumExpr(sw, a)
+            }
+        }
+        case typed.Expr.Slice(_, ty, s) {
+            if lvRoot(s.Base) == sw.L and f.writableTy(ty): sw.Bad = true
+            f.sumPlace(sw, s.Base)
+            f.sumExpr(sw, s.Lo)
+            f.sumExpr(sw, s.Hi)
+        }
+        case typed.Expr.Cond(_, _, c) {
+            f.sumExpr(sw, c.C)
+            if c.A is not null: f.sumExpr(sw, c.A!)
+            f.sumExpr(sw, c.B)
+        }
+        case typed.Expr.Seq(_, _, s) {
+            for st in s.Stmts: f.sumStmt(sw, st)
+            if s.X is not null: f.sumExpr(sw, s.X!)
+        }
+        case typed.Expr.Match(_, _, m) {
+            for st in m.Held: f.sumStmt(sw, st)
+            for arm in m.Arms: f.sumArm(sw, arm)
+            if m.NoMatch is not null: f.sumArm(sw, m.NoMatch!)
+        }
+        case typed.Expr.Try(_, _, t) {
+            if t.X is not null: f.sumExpr(sw, t.X!)
+            for cl in t.Clauses {
+                if cl.Code is not null: f.sumBlock(sw, cl.Code!)
+                for d in cl.Defaults: f.sumExpr(sw, d)
+            }
+        }
+        # (a function value may capture the reference, and store through it wherever it is called)
+        case typed.Expr.Fn(_, _, _) { sw.Bad = true }
+        case typed.Expr.Text(_, _, t) {
+            for pc in t.Pieces {
+                match pc {
+                    case typed.Piece.Render(y) { f.sumExpr(sw, y) }
+                    case _ { }
+                }
+            }
+        }
+        case typed.Expr.Away(_, _, y) { f.sumExpr(sw, y) }
+        case _ { }
+    }
+}
+
+fn (f mut Free&) sumArm(sw mut sumWalk&, arm typed.Arm&) {
+    for alt in arm.Alts {
+        f.sumExpr(sw, alt.Test)
+        for bd in alt.Binds: f.sumExpr(sw, bd.From)
+    }
+    if arm.Guard is not null: f.sumExpr(sw, arm.Guard!)
+    if arm.Code is not null: f.sumBlock(sw, arm.Code!)
+    if arm.Value is not null: f.sumExpr(sw, arm.Value!)
+}
+
+# a call's arguments: a writable lend of the walked referent to a body's parameter followed (Deps), to anything else
+# unknown
+fn (f mut Free&) sumCall(sw mut sumWalk&, c typed.Call&) {
+    match c.Target {
+        case typed.Callee.Value(v) { f.sumExpr(sw, v) }
+        case _ { }
+    }
+    b3 := typed.CalleeBody(c)
+    for i in range c.Args.Len() {
+        a :~ c.Args[i]
+        if not f.lendsWalked(sw, a) {
+            f.sumExpr(sw, a)
+            continue
+        }
+        if b3 < 0 {
+            sw.Bad = true
+            continue
+        }
+        sw.Deps.Push((b3 << 32) | i)
+        p :~ borrowedPlace(a)
+        if p is null: continue
+        if f.innerOwner(sw, p): sw.Bad = true
+        f.sumPlace(sw, p)
+    }
+}
+
 # ---- the decisions ----
 
 fn (f mut Free&) decide() {
@@ -7558,6 +8058,13 @@ fn (f mut Free&) decide() {
             fd := f.feeds[fc.Feed]
             f.keep(fd.PlaceId, RInPlace, f.Bodies[fc.Body].File, f.Bodies[fc.Body].Locals[fd.Local].Sp, $"what is built for it is changed by a call that cannot build where it is: '" + $f.P.L.Names.Text(f.Bodies[fc.Body].Locals[fd.Local].Name) + "'")
         }
+    }
+    # an owner's value lent writably to a call that may build in it where nothing can be built for it (ownFits)
+    for oc in f.ownCalls {
+        set := f.ownJudge(oc)
+        f.ownSets.Push(set)
+        if f.Debug: f.debugOut($"own " + $oc.PlaceId + " " + $oc.Why + ": " + $("no" if set == OwnNo else "fits") + "\n")
+        if set == OwnNo: f.keep(oc.PlaceId, RInPlace, oc.File, oc.Sp, oc.Why)
     }
     # condition 1's stores that cannot be built where they are
     for st in f.stores {
@@ -7865,6 +8372,7 @@ fn (f mut Free&) writePlans() {
         pl.RootGuard[top] = f.guard(os.Body, os.PlaceId)
         f.redirect(os.Body, os.X, top, at, true)
     }
+    f.writeOwnCalls()
     # a call given a value of a sole place: what it builds where that value lives is built in its region
     # (never one of a slot place's: its value's word before it names no region)
     for oc in f.ors {
@@ -9553,7 +10061,7 @@ fn (f mut Free&) partsFree(k I64, depth I64 = 0) Bool {
 # the place whose reason owner place k keeps for: where it keeps for RSplit or RInPlace alone, its value owning storage
 # as partsFree asks (its let-goes release its leaves), the first of its leaves that keeps, in turn - else k
 fn (f mut Free&) splitPart(k I64, depth I64 = 0) I64 {
-    if depth > 8 or (f.whyKind[k] != RSplit and f.whyKind[k] != RInPlace) or not f.IsOwner(k) or not f.PartsOnly(f.valTy[k]): return k
+    if depth > 8 or (f.whyKind[k] != RInPlace and f.whyKind[k] != RSplit) or not f.IsOwner(k) or not f.PartsOnly(f.valTy[k]): return k
     for q in f.PartsLet(f.valTy[k]) {
         if f.IsSole(q) or f.partsFree(q) or f.whyKind[q] == RNone: continue
         return f.splitPart(q, depth + 1)

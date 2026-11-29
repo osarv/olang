@@ -2285,6 +2285,16 @@ fn (m mut Machine&) assign(fi I64, p mir.Lvalue, rv mir.Rvalue) {
             if id == 0: id = m.scopeOf(fi, s)
             m.wr(dst, 8, id)
         }
+        case mir.Rvalue.OwnerRegion(x, s) {
+            id := m.anchorRegion(m.objectOf(fi, x), m.T.Referent(m.opType(fi, x)))
+            if m.halted: return
+            if id == 0 {
+                parent := m.buildScope(fi, s)
+                if m.halted: return
+                id = m.region(parent)
+            }
+            m.wr(dst, 8, id)
+        }
         case mir.Rvalue.ScopeOf(x) { m.wr(dst, 8, m.foundScope(m.objectOf(fi, x))) }
         case mir.Rvalue.ScopeOr(sc, x) {
             id := m.scopeOf(fi, sc)
