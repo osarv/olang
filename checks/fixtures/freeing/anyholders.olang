@@ -1,7 +1,7 @@
 import "std/io"
 
 # O8f (docs/freeing.md gap 22, review5's t2): a reference local given storage for what a call hands back, held as a
-# trait value too (`s any Summer& = Box(v[j].b)`, its Sum called through the table), holds the copy of the element its
+# trait value too (`s any Summer& = Box(v.At(j).b)`, its Sum called through the table), holds the copy of the element its
 # view call makes in its own block (BlockCopy through promotedCall): a table whose signature writes no keeps keeps
 # nothing of a read-only reference (typed.LocalUses tableRef) - so Q.b is sole, the element replaced and popped meanwhile
 N I64 = 400000
@@ -34,12 +34,12 @@ fn main() {
     t := 0
     for i in range N {
         v[i % 4] = Q.Mk(i)
-        s any Summer& = Box(v[(i + 1) % 4].b)
+        s any Summer& = Box(v.At((i + 1) % 4).b)
         v[(i + 1) % 4] = Q.Mk(i * 2)
         v.Push(Q.Mk(i))
         t += s.Sum()
         if i % 3 == 0 {
-            r any Summer& = Box(v[i % 4].b)
+            r any Summer& = Box(v.At(i % 4).b)
             v.Pop()!
             t += r.Sum() * 2
         } else {

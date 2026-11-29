@@ -54,6 +54,13 @@ Still open from that trace:
   Needs origins split into held parts and referenced storage - section-8 design.
 - json.Parse from a field (core/main.olang:3395, chat.olang Shown): in a final walk the text's field place keeps
   ("stored here") because the reader instance holding `src` is not known to die with the body's frame.
+- Done 2026-11-29 (the user's decision; HISTORY "x[i] of a Vec is the element in place"): `v[i]` names the element,
+  lent through Ref where a reference is wanted (Eldprov's 100 s -> 0.03 s). Open from it: (1) M19g counts a reference
+  read out of a view's field (`p.fns[f].F`, F a reference field) as a view of the collection - a false positive; the
+  compiler's FnDecl/MemberOwnerRef/InstanceName read the row with At meanwhile. (2) A view of an element's part held
+  while the element is replaced (`r :~ v[i].a.View()` then `v[i] = p`, checks' viewlocals, now written with At) keeps
+  the old part to the collection's scope instead of the view's end - the same as an array; a kept-until-the-last-view
+  release would close it.
 Next biggest on the Pi core (2026-11-29, 330 kept, before the above): "a reference into it is kept here" 65, "not all new" 64,
 "a reference into it is stored here" 54+15, "existing storage" 52, "read in this statement" 46. Before that: "new value not all new" / "existing storage" (program side, below), "a reference into it kept" (62).
 Oracles: checks' freeing/earlyfree scenarios (`CHECKS_SCENARIO=freeing OLANG=... build/olang test checks/checks.olang`),

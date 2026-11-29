@@ -4916,8 +4916,15 @@ both counts. A type declaring no such `SetSlice` keeps the error E16a gives for 
 is no place to read-modify-write. `SetSlice` may declare errors (E31a) and is covered by `try` as any operator method is
 (R21), through a type variable it is a need (G18a), and the compile-time evaluator runs it as a call (K1).
 
-**E31b (writing through `x[i]`).** `x[i]` on a type declaring `At` gives a copy of the element - but an element of a
-unique type (T13b), never copied, is the element where the collection holds it: `x[i]` is `x.RefMut(i)`'s referent where
+**E31b (writing through `x[i]`).** `x[i]` names the element where the collection holds it, as an array's `a[i]` does,
+wherever the type declares `Ref` over `At`'s indices giving a reference to the element and failing with nothing (a
+Vec's; an element that is itself a reference is what `At` gives already): where `x` is reached read-only, `x[i]` is
+`x.Ref(i)`'s referent; where it is reached writably, `x[i]` lent read-only - returned as a reference result, given to a
+read-only reference parameter or receiver, bound to a reference local - is lent through `x.Ref(i)` (a field of it,
+`x[i].f`, and a level of it, `x[i][j]`, the same way). What it is given to decides, as for any place: where a value is
+wanted the element is copied (`n := v[i]` as `n := a[i]`), where a reference is wanted it is lent - nothing is copied
+to be lent. `x.At(i)`, written by name, is the copy. Otherwise `x[i]` on a type declaring `At` gives a copy of the
+element - but an element of a unique type (T13b), never copied, is the element where the collection holds it: `x[i]` is `x.RefMut(i)`'s referent where
 `x` is reached writably and the type declares `RefMut` over `At`'s indices giving a writable reference, else
 `x.Ref(i)`'s (a read-only one), so a read, a store and a method call through it act on the element in place, and a
 type declaring neither copies through `At` (the generic's need, T13b). A **store** through

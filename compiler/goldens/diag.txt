@@ -7406,8 +7406,8 @@ t25ccopystore.olang:10:10: help: store one of its own, made from its parts
 compilation failed with 1 error
 === t25cforinwrites.olang
 t25cforinwrites.olang:19:5: error[T25c]: a read-only reference cannot become writable
-   19 |     for x in hs[0].ring: t += x
-      |     ^~~~~~~~~~~~~~~~~~~~~~~~~~~
+   19 |     for x in hs.At(0).ring: t += x
+      |     ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 t25cforinwrites.olang:19:5: note: what is reached read-only stays so - a read-only parameter, and a local copied from one (x :~ r links what r names)
 t25cforinwrites.olang:19:5: help: pass a writable reference, change a copy of your own ('r.Copy()'), or, where a 'mut' parameter asks for it, make that parameter read-only
 compilation failed with 1 error

@@ -1,6 +1,6 @@
 import "std/io"
 
-# O8f (docs/freeing.md gap 22, D9h): a reference local holding a view of an element's field, `r := v[i].a.View()`,
+# O8f (docs/freeing.md gap 22, D9h): a reference local holding a view of a copied element's field, `r := v.At(i).a.View()`,
 # while something changes the element - a store, a callee given the Vec writably: At's value is copied (D9h), and the
 # copy is made in the local's own block (free.BlockCopy), dead with it, a loop turn's with the turn - not in the
 # collection's scope, a copy a turn. The local is read, lent to a body keeping nothing of it, read in a deferred block
@@ -29,16 +29,16 @@ fn main() {
     }
     t := 0
     for i in range N {
-        r :~ v[i % 4].a.View()
+        r :~ v.At(i % 4).a.View()
         p := Q()
         p.a = Vec<I64>[i, i]
         v[i % 4] = p
         t += r[0] + r[r.Len() - 1] + v[i % 4].a[1]
-        s :~ v[(i + 1) % 4].a.View()
+        s :~ v.At((i + 1) % 4).a.View()
         grow(v, i + 1)
         t += total(s) + s.Len()
         {
-            u :~ v[i % 4].a.View()
+            u :~ v.At(i % 4).a.View()
             defer { t += u[0] }
             grow(v, i)
             t += u[1]

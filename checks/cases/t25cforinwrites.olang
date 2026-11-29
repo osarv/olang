@@ -1,5 +1,5 @@
 # check: fail error[T25c]: a read-only reference cannot become writable
-# T25c: a for-in over a reference a read-only copy holds borrows it read-only (study 6's r05) - a walk that writes, a
+# T25c: a for-in over a reference a read-only copy (hs.At(0), asked for by name) holds borrows it read-only (study 6's r05) - a walk that writes, a
 # 'mut' At, is refused at that call
 import "std/io"
 type Ring struct() {
@@ -16,7 +16,7 @@ type Holder struct() {
 }
 fn walk(hs Vec<Holder>&) I64 {
     t I64 = 0
-    for x in hs[0].ring: t += x
+    for x in hs.At(0).ring: t += x
     return t
 }
 fn main() ? {

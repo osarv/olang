@@ -37,7 +37,7 @@ fn walk(v Vec<Node>&, r mut Rand&, steps I64) I64 {
 
 fn total(xs Vec<I32>&, n I64) I64 { return xs.Len() * 1000 + n }
 
-# writes the element a read in the same call views, while the view is alive: the read keeps its own copy
+# writes the element a read in the same call names, while the read is alive: a lend sees the write, a copy by name (At) does not
 fn grow(v mut Vec<Node>&) I64 {
     v.RefMut(0).kids.Push(7)
     return v[0].kids.Len()
@@ -61,11 +61,14 @@ test walk "reads elements in place where a call shares the statement, and gives 
     assert s > 0
 }
 
-test grow "keeps a copy of an element a later argument changes before the read is used" {
+test grow "lends the element where a later argument changes it, as an array's a[i] is lent: the change is seen (E31b)" {
     v := tree(4)
     before := v[0].kids.Len()
     t := total(v[0].kids, grow(v))
-    assert t == before * 1000 + before + 1, $t
+    assert t == (before + 1) * 1000 + before + 1, $t
+    w := tree(4)
+    t2 := total(w.At(0).kids, grow(w))    # (a copy asked for by name keeps the value it had)
+    assert t2 == before * 1000 + before + 1, $t2
 }
 
 test kidsOf "reads an element's array in place through a view a local holds" {

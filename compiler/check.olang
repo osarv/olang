@@ -7804,6 +7804,16 @@ fn (c mut Checker&) lendSame(x typed.Expr&, want types.TypeId, sp source.Span) t
     if b is not null: return b
     p :~ readPlace(x)
     if p is not null and c.lendsPacked(p, sp) { return typed.Expr.Promote(sp, want, typed.Promote(x, c.site(typed.SiteKind.Promote, sp))) }
+    # E31b: the element x[i] names through its collection's Ref, lent: that reference itself
+    dr :~ derefCall(p) if p is not null else null
+    if dr is not null: return c.fit(dr, want, sp)
+    # E31b: an element read through At lent read-only is lent where its collection holds it, as a[i] is
+    tv :~ c.indexTemp(p) if p is not null and (c.P.T.PermOf(want) & types.Writable) == 0 else null
+    if tv is not null {
+        ref :~ c.refInPlace(sp, tv)
+        if ref is not null and wholeTemp(p!) is not null: return c.fit(ref, want, sp)
+        if ref is not null: return c.lendPlace(x, rebased(p!, ref), want, sp)
+    }
     if p is not null: return c.lendPlace(x, p, want, sp)
     if (c.P.T.PermOf(want) & types.Writable) != 0 {
         csp := c.chosenAt(x)
@@ -15179,6 +15189,8 @@ fn (c mut Checker&) inPlaceRef(sp source.Span, tv typed.Expr&) typed.Expr?& {
     recv :~ at[0]
     of := types.UnknownT
     inner :~ c.atValue(recv)
+    # (a level lent read-only through its collection's Ref, refInPlace: taken writably the same way)
+    if inner is null and c.refCallee(recv): inner ~ recv
     bp :~ match recv {
         case typed.Expr.Borrow(_, _, q): q
         case typed.Expr.Read(_, _, q, _): q if not c.isRef(typeOf(recv)) else null
@@ -15244,6 +15256,14 @@ fn rebased(p typed.Lvalue&, ref typed.Expr&) typed.Lvalue& {
 }
 
 # whether a call is of a method At (E31)
+# whether x is a call of a collection's Ref (refInPlace's)
+fn (c mut Checker&) refCallee(x typed.Expr&) Bool {
+    inst := c.calledInst(x)
+    if inst < 0: return false
+    fd :~ c.P.FnDecl(c.P.InstanceFn(inst))
+    return fd.Recv is not null and c.text(fd.Name) == "Ref"
+}
+
 fn (c mut Checker&) atCallee(x typed.Expr&) Bool {
     inst := c.calledInst(x)
     if inst < 0: return false
@@ -17592,6 +17612,8 @@ fn (c mut Checker&) index(sp source.Span, x ast.Expr&, items Array<ast.Expr&>&) 
     if c.arrayOf(dt) == types.UnknownT and dt != types.UnknownT {
         ue :~ c.uniqueElem(sp, base, dt, items)
         if ue is not null: return c.read(sp, ue)
+        re :~ c.refElem(sp, base, dt, items)
+        if re is not null: return c.read(sp, re)
         m := c.roleUse(dt, "At", items.Len(), c.bracketIn(sp), "'['")
         if m >= 0: return c.invoke(sp, sp, m, c.read(sp, base), items, Array<typed.Expr&>(0))
         c.noIndex(sp, dt, base.Type(), items.Len())
@@ -17620,6 +17642,84 @@ fn (c mut Checker&) uniqueElem(sp source.Span, base typed.Lvalue&, t types.TypeI
     return typed.Lvalue.Deref(sp, c.deref(typeOf(call)), call)
 }
 
+# E31b: x[i] of a collection reached read-only names the element where the collection holds it, through its Ref - as
+# an array's a[i] does: copied where a value is wanted, lent where a reference is (never copied to be lent). Null where
+# x may be written (the element read through At, written back by SetAt or taken in place, E31b) or the collection
+# gives no plain reference to its element (a Ref that can fail, or none)
+fn (c mut Checker&) refElem(sp source.Span, base typed.Lvalue&, t types.TypeId, items Array<ast.Expr&>&) typed.Lvalue?& {
+    # (an element read through At is written back by SetAt, E31b: a level of it is taken by the store's rule)
+    if c.placeWritable(base) or c.tempValue(base) is not null: return null
+    n := items.Len()
+    m := c.plainRef(t, n)
+    if m < 0: return null
+    call :~ c.invoke(sp, sp, m, c.read(sp, base), items, Array<typed.Expr&>(0))
+    if typeOf(call) == types.UnknownT: return null
+    # (the reference held as a method call's result is, x.Ref(i).f)
+    held := typed.Lvalue.Temp(sp, typeOf(call), call, c.site(typed.SiteKind.Temp, sp))
+    return typed.Lvalue.Deref(sp, c.deref(typeOf(call)), c.read(sp, held))
+}
+
+# the At call an x[i] written so read, under p's fields - not one a program calls by name (x.At(i), a copy asked for) -
+# null for any other place
+fn (c mut Checker&) indexTemp(p typed.Lvalue&) typed.Expr?& {
+    match p {
+        case typed.Lvalue.Field(_, _, base, _) { return c.indexTemp(base) }
+        case typed.Lvalue.Temp(_, _, v, site) {
+            body := c.fr().Body
+            for r in c.atRecs {
+                if r.Body == body and r.Site == I64(site): return v
+            }
+            return null
+        }
+        case _ { return null }
+    }
+}
+
+# the call whose reference a place names through, null for any other place
+fn derefCall(p typed.Lvalue&) typed.Expr?& {
+    return match p {
+        case typed.Lvalue.Deref(_, _, typed.Expr.Read(_, _, typed.Lvalue.Temp(_, _, r, _), _)): r if r == typed.Expr.Call else null
+        case typed.Lvalue.Deref(_, _, r): r if r == typed.Expr.Call else null
+        case _: null
+    }
+}
+
+# a collection's Ref over n indices that gives a reference to its element and fails with nothing, -1 for none
+fn (c mut Checker&) plainRef(t types.TypeId, n I64) I64 {
+    m := c.roleMethod(t, "Ref", n)
+    if m < 0: return -1
+    sig := c.P.MethodSig(m, t)
+    if sig == types.UnknownT: return -1
+    r := c.P.T.Result(sig)
+    # (an element that is a reference is what At gives already: nothing is copied)
+    if not c.isRef(r) or c.isRef(c.P.T.Referent(r)) or not c.referable(c.P.T.Referent(r)): return -1
+    if c.P.T.Items(c.P.T.Errors(sig)).Len() > 0: return -1
+    return m
+}
+
+# E31b: an element read through At, lent read-only, is the element in place: the collection's Ref on the same indices
+# (an element so given in turn, x[i][j], taken the same way) - null where there is none
+fn (c mut Checker&) refInPlace(sp source.Span, tv typed.Expr&) typed.Expr?& {
+    if not c.atCallee(tv): return null
+    at :~ c.callArgs(tv)
+    if at.Len() == 0: return null
+    recv :~ at[0]
+    inner :~ c.atValue(recv)
+    if inner is not null {
+        r :~ c.refInPlace(sp, inner)
+        if r is null: return null
+        recv ~ r
+    }
+    of := c.deref(typeOf(recv))
+    rm := c.plainRef(of, at.Len() - 1)
+    if rm < 0: return null
+    idx mut Array<typed.Expr&>& = Array<typed.Expr&>(at.Len() - 1, c.hole(sp))
+    for i in range idx.Len(): idx[i] ~ at[i + 1]
+    r :~ c.invoke(sp, sp, rm, recv, Array<ast.Expr&>(0), idx)
+    if typeOf(r) == types.UnknownT: return null
+    return r
+}
+
 fn (c mut Checker&) indexPlace(sp source.Span, x ast.Expr&, items Array<ast.Expr&>&) typed.Lvalue?& {
     base :~ c.place(x)
     if base is null: return null
@@ -17642,6 +17742,8 @@ fn (c mut Checker&) elemPlace(sp source.Span, b typed.Lvalue&, items Array<ast.E
         if t == types.UnknownT: return null
         ue :~ c.uniqueElem(sp, base, t, items)
         if ue is not null: return ue
+        re :~ c.refElem(sp, base, t, items)
+        if re is not null: return re
         # x[i] on a type with At (E31): the element read, a value with no storage - written through, it is written
         # back by SetAt (E31b, writeBack)
         m := c.roleUse(t, "At", items.Len(), c.bracketIn(sp), "'['")

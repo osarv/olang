@@ -411,3 +411,39 @@ test "a fill whose item holds a reference to text it makes keeps that text where
     assert churn() > 0
     assert got == FillRefsBaked and got == "x3/x3/y1/7", got
 }
+
+# E31b: x[i] names the element where the Vec holds it, as an array's a[i] does - lent where a reference is wanted (a
+# reference result, a read-only parameter, a reference local), copied where a value is
+type vpNode struct() {
+    Name String = ""
+    Kids Vec<I64> = Vec<I64>()
+}
+
+type vpFile struct() { Nodes Vec<vpNode> = Vec<vpNode>() }
+
+fn (f vpFile&) vpNodeAt(n I64) vpNode& { return f.Nodes[n] }
+
+fn vpKids(n vpNode&) I64 { return n.Kids.Len() }
+
+test "x[i] of a Vec is the element in place: lent where a reference is wanted, copied where a value is" {
+    f := vpFile()
+    for i in range 3 {
+        nd := vpNode()
+        nd.Name = "n" + $i
+        for k in range i + 1: nd.Kids.Push(k)
+        f.Nodes.Push(nd)
+    }
+    r vpNode& = f.vpNodeAt(2)
+    c := f.Nodes[1]
+    f.Nodes[2].Kids.Push(9)
+    f.Nodes[1].Kids.Push(9)
+    assert r.Kids.Len() == 4                 # lent: the element itself, the push seen
+    assert c.Kids.Len() == 2                 # copied: a value of its own
+    assert vpKids(f.Nodes[0]) == 1
+    assert f.vpNodeAt(1).Name == "n1"
+    v Vec<vpFile>
+    v.Push(f)
+    assert v[0].Nodes[2].Kids.Len() == 4
+    rr vpNode& = v[0].Nodes[1]
+    assert rr.Kids.Len() == 3
+}

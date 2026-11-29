@@ -44631,3 +44631,22 @@ values. A for-in's hidden local given a generator function's value now records t
 genLambdaOf) and its Next lets go of what that body lets go of; a local given a lambda at its declaration and never
 another (fnAt) is called as that lambda's body, its calls through captured function values composed where the
 captured value is such a local (capsThrough). The Pi core keeps 286 of 513 places (324 before).
+
+## x[i] of a Vec is the element in place (E31b, 2026-11-29)
+
+Eldprov found that returning `v[i]` from a function with a reference result copied the whole element: `x[i]` on a type
+with `At` read the element by value, and the reference result was then given a promoted copy in the caller's scope
+(D9h, E12c) - 100 s against 0.03 s for `.Ref(i)` in a repro that looked an element up 200,000 times. The user first
+asked for one meaning of indexing everywhere ("I want index to mean the same thing in every place it is written"),
+weighed a per-type choice and a second operator for references, and chose the place reading: "Referencing and
+dereferencing are implicit today either way". So `x[i]` names the element as an array's `a[i]` does and what it is
+given to decides. Built in the checker (check.refElem, refInPlace, plainRef): reached read-only, `x[i]` is the place
+`x.Ref(i)` names; reached writably, a read-only lend of it (a reference result, parameter, receiver or local; a field
+or a level of it) goes through `x.Ref(i)` on the same indices, while stores and writable calls keep E31b's rule (taken
+in place through `RefMut` where safe, else read and written back). Only a `Ref` failing with nothing and giving a
+referable element counts (a Map's and a Pool's fail; an element that is itself a reference is what `At` gives
+already); `x.At(i)` written by name stays a copy. The compiler's own code met M19g where a reference held in an
+element's field was read through the new view and held across a growth (`p.fns[f].F` in FnDecl, MemberOwnerRef,
+InstanceName, bindgen's walk of a record's Types): those now read the row with `At`. That M19g counts a reference
+read out of a view's field as a view of the collection is a false positive (the reference names storage the element
+does not own), left open in the freeing hand-off.
