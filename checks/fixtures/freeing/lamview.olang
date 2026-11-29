@@ -1,0 +1,31 @@
+# a lambda keeping a captured view in its own frame: no escape, but called after a let-go of what it views it keeps
+# that storage (the lambda local carries the view)
+
+N I64 = 3
+
+type Doc struct() {
+    Name String = ""
+}
+
+fn Doc.New(name String&) Doc {
+    d := Doc()
+    d.Name = String(name)
+    return d
+}
+
+fn g(d mut Doc&, i I64) I64 {
+    s String& = d.Name
+    f := fn() I64 { return s.Len() + I64(s[0]) }
+    d.Name = "replaced " + $i + " padded out to some length, long enough"
+    return f()
+}
+
+fn main() {
+    sum I64 = 0
+    d := Doc.New("start")
+    for i in range N {
+        d.Name = "name " + $i + " xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        sum += g(d, i)
+    }
+    Print($sum + "\n")
+}

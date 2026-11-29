@@ -1,0 +1,55 @@
+# a recursive generator over a read-only reference (a tree's keys): its frame keeps what it walks alone, so a value
+# lent to a method walking it keeps none of its other fields - another value's name, given new text each turn, frees
+# at once; a loop over the generator letting go of what it walks, `t.Kids.Clear()` after the walk is read again, stays
+# correct (-free late, -sanitize agree)
+
+N I64 = 100000
+
+type Tree struct() {
+    Key I64 = 0
+    Name String = ""
+    Kids Vec<Tree> = Vec<Tree>()
+}
+
+fn (t Tree&) Keys() Iterator<I64> {
+    yield t.Key
+    for i in range t.Kids.Len() {
+        k :~ t.Kids.Ref(i)
+        for x in k.Keys(): yield x
+    }
+}
+
+fn (t Tree&) total() I64 {
+    n I64 = 0
+    for x in t.Keys(): n += x
+    return n
+}
+
+fn Tree.New(key I64, name String&) Tree {
+    t := Tree()
+    t.Key = key
+    t.Name = String(name)
+    return t
+}
+
+fn probe(n I64) I64 {
+    t := Tree.New(n, "probe")
+    t.Kids.Push(Tree.New(n + 1, "kid"))
+    return t.total()
+}
+
+fn main() {
+    sum I64 = 0
+    t := Tree.New(1, "root")
+    for i in range 3: t.Kids.Push(Tree.New(10 + i, "kid " + $i))
+    for i in range N {
+        t.Name = "name " + $i + " padded out to some length"
+        sum += t.Name.Len()
+        sum += probe(i % 7)
+    }
+    for x in t.Keys() {
+        sum += x
+        if x == 11: t.Kids[2].Name = "renamed " + $x + " padded out to some length again"
+    }
+    Print($sum + " " + t.Name + " " + t.Kids[2].Name + "\n")
+}

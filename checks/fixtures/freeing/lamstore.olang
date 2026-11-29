@@ -1,0 +1,44 @@
+# a lambda viewing a captured text stored in a global, and a generator viewing a value handed back and walked after
+# that value's text is given another: each keeps what it views
+
+N I64 = 3
+
+type Doc struct() {
+    Name String = ""
+    Words Vec<String> = Vec<String>()
+}
+
+Hook mut fn&() I64 = fn() I64 { return 0 }
+
+fn hook(d Doc&) {
+    s String& = d.Name
+    Hook = fn() I64 { return s.Len() + I64(s[0]) }
+}
+
+fn (d Doc&) Lens() Iterator<I64> {
+    for i in range d.Words.Len() {
+        w :~ d.Words.Ref(i)
+        yield w.Len()
+        yield w.Len() + I64(w[0])
+    }
+}
+
+fn walk(d Doc&) Generator<I64> { return d.Lens() }
+
+fn main() {
+    sum I64 = 0
+    d := Doc()
+    for i in range N {
+        d.Name = "name " + $i + " xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        hook(d)
+        d.Name = "other " + $i + " yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+        sum += Hook()
+        d.Words.Push("word " + $i + " zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+        g := walk(d)
+        for x in g {
+            sum += x
+            d.Words[0] = "first " + $x + " again, long enough to need its own storage"
+        }
+    }
+    Print($sum + "\n")
+}
