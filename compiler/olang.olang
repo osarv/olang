@@ -800,6 +800,7 @@ fn (p mut Passes&) Analyze(root String&, kind build.Kind, cfg mut build.Config&,
     if cfg.Memory and d.Errors() == 0: spin.Say(io.Stdout, $fr.Report() + $weakRows(c) + $fr.Sc.PlacedReport())
     # B18a: -memory -check fails where early freeing does not follow a let-go (O8f)
     if cfg.Memory and cfg.MemoryCheck and fr.Gaps > 0 and d.Errors() == 0: d.Error(diag.Where.Nowhere, msgs.MemoryGaps(fr.Gaps))
+    if d.Errors() == 0: keepsAsserted(c, fr, d)
     if (try os.Env("OLANG_FREEDUMP") catch default "") != "" { try io.PutErr(fr.Dump()) catch io.Error { } }
     if d.Errors() > 0: error build.Failed.Reported
     # build memory: each object's text written to a file as it is assembled (Config.Spill), read again as it is compiled
@@ -852,6 +853,15 @@ fn (p mut Passes&) Analyze(root String&, kind build.Kind, cfg mut build.Config&,
         for line in lw.CopyLog { try io.PutLn(line) catch io.Error { } }
         for line in lw.LiftGaps { try io.PutLn(line) catch io.Error { } }
         if cfg.MemoryCheck and lw.LiftGaps.Len() > 0: d.Error(diag.Where.Nowhere, msgs.MemoryGaps(lw.LiftGaps.Len()))
+    }
+    # B18c: storage a turn builds that no place lets go of (lowering's turn rows) is kept too, in main's reach
+    if lw.LiftGaps.Len() > 0 and keepsMain(c) {
+        if not cfg.Memory {
+            for line in lw.LiftGaps { try io.PutLn(line) catch io.Error { } }
+        }
+        d.Error(diag.Where.Nowhere, msgs.MemoryKept("main", lw.LiftGaps.Len()))
+    }
+    if cfg.Memory {
         try io.PutLn($lw.ViewReturns + " returns hand back a view, " + $lw.ViewReads + " calls read one where it stands, " + $lw.ViewCopies + " calls copy one, " + $lw.ArgViews + " by-value arguments are read where they are, " + $lw.Moves + " copies are moves at a last use") catch io.Error { }
     }
     for v in lw.ViewLog { try io.PutErr($v + "\n") catch io.Error { } }
@@ -1322,6 +1332,27 @@ fn apartModules(l load.Loader&, cfg build.Config&, out mut Map<I64, Bool>&) {
         had :~ try os.ReadFile(apartPath(cfg, l.Mods[m])) catch os.Error { continue }
         if had == apartKey(l.Mods[m]): out.Put(m, true)
     }
+}
+
+# B18c: each `assert not f.Keeps` proved by the free pass - the rows of places f keeps printed, and the build failed at
+# the assert naming how many
+fn keepsAsserted(c mut typecheck.Checker&, fr mut free.Free&, d mut diag.Diagnostics&) {
+    P :~ c.P
+    for i in range P.KeepsInst.Len() {
+        rows := fr.KeptIn(c.BodyOfInstance(P.KeepsInst[i]))
+        if rows.Len() == 0: continue
+        for row in rows { try io.Put(row) catch io.Error { } }
+        fname :~ P.L.Names.Text(P.FnDecl(P.InstanceFn(P.KeepsInst[i])).Name)
+        d.Error(diag.Where.Span(P.KeepsFile[i], P.KeepsAt[i], P.KeepsAt[i] + 1), msgs.MemoryKept(fname, rows.Len()))
+    }
+}
+
+# whether an `assert not main.Keeps` is written (B18c)
+fn keepsMain(c typecheck.Checker&) Bool {
+    for inst in c.P.KeepsInst {
+        if c.P.L.Names.Text(c.P.FnDecl(c.P.InstanceFn(inst)).Name) == "main": return true
+    }
+    return false
 }
 
 fn placement(c mut typecheck.Checker&, cfg mut build.Config&, root I64 = -1, alone Bool = false

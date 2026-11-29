@@ -2857,6 +2857,9 @@
 | status 0
 === run joinwritesafter.olang
 | status 0
+=== run keepsfree.olang
+| status 0
+| 8 1
 === run keywordfield.olang
 | status 0
 | returns 10 keeps 6 pure true any 5

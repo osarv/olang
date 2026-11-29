@@ -28702,6 +28702,7 @@ fn leaves(s typed.Stmt&) Bool {
 # function's descriptor (G41); null where x.n is no such fact
 fn (c mut Checker&) fnFact(sp source.Span, nsp source.Span, x ast.Expr&, n source.NameId) typed.Expr?& {
     name :~ c.text(n)
+    if name == "Keeps": return c.keepsFact(sp, nsp, x)
     k := effects.Fact.Named(name)
     declared := declaredFact(name)
     if k == effects.Fact.Unknown and not declared: return null
@@ -28731,6 +28732,29 @@ fn (c mut Checker&) fnFact(sp source.Span, nsp source.Span, x ast.Expr&, n sourc
     r := factRead(inst, -1, name, v, c.fr().File, sp, $c.src(sp))
     c.factReads.Push(r)
     return c.lit(sp, types.BoolT, 1 if c.readFact(r) else 0)
+}
+
+# B18c: f.Keeps, whether f - with all it may call - keeps storage it lets go of in code that runs again until a scope
+# closes. Read as false, a claim the free pass proves after checking (the build fails naming each place kept), so
+# `assert not main.Keeps` makes a program's memory not grow with its turns a guarantee of every build
+fn (c mut Checker&) keepsFact(sp source.Span, nsp source.Span, x ast.Expr&) typed.Expr?& {
+    f := c.factFn(x)
+    if f < 0 or c.P.FnIsExtern(f): return null
+    inst := c.factInst(x, f)
+    if inst < 0 {
+        fname :~ c.text(c.P.FnDecl(f).Name)
+        c.err(nsp, msgs.FactOfGeneric(fname, $fname + "<T>.Keeps"))
+        return c.unknown(sp)
+    }
+    c.fnBody(inst)
+    file := c.fr().File
+    for i in range c.P.KeepsInst.Len() {
+        if c.P.KeepsFile[i] == file and c.P.KeepsAt[i] == I64(sp.Start): return c.lit(sp, types.BoolT, 0)
+    }
+    c.P.KeepsInst.Push(inst)
+    c.P.KeepsFile.Push(file)
+    c.P.KeepsAt.Push(I64(sp.Start))
+    return c.lit(sp, types.BoolT, 0)
 }
 
 # B3i: a fact as the code reading it folds it - decided in the program's table of facts and read back through it, so

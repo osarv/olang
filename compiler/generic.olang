@@ -116,6 +116,11 @@ type Program struct(L mut load.Loader&, R mut names.Resolver&) {
     GenOwners Map<I64, String>
     WeakSlots Map<String, Bool>
     WeakRows Vec<String&>              # B18: -memory's row for each weak place, in the order the program declares them
+    # B18c: the functions an `assert not f.Keeps` names (instances), each with where it is read - the free pass proves
+    # it (a build failing naming each place kept), once per site
+    KeepsInst Vec<I64>
+    KeepsFile Vec<I64>
+    KeepsAt Vec<I64>
     payloads Map<I64, types.TypeId>    # T19b: an error type's payload enum by its declaration (PayloadOf), UnknownT for none
     raisedFields Map<I64, types.ListId>    # T19b, R3b: an error raised by name's payload field types by its payload enum's
                                            # declaration, once its first raise settled them (SettleRaised)

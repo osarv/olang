@@ -400,7 +400,7 @@ type Free struct(P mut generic.Program&, Bodies Vec<mut typed.Body&>, Sc mut sco
     # condition 3 by origins (O8f): C given a function value (cAt, by body; cThreads where one is reached, or C that may
     # call the program back of its own, X14, X9, X21) runs the export fns C may call (exports) as a task's code, from a
     # thread of its own and beside anything - every place keeps where one is no export fn (cOpaque), or where their
-    # code is not known or reaches a global (taskAll); else a task's own code changing a place keeps it, and a
+    # code is not known (taskAll), and what a global their code reaches may reach (cGlob); else a task's own code changing a place keeps it, and a
     # place let go of in a join's code (joinGoes: the join, by its number in the final walks, and the place - AnyPlace
     # for any) keeps where that join's tasks may reach the spawner's storage (joinReach: what an argument refers into, a
     # target not a plain local) or a task reads a global that may reach it (taskReach, globReach)
@@ -409,6 +409,7 @@ type Free struct(P mut generic.Program&, Bodies Vec<mut typed.Body&>, Sc mut sco
     cThreads Bool = false
     cAll Bool = false
     taskAll String = ""
+    cGlob String = ""         # where an export fn C may call reaches a global: why the places it may reach keep
     taskReach String = ""
     # by join (its number in the final walks): the bodies its own spawns call (joinTasks), and by place whether a global
     # their code reads or stores into may reach it (joinGlobs, globReach); the walk's types: the containers reached
@@ -444,6 +445,10 @@ type Free struct(P mut generic.Program&, Bodies Vec<mut typed.Body&>, Sc mut sco
     gapRows Vec<String&>      # O8f: the report's rows for let-goes early freeing does not follow (gap)
     retCopy Map<I64, Bool>    # O8f, gap 19: by body, whether a return copies its value where the result goes (copiedRet)
     Gaps I64 = 0              # ...how many the report printed - with -check, a failed build (B18)
+    reportText String = ""    # the report, once made (Report)
+    reportMade Bool = false
+    keptRows Vec<String&>     # B18c: its rows of places kept, and by row the body letting go (-1 for a gap row of none)
+    keptBody Vec<I64>
     olBody Vec<I64>           # by place: an owner local's body and local, -1 for any other place
     olLocal Vec<I64>
     olIn Vec<Bool>
@@ -5476,15 +5481,22 @@ fn (w mut walker&) call(c typed.Call&, ty types.TypeId, sp source.Span) Vec<I64>
             f.cAt[w.Id] = true
             if f.cGiven(a) < 0: f.cOpaque[w.Id] = true
         }
-        # C may call any export fn (X12) before it returns: where one may let go, the extern call may let go of
-        # anything (F6) - walked again when an export fn's summary changes
-        lets := false
+        # C may call any export fn (X12) before it returns: the extern call lets go of what they let go of - anything
+        # where one may let go of any place or of what it is given (F6) - walked again when an export fn's summary changes
+        all := false
         for e in f.exports {
             if not calls: break
             if not w.Final: addTo(f.callers[e], w.Id)
-            if f.lets[e].Len() > 0 or f.letsAll[e] or f.letsVia[e] != 0: lets = true
+            if f.letsAll[e] or f.letsVia[e] != 0: all = true
         }
-        if lets: w.goAll(sp, c, -1)
+        if all {
+            w.goAll(sp, c, -1)
+        } else if calls {
+            for e in f.exports {
+                for k in f.lets[e]: w.go(k, LCall, sp, receiverSpan(c), e)
+                for k in f.walkLets[e]: w.go(k, LCall, sp, receiverSpan(c), e, true, WalkCall)
+            }
+        }
     } else if not helper {
         w.goAll(sp, c, -1)
     }
@@ -8492,21 +8504,34 @@ fn (f mut Free&) ownDefault(h typed.Expr&) Bool {
 }
 
 # condition 3 for C that may call the program back (cThreads): each export fn C may call runs as a task's code would,
-# on a thread of C's and beside anything, with no join to wait for it - so where one's code is not known or reaches a
-# global, every let-go anywhere may race with it (taskAll); else what its code changes keeps (roots: those letting go of
+# on a thread of C's and beside anything, with no join to wait for it - so where one's code is not known, every let-go
+# anywhere may race with it (taskAll); where it reaches a global, every place that global may reach keeps (cGlob,
+# globReach's walk); and what its code changes keeps (roots: those letting go of
 # storage they did not build, ownBody). C reaches the program's storage only through a global or a reference the
 # program gave it, which keeps as any reference given to C does (condition 2)
 fn (f mut Free&) cRoots(roots mut Vec<I64>&) {
     for b in f.exports {
         fs := f.fx!.Of(b)
-        if (fs.Unknown or fs.Back or fs.Through or fs.Unchecked or fs.Calls != 0) and f.taskAll == "" {
-            f.taskAll = "C may call " + $f.fnName(b) + " from a thread of its own, and it calls through a function value or an any, or code not checked"
+        if (fs.Unknown or fs.Through or fs.Unchecked or fs.Calls != 0) and f.taskAll == "" {
+            f.taskAll = "C may call " + $f.fnName(b) + " from a thread of its own, and it calls through a function value or an any, or code not checked" + f.unknownIn(b)
         }
-        if (fs.ReadsGlobals or fs.RefGlobals or fs.WritesGlobals) and f.taskAll == "" {
-            f.taskAll = "C may call " + $f.fnName(b) + " from a thread of its own, and it reaches a global"
+        if (fs.ReadsGlobals or fs.RefGlobals or fs.WritesGlobals) and f.cGlob == "" {
+            f.cGlob = "C may call " + $f.fnName(b) + " from a thread of its own, and a global its code reaches may reach it"
         }
         if not f.ownBody(b): roots.Push(b)
     }
+}
+
+# where in what body b runs (with all it calls) a call through a function value or an any, or code not checked, is
+# made first: ", in NAME" (empty where none is found)
+fn (f mut Free&) unknownIn(b I64) String {
+    run := f.taskBodies(Vec<I64>[b])
+    for c in range run.Len() {
+        if not run[c]: continue
+        fs := f.fx!.OwnOf(c)
+        if fs.Unknown or fs.Through or fs.Unchecked or fs.Calls != 0: return ", in " + $f.fnName(c)
+    }
+    return ""
 }
 
 # decide's condition 3: C given a function value that is no export fn may run it on a thread of its own, as may a task
@@ -8525,7 +8550,7 @@ fn (f mut Free&) taskKeeps() {
     if f.cThreads: f.cRoots(roots)
     for b in f.liveSpawned {
         fs := f.fx!.Of(b)
-        if (fs.Unknown or fs.Back or fs.Through or fs.Unchecked or fs.Calls != 0) and f.taskAll == "" {
+        if (fs.Unknown or fs.Through or fs.Unchecked or fs.Calls != 0) and f.taskAll == "" {
             f.taskAll = "a task calls through a function value or an any, or code not checked"
         }
         if (fs.ReadsGlobals or fs.RefGlobals or fs.WritesGlobals) and f.taskReach == "": f.taskReach = "a task reads a global that may reach it"
@@ -8533,6 +8558,14 @@ fn (f mut Free&) taskKeeps() {
     if f.taskAll != "" {
         for k in range n: f.keep(k, RTask, -1, source.Span(0, 0), $f.taskAll + ": nothing is freed early where it does")
         return
+    }
+    # C's threads run beside everything, with no join: every place a global their code reaches may reach keeps, wherever
+    # it is let go of (globReach's walk); what their own code changes keeps below, as a task's
+    if f.cGlob != "" {
+        reached := f.globReachOf(f.taskBodies(f.exports), n)
+        for k in range reached.Len() {
+            if reached[k]: f.keep(k, RTask, -1, source.Span(0, 0), f.cGlob)
+        }
     }
     # (every body running where no call is written. A function value runs in a task only where the tasks' code calls
     # through it, and the walks judge each such call: as calls of the bodies it is - an edge reach follows (asRecord,
@@ -8623,19 +8656,21 @@ fn (f mut Free&) joinReached(jk pair.Pair<I64, I64>, n I64) {
 # it reaches nothing, else only the containers. A type not known (a function value, an any, a type variable) reaches
 # every place. (A let-go in a join's code nested in this one's is judged against that join's tasks too: it records
 # both, go)
-fn (f mut Free&) globReach(j I64, n I64) Array<Bool> {
+fn (f mut Free&) globReach(j I64, n I64) Array<Bool> { return f.globReachOf(f.taskBodies(try f.joinTasks.Get(j) catch default Vec<I64>()), n) }
+
+# globReach's walk for the bodies run: also C's threads' (taskKeeps: the export fns C may call, cGlob)
+fn (f mut Free&) globReachOf(run Array<Bool>&, n I64) Array<Bool> {
     out := Array<Bool>(n)
     f.reachTys = Map<I64, Bool>()
     f.refTys = Map<I64, Bool>()
     f.heldRef = Map<I64, I64>()
-    run := f.taskBodies(try f.joinTasks.Get(j) catch default Vec<I64>())
     for b in range run.Len() {
         if not run[b]: continue
         for g in f.fx!.GlobalsOf(b) {
             k := try f.globalOf.Get(pair.Pair(g.Module, I64(g.Name))) catch default -1
             if k >= 0: out[k] = true
             fixed := not f.fx!.MutGlobal(g.Module, g.Name) and f.initClean(g.Module, g.Name)
-            if f.Debug: f.debugOut($"free: join " + $j + " task " + $f.fnName(b) + " global " + $f.P.L.Names.Text(g.Name) + " " + $f.P.T.Canon(g.Ty) + (" fixed" if fixed else "") + "\n")
+            if f.Debug: f.debugOut($"free: task " + $f.fnName(b) + " global " + $f.P.L.Names.Text(g.Name) + " " + $f.P.T.Canon(g.Ty) + (" fixed" if fixed else "") + "\n")
             if fixed and not f.writableIn(g.Ty, 0): continue
             if not f.globTy(g.Ty, false, fixed, 0): return Array<Bool>(n, true)
         }
@@ -9928,6 +9963,28 @@ fn (f mut Free&) shown(g letGo) Bool {
 
 # the report: a row for each place that keeps, a note naming why, and a count
 fn (f mut Free&) Report() String {
+    if f.reportMade: return f.reportText
+    f.reportText = f.report()
+    f.reportMade = true
+    return f.reportText
+}
+
+# B18c: the report's rows of places kept in what body b runs, with all it may call (every row where b is main): what
+# `assert not f.Keeps` refuses
+fn (f mut Free&) KeptIn(b I64) Vec<String&> {
+    f.Report()
+    out Vec<String&>
+    whole := b < 0 or b >= f.Bodies.Len() or f.fnName(b) == "main"
+    if f.fx is null: f.fx ~ effects.Effects(f.P, f.Bodies)
+    run := Array<Bool>(0) if whole else f.taskBodies(Vec<I64>[b])
+    for i in range f.keptRows.Len() {
+        kb := f.keptBody[i]
+        if whole or (kb >= 0 and kb < run.Len() and run[kb]): out.Push(f.keptRows[i])
+    }
+    return out
+}
+
+fn (f mut Free&) report() String {
     d :~ f.P.L.Diags
     b := StringBuilder()
     places I64 = 0
@@ -9980,6 +10037,8 @@ fn (f mut Free&) Report() String {
             rows.Push(text)
             b.Push(text)
             if gapped: f.Gaps++
+            f.keptRows.Push(text)
+            f.keptBody.Push(g.Body)
         }
     }
     for row in f.libraryGaps() {
@@ -9987,10 +10046,14 @@ fn (f mut Free&) Report() String {
         rows.Push(row)
         b.Push(row)
         f.Gaps++
+        f.keptRows.Push(row)
+        f.keptBody.Push(-1)
     }
     for row in f.gapRows {
         b.Push(row)
         f.Gaps++
+        f.keptRows.Push(row)
+        f.keptBody.Push(-1)
     }
     b.Push(f.holderRows())
     if f.genOn: b.Push(f.genRows())
