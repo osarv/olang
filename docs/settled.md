@@ -1671,7 +1671,8 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   reduces every 8192 steps so no lane overflows (2026-11-17). The **grouped total** `a.Sum<A>(n)` (E39, mine,
   2026-11-17, no syntax added) is an `Array<A>` of a lane per `n` lanes, an operand of exactly `n` lanes one group's,
   shared by every group; `x += (a4 * w).Sum<I32>(4)` over bytes (`LaneDots`) is vpdpbusd acc, broadcast(a4), w where
-  the target has VNNI, x's lanes loaded and stored, else the plain sum; any other use builds the array.
+  the target has VNNI, x's lanes loaded and stored, else on AVX2 a vpmaddwd step (bytes widened to 16 bits, pairs
+  summed, exact; 2026-11-28), else the plain sum; any other use builds the array.
   `x += (a2 * w).Sum<F32>(2)` over BF16 is the same LaneDots, vdpbf16ps where the processor has avx512bf16 (written
   as inline assembly: the feature stays off in function attributes, B12c, so `Target.PairDot` carries it), else
   per lane by two fmas with subnormals flushed - bit for bit the instruction's (2026-11-23).
