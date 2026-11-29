@@ -1,0 +1,50 @@
+# a method of a value lending a reference into it to json.Parse (whose reader holds the text in the instance
+# Parse makes, a constructor's store) and to memmove (a C function keeping none of the pointers it is given): neither
+# keeps the value's other fields, so another value's name, given new text each turn, frees at once
+import "std/json"
+import cstr "string.h"
+
+N I64 = 100000
+
+type Doc struct() {
+    Name String = ""
+    Text String = "{\"t\": \"a title\"}"
+    Grid mut Array<U32>& = Array<U32>(8, 7)
+}
+
+fn (d Doc&) title() String {
+    j :~ try json.Json.Parse(d.Text) catch { return "" }
+    t :~ try j["t"] catch { return "" }
+    s :~ try t.AsStr() catch { return "" }
+    return String(s)
+}
+
+fn (d mut Doc&) copied(n I64) I64 {
+    g := Array<U32>(n, 1)
+    cstr.memmove(g, d.Grid, U64(n.Min(d.Grid.Len()) * 4))
+    return I64(g[0] + g[n - 1])
+}
+
+fn (d mut Doc&) step(n I64) I64 { return d.title().Len() + d.copied(n) }
+
+fn Doc.New(name String&) Doc {
+    d := Doc()
+    d.Name = String(name)
+    return d
+}
+
+# a Doc of its own, lent to step: a reference into it lent, never kept
+fn probe(n I64) I64 {
+    a := Doc.New("probe")
+    return a.step(n)
+}
+
+fn main() {
+    sum I64 = 0
+    d := Doc()
+    for i in range N {
+        d.Name = "name " + $i + " padded out to some length"
+        sum += probe(4 + i % 7) + d.Name.Len()
+    }
+    Print($sum + " " + d.Name + "\n")
+}

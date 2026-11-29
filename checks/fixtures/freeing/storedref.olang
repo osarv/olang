@@ -1,0 +1,30 @@
+# a parameter's reference stored by a builder into the instance its constructor makes, that instance then stored in a
+# global: the referent's place keeps what it lets go of (the store is the caller's, through the builder's result)
+
+N I64 = 3
+
+type Holder struct(s String&) {
+    s
+}
+
+type Conf struct() {
+    Home String = "start"
+}
+
+C mut Conf = Conf()
+G mut Holder = Holder("none")
+
+fn Holder.hold(s String&) Holder { return Holder(s) }
+
+fn keep(c Conf&) { G = Holder.hold(c.Home) }
+
+fn main() {
+    n I64 = 0
+    for i in range N {
+        C.Home = "home number " + $i
+        keep(C)
+        C.Home = "other " + $i + " padded out to some length"
+        n += G.s.Len()
+    }
+    Print($n + " " + G.s + "\n")
+}

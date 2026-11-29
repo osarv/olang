@@ -748,6 +748,15 @@ fn freeing(r mut report&) ? Failed {
     try r.expect(sh(dir, "(ulimit -v 8192 && ./build/owncalls) > out.txt 2>&1") == 0 and outOf(dir) == oc, "owncalls under 8 MB", dir)
     try late(r, dir, "owncalls", "200", "100 4 7 id 200 padded out to some length 14\n")
     try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=200 owncalls.olang > out.txt 2>&1") == 0 and outOf(dir) == "100 4 7 id 200 padded out to some length 14\n", "owncalls interpreted", dir)
+    # (keptrefs: a value lent to a method that lends references into it to json.Parse - its reader holding the text in
+    # the instance Parse's constructor call makes, judged as a constructor's store (parStoredOut) - and to memmove, a C
+    # function keeping none of the pointers it is given (typed.NoKeepExtern): another value's text field frees at once;
+    # storedref: a parameter's reference a builder stores into its constructor's instance, stored in a global - kept)
+    try r.expect(sh(dir, "\"$OLANG\" build -memory -check keptrefs.olang > out.txt 2>&1") == 0 and outOf(dir).Contains(", 0 keep it"), "keptrefs frees at once", dir)
+    try r.expect(sh(dir, "(ulimit -v 8192 && ./build/keptrefs) > out.txt 2>&1") == 0 and outOf(dir) == "5517470 name 99999 padded out to some length\n", "keptrefs under 8 MB", dir)
+    try late(r, dir, "keptrefs", "200", "10554 name 199 padded out to some length\n")
+    try r.expect(sh(dir, "\"$OLANG\" build -memory storedref.olang > out.txt 2>&1") == 0 and outOf(dir).Contains("storedref.olang:24:9: memory: 'C.Home' keeps what it lets go of"), "storedref keeps the stored text", dir)
+    try late(r, dir, "storedref", "200", "2890 home number 199\n")
     # (closurekept with M=4: such a local also given to a call, `apply(e)`, which is not followed there - every turn's
     # closure is built where that local lives: -check names the call; the oracles agree)
     try r.expect(sh(dir, "\"$OLANG\" build -memory -check -define M=4 closurekept.olang > out.txt 2>&1") != 0 and outOf(dir).Contains("closurekept.olang:40:18: the closure a call makes keeps until its scope closes"), "closurekept M=4 -memory -check names the kept closure", dir)

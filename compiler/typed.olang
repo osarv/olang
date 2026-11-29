@@ -5705,6 +5705,17 @@ noCallbackNames := Array<String&>["read", "write", "pread", "pwrite", "readv", "
     "posix_memalign", "mmap", "munmap", "mprotect", "madvise", "time", "clock_gettime", "clock_getres", "gettimeofday"
     "nanosleep", "usleep", "sleep", "localtime_r", "gmtime_r", "mktime", "timegm", "strftime"]
 
+# whether C library function name keeps none of the pointers it is given past its return (it reads or writes through
+# them while it runs, at most handing one back as its result): a reference given to it does not escape (F6)
+fn NoKeepExtern(name String&) Bool { return name in noKeepNames }
+
+noKeepNames := Array<String&>["read", "write", "pread", "pwrite", "readv", "writev", "open", "openat", "creat", "lseek"
+    "fsync", "fdatasync", "ftruncate", "fstat", "stat", "lstat", "fstatat", "access", "unlink", "rename", "mkdir", "rmdir"
+    "getcwd", "chdir", "poll", "isatty", "fread", "fwrite", "fputs", "fgets", "puts", "printf", "fprintf", "snprintf"
+    "sprintf", "perror", "strlen", "strnlen", "strcmp", "strncmp", "strcpy", "strncpy", "strcat", "strncat", "strchr"
+    "strrchr", "strstr", "memcpy", "memmove", "memset", "memcmp", "memchr", "clock_gettime", "clock_getres"
+    "gettimeofday", "nanosleep", "localtime_r", "gmtime_r", "mktime", "timegm", "strftime"]
+
 # whether x reads a temporary holding a value made for it - a call's result, a value built - rather than one reading
 # existing storage (E31d: returning it is no copy)
 fn FreshTemp(x Expr&) Bool {

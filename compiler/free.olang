@@ -335,6 +335,9 @@ type Free struct(P mut generic.Program&, Bodies Vec<mut typed.Body&>, Sc mut sco
     # or all; what every result is (must); whether every result is new
     resFrom Vec<mut Vec<I64>&>
     parStored Vec<mut Vec<I64>&>
+    # by body: the parStored entries some store of which is not into an instance a constructor call of the body makes
+    # (storeAs' contained) - the rest a caller judges as a constructor's own stores, held by that instance
+    parStoredOut Vec<mut Vec<I64>&>
     parEsc Vec<mut Vec<I64>&>
     parEscC Vec<mut Vec<I64>&>  # by body: the parameters a copy of which it keeps - their references, not their owned parts
     parMulti Vec<mut Vec<I64>&>   # the parameters a body stores more than once on a path (a loop, two stores)
@@ -977,6 +980,7 @@ fn (f mut Free&) addBody(b I64, root I64) {
     f.prelude.Push(f.preludeCode(b))
     f.resFrom.Push(Vec<I64>())
     f.parStored.Push(Vec<I64>())
+    f.parStoredOut.Push(Vec<I64>())
     f.parEsc.Push(Vec<I64>())
     f.parEscC.Push(Vec<I64>())
     f.parMulti.Push(Vec<I64>())
@@ -4714,7 +4718,10 @@ fn (w mut walker&) escape(o Vec<I64>&, sp source.Span, where String&, heap Bool,
     f :~ w.F
     for y in o {
         k := okind(y)
-        if k == OParC and not w.Final and oval(y) != inside and addTo(f.parEscC[w.Id], oval(y)) > 0: f.changed = true
+        if k == OParC and not w.Final and oval(y) != inside and addTo(f.parEscC[w.Id], oval(y)) > 0 {
+            f.changed = true
+            if f.Debug: f.debugOut($"escc " + $f.fnName(w.Id) + " par " + $oval(y) + " at " + $f.P.L.Diags.Locate(w.body().File, I64(sp.Start)) + " inside " + $inside + "\n")
+        }
         if k == OPar and not w.Final and oval(y) != inside {
             if addTo(f.parEsc[w.Id], oval(y)) > 0 {
                 f.changed = true
@@ -5279,6 +5286,7 @@ fn (w mut walker&) call(c typed.Call&, ty types.TypeId, sp source.Span) Vec<I64>
     unknown := true
     helper := false
     foreign := false
+    noKeep := false     # (a C library function that keeps no pointer it is given: NoKeepExtern)
     calls := false      # (a C function that may call an export fn back)
     sync := false       # (the runtime's __olang_run_on_stack: its function called while the call waits, as f() - O8d)
     match c.Target {
@@ -5315,6 +5323,7 @@ fn (w mut walker&) call(c typed.Call&, ty types.TypeId, sp source.Span) Vec<I64>
             # (the runtime's own and the C library's input and output, text, memory and time functions call nothing back)
             nm :~ f.P.L.Names.Text(f.P.FnDecl(fi).Name)
             calls = not nm.StartsWith("__olang_") and not typed.NoCallbackExtern(nm)
+            noKeep = typed.NoKeepExtern(nm)
             sync = nm == "__olang_run_on_stack"
         }
         case _ { }
@@ -5428,14 +5437,15 @@ fn (w mut walker&) call(c typed.Call&, ty types.TypeId, sp source.Span) Vec<I64>
             for y in f.resFrom[b2]: f.through(y, args, out)
         }
         # a constructor's stores are into the instance it makes: its candidate leaves hold them - places of their own,
-        # wherever the instance goes - so they are no escape of the parameter
+        # wherever the instance goes - so they are no escape of the parameter; so are a callee's stores of its own
+        # parameter into an instance a constructor call of its makes (parStoredOut: `reader(text)` in json.Parse)
         ctor := w.T().Role(f.Bodies[b2].Ty) == types.RoleCtor
         for e in f.parStored[b2] {
             j := e >> 32
             k := e & ((I64(1) << 32) - 1)
             if j < args.Len() and not w.viewCopied(c, b2, j) {
                 multi := f.storedMore(b2, j)
-                w.storeAs(k, c.Args[j], args[j], sp, "", multi, ctor)
+                w.storeAs(k, c.Args[j], args[j], sp, "", multi, ctor or not has(f.parStoredOut[b2], e))
             }
         }
         for j in f.parWhole[b2] {
@@ -5486,10 +5496,11 @@ fn (w mut walker&) call(c typed.Call&, ty types.TypeId, sp source.Span) Vec<I64>
         case _ { }
     }
     # a callee whose body is not known: it may keep what it is given, and - through a function value - let go of
-    # anything; a helper only reads (Equal, Hash, Render) or builds (Zero)
+    # anything; a helper only reads (Equal, Hash, Render) or builds (Zero); a C library function NoKeepExtern names
+    # keeps nothing it is given
     for a in args {
         addAllTo(out, a)
-        if not helper: w.escape(a, sp, "", false)
+        if not helper and not noKeep: w.escape(a, sp, "", false)
     }
     addTo(out, orig(OUnk, 0))
     if sync {
@@ -5765,7 +5776,7 @@ fn (w mut walker&) asRecord(c typed.Call&, rb I64, shift I64, args Vec<Vec<I64>>
     if not w.Final: addTo(f.callers[rb], w.Id)
     for e in f.parStored[rb] {
         j := (e >> 32) - shift
-        if j >= 0 and j < args.Len(): w.storeAs(e & ((I64(1) << 32) - 1), c.Args[j], args[j], sp, "", true)
+        if j >= 0 and j < args.Len(): w.storeAs(e & ((I64(1) << 32) - 1), c.Args[j], args[j], sp, "", true, not has(f.parStoredOut[rb], e))
     }
     for q in f.parWhole[rb] {
         if q - shift >= 0 and q - shift < args.Len(): w.wholeArg(c.Args[q - shift], args[q - shift], sp)
@@ -6156,6 +6167,7 @@ fn (w mut walker&) storeAs(k I64, x typed.Expr&, o Vec<I64>&, sp source.Span, wh
     if j >= 0 {
         if not w.Final {
             if addTo(f.parStored[w.Id], (j << 32) | k) > 0: f.changed = true
+            if not contained and addTo(f.parStoredOut[w.Id], (j << 32) | k) > 0: f.changed = true
             if multi and addTo(f.parMulti[w.Id], j) > 0: f.changed = true
         }
         w.parSite.Push(j)

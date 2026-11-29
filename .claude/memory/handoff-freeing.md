@@ -38,7 +38,24 @@ so the holder still keeps; the Pi core is unchanged (330): it has NO holder-of-a
 writable-call rows (43) are `a.Resize` on a whole App local in render/ui test functions, and globals given a local
 built before the call (`Calls.Push(h)`, h a HostCall local: orVars cannot build an argument made earlier - a feeder
 for "pushed at its last mention" would). So the multi-anchor release is not the next lever for the Pi core.
-Next biggest on the Pi core (2026-11-29, 330 kept): "a reference into it is kept here" 65, "not all new" 64,
+Done 2026-11-29 (HISTORY "References lent to C's memory functions and to a builder's own instance are not kept"):
+C library functions keeping no pointer (typed.NoKeepExtern) escape no argument; a callee's parameter stored into an
+instance its own constructor call makes (json.Parse's reader) is a contained store (free.parStoredOut). Pi core 330 ->
+324 kept. Tracing tool: OLANG_FREEDUMP prints `esc`/`escc`/`esc-store FN par J at LOC` for every parameter escape;
+follow the chain from the kept call (the note's location) down to a leaf whose callee has no esc line.
+Still open from that trace:
+- 31 App fields kept at phone/app/ui.olang:6561 (`a.Resize` in App.phone): the only leaf left is Chat.Keys
+  (phone/app/chat.olang:1257), a RECURSIVE generator: `captured` escapes every capture of a lambda; genFrameKeeps
+  (which proves a generator frame keeps its capture) fails on the self-lend `for k in s.Keys()`. Fix: in fnValOf, a
+  generator lambda's capture is no escape where its frame keeps it only (the result value carries the origins), with
+  the recursion assumed (a fixed point: assume the generator's own function NoneKept-in-result, check, else revert).
+  Biggest single lever left (~31 places).
+- "stored here, in 'G'" (10, core/main.olang:1871 `G = group.Group.Open(...)`): Group holds a reference beside its
+  parts (refsBeyondParts), so storeAs' ownParts is empty and the value's own part places count as references stored.
+  Needs origins split into held parts and referenced storage - section-8 design.
+- json.Parse from a field (core/main.olang:3395, chat.olang Shown): in a final walk the text's field place keeps
+  ("stored here") because the reader instance holding `src` is not known to die with the body's frame.
+Next biggest on the Pi core (2026-11-29, 330 kept, before the above): "a reference into it is kept here" 65, "not all new" 64,
 "a reference into it is stored here" 54+15, "existing storage" 52, "read in this statement" 46. Before that: "new value not all new" / "existing storage" (program side, below), "a reference into it kept" (62).
 Oracles: checks' freeing/earlyfree scenarios (`CHECKS_SCENARIO=freeing OLANG=... build/olang test checks/checks.olang`),
 `-free late` and `-sanitize` agreeing, `make quick` (regenerate tok/ast goldens: `make tokgold astgold`), a fixture

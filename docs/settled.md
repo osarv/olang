@@ -1074,7 +1074,7 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   storage built in that parameter's scope or the referent's own; the call's scope variable is then passed the owner
   value's own region (RegionKind 4, MIR OwnerRegion: anchorRegion, else a fresh kid region settled after the call). A
   store of existing storage, of a nested owner or of the whole referent, a lend to code that is not a body, a task or a
-  site claimed by another region kind, or a struct a split array's element may hold (splitHeld; its parts go by their own paths) keeps it. **Tasks, condition 3 by origins (2026-11-21, mine;
+  site claimed by another region kind, or a struct a split array's element may hold (splitHeld; its parts go by their own paths) keeps it. **References that are not kept (2026-11-29, mine):** an argument of a C library function that keeps none of the pointers it is given (typed.NoKeepExtern: memmove, strlen, read, ...) does not escape; nor does a callee's parameter it stores into an instance a constructor call of its makes (`reader(text)` in json.Parse) - judged as that constructor's own store, as a non-parameter argument already was (free.parStoredOut). **Tasks, condition 3 by origins (2026-11-21, mine;
   docs/freeing.md):** a program with tasks frees what no other thread can reach - what a task's code (destructors,
   Str, Eq, Hash among it, a spawn's target) gives a value or lets go of keeps, and a let-go in a join's code keeps
   where that join's tasks are handed a reference (a by-value argument its callee keeps nothing of is the task's own
