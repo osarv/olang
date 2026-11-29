@@ -2159,7 +2159,7 @@ de7aedc8bf904e88 ef1c70cbd07110ce checks/cases/x2result.olang
 be8ad4d232250c0f 27a643a2486a0b88 checks/cases/zeroeffect.olang
 ac0cb24df228eac5 f61d05370fb77327 checks/cases/zerofails.olang
 94ae6b408242df2d edd6508fd3a5c47c checks/cases/zeroshared.olang
-0e347a59249645c5 7537b24bcd37e860 checks/checks.olang
+49cac8693a6c41ad d10cb6820c2383e0 checks/checks.olang
 3636f5eb375a6811 bcb9314b919c0940 checks/fixtures/agree/agree.olang
 403c0d2e6952d5d4 75dbd629a7691d6a checks/fixtures/agree/bfrand.olang
 7a26040b03756cbb fa82568af3784ac0 checks/fixtures/agree/math.olang
@@ -2321,6 +2321,7 @@ d628ee735cfd4e6c 47c98309061bc93e checks/fixtures/freeing/growkept.olang
 9fa30bdb66a34e0c 153a442429e93167 checks/fixtures/freeing/heldrefs.olang
 29c484d1d2ac4d84 28d51ed34ad59b92 checks/fixtures/freeing/joins.olang
 2def7a1a5c3b6257 fc3e51bd6f869dd1 checks/fixtures/freeing/keptargs.olang
+caabe84c6cca50b6 fb42ed8421e9ac40 checks/fixtures/freeing/keptrefs.olang
 40f829da5cbe9587 675afcba3869791b checks/fixtures/freeing/litlocal.olang
 133cc0a2934286f6 51ef6a7ab071b55c checks/fixtures/freeing/litstores.olang
 4851a804524efced fedefbcd98c16f02 checks/fixtures/freeing/mapcopies.olang
@@ -2353,6 +2354,7 @@ a279308f7e9120d1 e6df593763b44a6f checks/fixtures/freeing/splitelems.olang
 2f6854bbe2909320 bb12915227e579c0 checks/fixtures/freeing/splitfield.olang
 e12eacc7a9616dc4 cbcd66b0a7922008 checks/fixtures/freeing/splitlocal.olang
 35bf310ced49eca9 11909c04528c89d9 checks/fixtures/freeing/splitviews.olang
+c994e016509250ae 67aef7c576d7b746 checks/fixtures/freeing/storedref.olang
 d66b7ed7488df41e dae2ec7771244c85 checks/fixtures/freeing/structelems.olang
 674aa4f8c9316583 fe4fad49cbf278ae checks/fixtures/freeing/taskcaps.olang
 d959bd2a59fafdbe 5d2ee2a87b916b51 checks/fixtures/freeing/taskdefault.olang
@@ -2605,7 +2607,7 @@ adcd2fae1c9f6a31 513534feb2d6dedd compiler/eval.olang
 eefaed92769b2b0a e712b1628a5b4f17 compiler/fetch.olang
 809b03e4153a5407 b79d21443ee8bea3 compiler/fix.olang
 b867c3eb9161cf25 bd548ea420a44ba9 compiler/fmt.olang
-69145cb166320663 ac3eb493306f430f compiler/free.olang
+ff5871df06af1d95 6af87d6515f588d6 compiler/free.olang
 c83394874ccc9b74 a87a170acbd26543 compiler/generic.olang
 5325d0b0e7309e92 68d6127dbe31f847 compiler/interp.olang
 4540ff7efa9344b0 f7e7d7e9dda32d9d compiler/jupyter.olang

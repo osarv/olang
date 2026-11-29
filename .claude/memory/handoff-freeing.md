@@ -44,16 +44,11 @@ instance its own constructor call makes (json.Parse's reader) is a contained sto
 324 kept. Tracing tool: OLANG_FREEDUMP prints `esc`/`escc`/`esc-store FN par J at LOC` for every parameter escape;
 follow the chain from the kept call (the note's location) down to a leaf whose callee has no esc line.
 Still open from that trace:
-- 31 App fields kept at phone/app/ui.olang:6561 (`a.Resize` in App.phone): the only leaf left is Chat.Keys
-  (phone/app/chat.olang:1257), a RECURSIVE generator: `captured` escapes every capture of a lambda; genFrameKeeps
-  (which proves a generator frame keeps its capture) fails on the self-lend `for k in s.Keys()`. Fix: in fnValOf, a
-  generator lambda's capture is no escape where its frame keeps it only (the result value carries the origins), with
-  the recursion assumed (a fixed point: assume the generator's own function NoneKept-in-result, check, else revert).
-  Biggest single lever left (~31 places). HAZARD: the capture escape is today also what keeps `for k in c.Keys() {
-  ...let go of c's parts... }` safe - the generator views c across yields while the loop body may let go of what it
-  views. Without the escape, that let-go must be judged against the live generator (holderIn / "what the loop walks
-  is used here" for a generator's hidden local), else a use after free. Also genFrameKeeps' keepsNone refuses any
-  local linked to the capture (`s :~ c.Subs.Ref(si)`), so it needs links followed too. Section-8 design, Opus.
+- Done 2026-11-29 (HISTORY "A lambda or generator keeping what it captures in its own frame keeps nothing of it"):
+  captures kept in the frame are no escape (genCapStays), a generator's Next lets go of what its body does (genAt), a
+  lambda local is called as its body (fnAt). Pi core 324 -> 286. OLANG_FREEDUMP also prints `letsall FN at LOC callee
+  X` (follow from a kept call to the leaf making a body let go of anything) and `gencap`/`genstays` (why a capture
+  escapes).
 - "stored here, in 'G'" (10, core/main.olang:1871 `G = group.Group.Open(...)`): Group holds a reference beside its
   parts (refsBeyondParts), so storeAs' ownParts is empty and the value's own part places count as references stored.
   Needs origins split into held parts and referenced storage - section-8 design.

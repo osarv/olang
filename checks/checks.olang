@@ -757,6 +757,18 @@ fn freeing(r mut report&) ? Failed {
     try late(r, dir, "keptrefs", "200", "10554 name 199 padded out to some length\n")
     try r.expect(sh(dir, "\"$OLANG\" build -memory storedref.olang > out.txt 2>&1") == 0 and outOf(dir).Contains("storedref.olang:24:9: memory: 'C.Home' keeps what it lets go of"), "storedref keeps the stored text", dir)
     try late(r, dir, "storedref", "200", "2890 home number 199\n")
+    # (genkeys: a recursive generator over a read-only reference keeps it in its own frame alone - no escape, its Next
+    # letting go of what its body does - so a value lent to a method walking it keeps no other field: another value's
+    # name frees at once; a loop over the generator renaming an element it walks keeps that text (the generator local
+    # used after the let-go); lamview: a lambda local viewing a captured text, called after the text is given another,
+    # keeps it; lamstore: such a lambda stored in a global keeps it; a generator handed back and walked while an element
+    # it views is replaced - built, -free late and -sanitize agree)
+    try r.expect(sh(dir, "\"$OLANG\" build -memory genkeys.olang > out.txt 2>&1") == 0 and not outOf(dir).Contains("'t.Name' keeps") and outOf(dir).Contains("genkeys.olang:52:9: memory: 't.Kids[2].Name' keeps what it lets go of"), "genkeys frees the name, keeps the walked element", dir)
+    try late(r, dir, "genkeys", "200", "8112 name 199 padded out to some length renamed 11 padded out to some length again\n")
+    try r.expect(sh(dir, "\"$OLANG\" build -memory lamview.olang > out.txt 2>&1") == 0 and outOf(dir).Contains("lamview.olang:19:5: memory: 'd.Name' keeps what it lets go of"), "lamview keeps the viewed text", dir)
+    try late(r, dir, "lamview", "200", "32890\n")
+    try r.expect(sh(dir, "\"$OLANG\" build -memory lamstore.olang > out.txt 2>&1") == 0 and outOf(dir).Contains("lamstore.olang:32:9: memory: 'd.Name' keeps what it lets go of"), "lamstore keeps the text the stored lambda views", dir)
+    try late(r, dir, "lamstore", "200", "4279583\n")
     # (closurekept with M=4: such a local also given to a call, `apply(e)`, which is not followed there - every turn's
     # closure is built where that local lives: -check names the call; the oracles agree)
     try r.expect(sh(dir, "\"$OLANG\" build -memory -check -define M=4 closurekept.olang > out.txt 2>&1") != 0 and outOf(dir).Contains("closurekept.olang:40:18: the closure a call makes keeps until its scope closes"), "closurekept M=4 -memory -check names the kept closure", dir)

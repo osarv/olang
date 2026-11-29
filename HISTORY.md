@@ -44608,3 +44608,26 @@ checks' freeing keptrefs: a value lent to a method lending references into it to
 value's text field frees at once (kept before). The Pi core keeps 324 of 513 places (330 before). What still keeps
 the 31 App fields: Chat.Keys, a recursive generator whose frame holds its receiver (a capture escapes, `captured`;
 genFrameKeeps fails on its own recursive lend `s.Keys()`).
+
+### A lambda or generator keeping what it captures in its own frame keeps nothing of it (2026-11-29)
+
+After the C-call and builder-instance steps, the 31 App fields the Pi core kept at `a.Resize` (App.phone) traced to
+captures: every capture of a lambda escaped where the lambda was made (free.captured), because a capture's origins are
+nothing in the lambda's own walk - what the body does with it is not followed. Chat.Keys, a recursive generator over its
+receiver, and chips' `width`/`total` lambdas capturing the atlas were the leaves. Now a capture holding a reference or a
+function value is no escape where the lambda keeps it in its own frame alone (free.genCapStays): the capture, the
+parameter local given it and every local aliasing or linked to it are never stored, assigned, written, handed back,
+captured or escaping, and are given only to calls keeping nothing of them (the analysis' own summary, recKeeps) but
+what they hand back - nothing where the result holds no reference, else a local of the block that is kept so in turn
+- or to the generator's own maker (its keeping beyond its result is its own summary, applied by its callers to what
+contains this storage). A generator's capture must be read-only and its element hold no reference. The function value
+then carries the capture's origins: judged wherever it is stored or handed back (checks' lamstore: a lambda viewing a
+text stored in a global keeps that text) and as a viewer where it is used after a let-go of what it views (lamview: a
+lambda local called after its text is replaced keeps it; genkeys: a loop over the generator renaming an element it walks
+keeps that text).
+With the escape gone the same chain showed calls that may let go of anything: a generator's Next (the prelude's, one
+body for every generator, calling through its function value) and calls of lambda locals through captured function
+values. A for-in's hidden local given a generator function's value now records the generator lambda (genAt,
+genLambdaOf) and its Next lets go of what that body lets go of; a local given a lambda at its declaration and never
+another (fnAt) is called as that lambda's body, its calls through captured function values composed where the
+captured value is such a local (capsThrough). The Pi core keeps 286 of 513 places (324 before).
