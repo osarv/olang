@@ -13,7 +13,10 @@ import "msgs"
 import "diagmsg"
 
 import unistd "unistd.h"
-import utsname "sys/utsname.h"
+# B12f: no uname(2) on Windows, where Host names the one machine the target builds for
+if TargetOs != "windows" {
+    import utsname "sys/utsname.h"
+}
 
 # a resolved target. Triple is LLVM's, as clang normalizes it; Arch and Os the build constants TargetArch and TargetOs;
 # Cpu TargetCpu, the CPU clang resolved the spec to; Attrs what every generated function carries - CPU, features and
@@ -106,9 +109,13 @@ fn archIndex(a String&) I64 {
 
 # the operating system (lowercase) and the architecture this machine runs, as uname(2) names them: "linux", "x86_64"
 fn Host() String, String {
-    u utsname.utsname
-    if utsname.uname(u) != 0: return "unknown", "unknown"
-    return cField(u.sysname).ToLower(), cField(u.machine)
+    if TargetOs == "windows" {
+        return "windows", "x86_64"
+    } else {
+        u utsname.utsname
+        if utsname.uname(u) != 0: return "unknown", "unknown"
+        return cField(u.sysname).ToLower(), cField(u.machine)
+    }
 }
 
 # the NUL-terminated text of one of utsname's fields

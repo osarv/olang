@@ -18,9 +18,15 @@ import "std/bench"
 import fcntl "fcntl.h"
 import unistd "unistd.h"
 
+# B12f: wait4 and getrusage are POSIX's; -bench measures nothing on Windows
+if TargetOs != "windows" {
+    extern {
+        fn wait4(pid I32, status Array<I32>, options I32, usage Array<I64>) I32
+        fn getrusage(who I32, usage Array<I64>) I32
+    }
+}
+
 extern {
-    fn wait4(pid I32, status Array<I32>, options I32, usage Array<I64>) I32
-    fn getrusage(who I32, usage Array<I64>) I32
     fn __olang_spawn(args Array<U8>, count I64, stdin I32, stdout I32, stderr I32, dir Array<U8>) I32
     fn __olang_spawn_as(path Array<U8>, args Array<U8>, count I64, stdin I32, stdout I32, stderr I32, dir Array<U8>) I32
 }
@@ -32,27 +38,38 @@ type Sample struct(Wall I64, User I64, Sys I64, PeakKb I64, Status I64) { Wall, 
 # argv run - the program at program, argv[0] the name it is run by, or, with program "", argv[0] itself - its standard
 # output going to out (-1: this process's own), and waited for; fails where it cannot be started
 fn Sample.Of(argv Array<String&>&, out I32, program String& = "") Sample ? os.Error {
-    size := 0
-    for a in argv: size += a.Len() + 1
-    line := Array<U8>(size)
-    at := 0
-    for a in argv {
-        for c in a {
-            line[at] = c
+    if TargetOs == "windows" {
+        error os.Error.Failed("-bench on Windows")
+    } else {
+        return try Sample.waitedFor(argv, out, program)
+    }
+}
+
+# Sample.Of where the system has wait4(2)
+if TargetOs != "windows" {
+    fn Sample.waitedFor(argv Array<String&>&, out I32, program String& = "") Sample ? os.Error {
+        size := 0
+        for a in argv: size += a.Len() + 1
+        line := Array<U8>(size)
+        at := 0
+        for a in argv {
+            for c in a {
+                line[at] = c
+                at++
+            }
             at++
         }
-        at++
+        start := time.Now()
+        pid := __olang_spawn(line, argv.Len(), -1, out, -1, "\0") if program == "" else __olang_spawn_as(program + "\0", line, argv.Len(), -1, out, -1, "\0")
+        if pid < 0: error os.Error.Failed(argv[0])
+        waited := Array<I32>(1)
+        ru := Array<I64>(18) # struct rusage: two timevals (seconds, microseconds), then the peak in kilobytes
+        if wait4(pid, waited, 0, ru) < 0: error os.Error.Failed(argv[0])
+        wall := time.Now() - start
+        code := I64(waited[0])
+        status := (code >> 8) & 255 if code & 127 == 0 else 128 + (code & 127)
+        return Sample(wall, ru[0] * 1000000000 + ru[1] * 1000, ru[2] * 1000000000 + ru[3] * 1000, ru[4], status)
     }
-    start := time.Now()
-    pid := __olang_spawn(line, argv.Len(), -1, out, -1, "\0") if program == "" else __olang_spawn_as(program + "\0", line, argv.Len(), -1, out, -1, "\0")
-    if pid < 0: error os.Error.Failed(argv[0])
-    waited := Array<I32>(1)
-    ru := Array<I64>(18) # struct rusage: two timevals (seconds, microseconds), then the peak in kilobytes
-    if wait4(pid, waited, 0, ru) < 0: error os.Error.Failed(argv[0])
-    wall := time.Now() - start
-    code := I64(waited[0])
-    status := (code >> 8) & 255 if code & 127 == 0 else 128 + (code & 127)
-    return Sample(wall, ru[0] * 1000000000 + ru[1] * 1000, ru[2] * 1000000000 + ru[3] * 1000, ru[4], status)
 }
 
 # seconds as the line writes them: 1.24 s from a tenth of a second up, else bench's units; nothing is 0 s
@@ -102,7 +119,7 @@ fn Measure(argv Array<String&>&, built I64, wanted I64 = 1, program String& = ""
 # children this process waited for used - read from the kernel, so the sum of their own (and their children's)
 fn Total(files I64, wall I64) String {
     ru := Array<I64>(18)
-    getrusage(-1, ru) # RUSAGE_CHILDREN
+    if TargetOs != "windows": getrusage(-1, ru) # RUSAGE_CHILDREN
     return $"bench: " + $files + " files in " + $secs(F64(wall)) + " (" + $secs(F64(ru[0] * 1000000000 + ru[1] * 1000)) + " user, " + $secs(F64(ru[2] * 1000000000 + ru[3] * 1000)) + " sys, " + $(ru[4] / 1024) + " MB peak)"
 }
 

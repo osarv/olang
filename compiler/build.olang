@@ -99,7 +99,7 @@ fn IrHashes(units Vec<Unit>&, which Vec<I64>?& = null) Array<String&> {
     out mut Array<String&>& = Array<String&>(units.Len(), "")
     picked Vec<I64>
     if which is not null { for i in which: picked.Push(i) } else { for i in range units.Len(): picked.Push(i) }
-    cores := unistd.sysconf(84) # _SC_NPROCESSORS_ONLN
+    cores := OnlineCores()
     workers := cores.Max(1).Min(picked.Len())
     join {
         for w in range workers: spawn hashUnits(units, picked, out, w, workers)
@@ -428,7 +428,7 @@ fn (c Config&) width() I64 {
     if c.Jobs > 0: return c.Jobs
     asked := try (try os.Env("OLANG_JOBS") catch os.Error default "").Trim().ParseInt() catch default 0
     if asked > 0: return asked
-    n := unistd.sysconf(84) # _SC_NPROCESSORS_ONLN
+    n := OnlineCores()
     cores := n if n > 0 else 1
     meminfo :~ try os.ReadFile("/proc/meminfo") catch os.Error { return cores }
     avail := kbOf(meminfo, "MemAvailable:")
@@ -911,7 +911,7 @@ fn (c mut Config&) Link(objs Vec<String&>&, bin String&, dyncall Bool, links Vec
         args.Push("-lrt")                   # B20: the sampler's timers, in librt before glibc 2.34
         if not c.Quick and not c.Debug: args.Push("-Wl,-plugin-opt=-enable-shrink-wrap=false")
     }
-    if dyncall: args.Push("-lffi")
+    if dyncall and c.Target.Os != "windows": args.Push("-lffi")     # B12f: Windows' dynamic call needs no libffi
     parts Vec<String&>
     for a in args: parts.Push(a)
     parts.Push(c.clangVersion())
@@ -1599,7 +1599,21 @@ fn Drop(dir String&, h Held&) Bool {
 
 # path marked used now, its time written set to the present (utimensat with no times, from AT_FDCWD), so a cache
 # keeps what was used last
-fn Touch(path String&) { sysstat.utimensat(-100, $path + "\0", null, 0) }
+# (B12f: not on Windows, which has no utimensat; there a cache's order is by when a file was written)
+fn Touch(path String&) {
+    if TargetOs != "windows": sysstat.utimensat(-100, $path + "\0", null, 0)
+}
+
+# the cores this machine has online: sysconf's _SC_NPROCESSORS_ONLN, on Windows NUMBER_OF_PROCESSORS (B12f); 0 where
+# neither says
+fn OnlineCores() I64 {
+    if TargetOs == "windows" {
+        n :~ try os.Env("NUMBER_OF_PROCESSORS") catch os.Error default ""
+        return try n.Trim().ParseInt() catch default 0
+    } else {
+        return unistd.sysconf(84)
+    }
+}
 
 # the link stamp of bin (linkCurrent's) said again with bin's time as touching left it, so touching a binary to mark it
 # used never makes its next run link it again
@@ -1619,7 +1633,12 @@ fn CacheDir(what String&) String {
     if x != "": return $x + "/olang/" + $what
     h :~ try os.Env("HOME") catch os.Error default ""
     if h != "": return $h + "/.cache/olang/" + $what
-    return $"/tmp/olang-" + $what + "-" + $unistd.getuid()
+    if TargetOs == "windows" {
+        t :~ try os.Env("TEMP") catch os.Error default "."
+        return $t + "/olang-" + $what
+    } else {
+        return $"/tmp/olang-" + $what + "-" + $unistd.getuid()
+    }
 }
 
 # where a tool that only analyzes (lsp, mcp, explain, doc, api: B15) keeps its records and objects: olang's cache, one
@@ -1734,7 +1753,7 @@ fn (c mut Config&) listLink(objs Vec<String&>&, prog Program&, dir String&, ir B
     for o in objs: args.Push(o)
     for x in prog.Links: args.Push(x)
     for x in c.SystemLibs(): args.Push(x)
-    if prog.Dyncall != "": args.Push("-lffi")
+    if prog.Dyncall != "" and c.Target.Os != "windows": args.Push("-lffi")
     if c.Target.Os == "windows" {
         args.Push("-static")
         args.Push("-fuse-ld=lld")             # as Link links for COFF
