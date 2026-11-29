@@ -23,7 +23,23 @@ makes the summary bad - next step: per-field summaries, each nested owner judged
 split array may hold (splitHeld: their parts go by part paths, kind 4 hung widenlocal), owner LOCALS changed by a call
 (`lines.Push`, `w.PushChar`: placeOfPlace gives no owner place for a local - they keep through other rows), and sites
 another region kind claims.
-Next biggest: "new value not all new" / "existing storage" (program side, below), "a reference into it kept" (62).
+Nested owners (`v.store.NewId` pushing to Store.ids), investigated 2026-11-29 after PR 8: not a summary tweak. An
+owner value's region is its FIRST anchor's region (emit anchorRegion), and each sole inner owner (Store.ids) needs a
+region of its own (its let-go drops the region its anchor names). So with the holder sole too, a Store with two inner
+owners has two kid regions, and a release or kind-4 Settle (which moves out only the first anchor's kid, then drops r)
+loses the other - a use after free; building the inner one in the holder's region instead makes the inner let-go drop
+the holder's. The base rule keeps the holder for exactly this (a store into an owner its value holds, RInPlace).
+Needed: a release of a value with several sole inner owners - every anchor's region, not the first (lower.releases,
+emit anchorRegion, runtime settle over all anchors) - section-8 design, Opus, measured on owncalls with Store{ids,
+names}. Until then innerOwner keeps the summary bad.
+Tried 2026-11-29 (not merged): the cheap sound variant - accept the holder only where every inner owner keeps anyway, so
+its storage is in the holder's one region (ownHolders after decide's other reasons). Owncalls' Store.ids/names are sole,
+so the holder still keeps; the Pi core is unchanged (330): it has NO holder-of-a-changed-owner rows. Its remaining
+writable-call rows (43) are `a.Resize` on a whole App local in render/ui test functions, and globals given a local
+built before the call (`Calls.Push(h)`, h a HostCall local: orVars cannot build an argument made earlier - a feeder
+for "pushed at its last mention" would). So the multi-anchor release is not the next lever for the Pi core.
+Next biggest on the Pi core (2026-11-29, 330 kept): "a reference into it is kept here" 65, "not all new" 64,
+"a reference into it is stored here" 54+15, "existing storage" 52, "read in this statement" 46. Before that: "new value not all new" / "existing storage" (program side, below), "a reference into it kept" (62).
 Oracles: checks' freeing/earlyfree scenarios (`CHECKS_SCENARIO=freeing OLANG=... build/olang test checks/checks.olang`),
 `-free late` and `-sanitize` agreeing, `make quick` (regenerate tok/ast goldens: `make tokgold astgold`), a fixture
 per shape with a peak under `ulimit -v`. Section-8 work: Opus, careful about soundness.
