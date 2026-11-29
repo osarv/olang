@@ -44584,3 +44584,27 @@ use after the scope closed. checks' freeing owncalls (a View holding a Store, Pu
 turn) has View.lines and Store.ids sole; the Pi core keeps 330 of 513 places (339 before), its writable-call rows
 77 -> 43. What still keeps there: a nested owner changed through its holder (`v.store.NewId`: the store into
 Store.ids is a nested owner of the referent, innerOwner), owner locals, sites another region kind claims.
+
+### References lent to C's memory functions and to a builder's own instance are not kept (2026-11-29)
+
+The next largest reasons the Pi core kept places were "a reference into it is kept here" (65) and "... stored here"
+(69). 31 of them were one call, `a.Resize(...)` on an App local: the App's every field place kept, because Resize's
+parameter "escaped" through a chain of calls. Tracing the escape summaries (OLANG_FREEDUMP's `esc`, now with `escc` for
+a copy's references) found two leaves that keep nothing:
+- an extern call: every argument of a C function escaped. The C library's memory, text, file and time functions
+  (memmove, memcpy, strlen, read, write, ...) read or write through the pointers they are given while they run and keep
+  none past their return (at most handing one back as their result, which the call's origins already carry).
+  typed.NoKeepExtern names them; free.call escapes no argument of theirs. (oterm's Screen.Resize and pushHistory move
+  rows with memmove, which kept every App field through the terminal a session holds.)
+- a callee's own parameter stored into an instance a constructor call of its makes: `json.Parse(text)` builds
+  `reader(text)`, whose `src` holds the text. A constructor called with a non-parameter value was already no escape
+  (its stores are into the instance it makes: its candidate leaves hold them, places of their own); called with the
+  callee's parameter the store went into the callee's parStored, which every caller judged as a store of its argument
+  into that place from outside - an escape. Now parStoredOut lists the entries some store of which is not such a
+  contained store, and a caller judges the rest as the constructor's own (free.storeAs' contained). Where the instance
+  goes on to is judged as before: checks' freeing storedref (a builder storing its parameter into its instance, the
+  instance stored in a global) still keeps the text.
+checks' freeing keptrefs: a value lent to a method lending references into it to json.Parse and to memmove - another
+value's text field frees at once (kept before). The Pi core keeps 324 of 513 places (330 before). What still keeps
+the 31 App fields: Chat.Keys, a recursive generator whose frame holds its receiver (a capture escapes, `captured`;
+genFrameKeeps fails on its own recursive lend `s.Keys()`).
