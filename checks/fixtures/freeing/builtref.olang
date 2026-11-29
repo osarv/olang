@@ -29,7 +29,7 @@ fn mkB(i I64) Vec<I64> {
     return v
 }
 
-fn second(p P&) String& { return p.a[1] }
+fn second(p P&) String& { return p.a.At(1) }    # (a copy, built for the reference handed back)
 
 fn main() {
     base := "base"

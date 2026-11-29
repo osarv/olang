@@ -681,7 +681,7 @@
 === test tests/reads.olang
 | status 0
 | ok - walk: reads elements in place where a call shares the statement, and gives the copies' values
-| ok - grow: keeps a copy of an element a later argument changes before the read is used
+| ok - grow: lends the element where a later argument changes it, as an array's a[i] is lent: the change is seen (E31b)
 | ok - kidsOf: reads an element's array in place through a view a local holds
 | ok - copies made in a loop turn are each the element's
 | ok - moved: hands a local to a constructor at its last use, and copies it where it is used again
@@ -1601,6 +1601,7 @@
 | ok - a value stored into a part of x[i] in a loop lives where the collection does
 | ok - a struct of texts pushed with a joined text built in the call
 | ok - a fill whose item holds a reference to text it makes keeps that text where the fill goes
+| ok - x[i] of a Vec is the element in place: lent where a reference is wanted, copied where a value is
 === test tests/variadic.olang
 | status 0
 | ok - D8g: a variadic parameter takes any number of arguments, or an array passed on

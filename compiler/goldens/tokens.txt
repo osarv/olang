@@ -1888,7 +1888,7 @@ abed2eaeb02d35aa ef97330ea05ebfb3 checks/cases/t25ccopyparam.olang
 ccc2f6144b3da33c 90dbb6c736f987c9 checks/cases/t25ccopyreturn.olang
 52735caf3476fc55 c876781c4313c5c8 checks/cases/t25ccopyreturned.olang
 4b785a163789e807 eadc5878f216640d checks/cases/t25ccopystore.olang
-8f359067ced47d13 33279765da3f791c checks/cases/t25cforinwrites.olang
+065643d3cda9d654 5decdaa14d239d8a checks/cases/t25cforinwrites.olang
 1f73ed4882ceb4d4 a1c57c9a6244d6b9 checks/cases/t25cmapwalk.olang
 50b891c6cd701d89 42c288e5916d2d44 checks/cases/t25crefkept.olang
 1ea08334163933a2 e9d22973be2896af checks/cases/t25dconstmut.olang
@@ -2266,7 +2266,7 @@ e141c9f76622b90f f45d81ecc95f5fcb checks/fixtures/fix/today.olang
 a8cb815d7d5549ec 6e9d5aeab3a79742 checks/fixtures/frameenv/frameonly.olang
 b6faf622ec8a3aca 1378aa7c38499e41 checks/fixtures/freeing/againkept.olang
 bd7780da5b3ba661 cc2e8f0bb153b8b3 checks/fixtures/freeing/againread.olang
-f537cda0e88cd271 8197eedd2e0dd3a5 checks/fixtures/freeing/anyholders.olang
+468dcaabad1046c7 e04fd46998b8de77 checks/fixtures/freeing/anyholders.olang
 1aaa5abd9c5dc32a bada461ce8a753e4 checks/fixtures/freeing/append.olang
 0a4b44e85dda6635 a9dd8318730f4afe checks/fixtures/freeing/argholders.olang
 658eab0c5d1575be 24dbb82d4424787f checks/fixtures/freeing/arrayelems.olang
@@ -2276,7 +2276,7 @@ f537cda0e88cd271 8197eedd2e0dd3a5 checks/fixtures/freeing/anyholders.olang
 9b61dd4712d10643 51a0e39a08d1a3e6 checks/fixtures/freeing/bindref.olang
 42a7b801bfe1f6fc 72a00e038a08fada checks/fixtures/freeing/builtinside.olang
 f508978edf64f855 83a329133eb5cb6b checks/fixtures/freeing/builtlib.olang
-525b8358ed0ab39d ca12f0f5456d2be5 checks/fixtures/freeing/builtref.olang
+c555fff010dfa725 f45ada38a972ea43 checks/fixtures/freeing/builtref.olang
 f1e1957e861614e4 bcc6b3cab25af26f checks/fixtures/freeing/captures.olang
 e332c8a335b0118b 56098c8aadc8e47f checks/fixtures/freeing/closurekept.olang
 d45ca4a976a0fcd9 46ad3d2a230649e8 checks/fixtures/freeing/conds.olang
@@ -2310,7 +2310,8 @@ ed65e1c871a90895 cdc0031d8a267a5f checks/fixtures/freeing/elements.olang
 9ee054d0d618692b aeb15ccbc07beb46 checks/fixtures/freeing/gaps17.olang
 77879aef5269e8f7 83673f4191ced720 checks/fixtures/freeing/gaps17b.olang
 92fb1608500db308 62b2b069933951a8 checks/fixtures/freeing/gaps19.olang
-8f51a875a88e3c20 69f4b1af25dae733 checks/fixtures/freeing/genviews.olang
+74f286ad788e68d3 a78949743bf74ba6 checks/fixtures/freeing/genkeys.olang
+ffbeb72b74db29a9 22779940eeecdfaf checks/fixtures/freeing/genviews.olang
 217397296d19aecc 6cdca969946e9604 checks/fixtures/freeing/global.olang
 c92dc198c42716e3 40d3a987c6923deb checks/fixtures/freeing/globalinit.olang
 bf90e5c9c0e19a30 152bb5154f0e79e8 checks/fixtures/freeing/globalview.olang
@@ -2322,6 +2323,8 @@ d628ee735cfd4e6c ad162954c40736ff checks/fixtures/freeing/growkept.olang
 29c484d1d2ac4d84 4d251f769597da7d checks/fixtures/freeing/joins.olang
 2def7a1a5c3b6257 606841b9d833c507 checks/fixtures/freeing/keptargs.olang
 caabe84c6cca50b6 38ac8d99b6a43f22 checks/fixtures/freeing/keptrefs.olang
+4a6b1c50cf6a0af5 e96015c157d44e23 checks/fixtures/freeing/lamstore.olang
+6196176838c2fcc6 cdd981a56a19e93b checks/fixtures/freeing/lamview.olang
 40f829da5cbe9587 8304c3c1667f89a9 checks/fixtures/freeing/litlocal.olang
 133cc0a2934286f6 3fecfdb44222a03d checks/fixtures/freeing/litstores.olang
 4851a804524efced eee64ac55a21760c checks/fixtures/freeing/mapcopies.olang
@@ -2373,8 +2376,8 @@ ed14ab27fe4ff0ea 5480f3c6a2bf5459 checks/fixtures/freeing/twoowners.olang
 0a06a1705b347351 176ba4abc58d91d9 checks/fixtures/freeing/vecelems.olang
 cacb6237d4c172a3 0a8bfd6254887703 checks/fixtures/freeing/vectexts.olang
 f85984a883699b5b d1435b41191fdd8d checks/fixtures/freeing/vecvecs.olang
-3a1ac5c7165fb700 bb21ffeb076f8298 checks/fixtures/freeing/viewholders.olang
-46b0b434df761947 80bd30d7cd94e83a checks/fixtures/freeing/viewlocals.olang
+d87579da9ce81b9a e52b2bd6a0b992a2 checks/fixtures/freeing/viewholders.olang
+e5e7050ed57617cb bc1afd9c6937772e checks/fixtures/freeing/viewlocals.olang
 52f8b4324961f7a9 c5ae98e516c477de checks/fixtures/freeing/viewother.olang
 7aa62c5479847cae 11b8f63e81e91ef8 checks/fixtures/freeing/viewreturns.olang
 4fc59a4c968365c6 d4b940863933ebdc checks/fixtures/freeing/views.olang
@@ -2589,11 +2592,11 @@ e2e32b6bf736edf4 f2e3de4f89ad0d10 checks/fixtures/weak/good.olang
 3946b8626f61c758 ad1d41a3b588f656 checks/fixtures/widealign/widealign.olang
 1949f8159548a19e 017803e1b22cd281 compiler/api.olang
 35316b4b75116c9f d794179a620708bf compiler/ast.olang
-0238a8da29dc1b01 a049a5606ab9b89f compiler/bindgen.olang
+815ae8a8d16ed906 e66eef7dc589b5b9 compiler/bindgen.olang
 4ec8e67e2c2cce2c bacde42ece7079c3 compiler/build.olang
 86b0f621e0dc4ecd 59322b5bdf83538c compiler/cabi.olang
 7058f80ed1bd6dff 36ac28ef54ff03e2 compiler/cells.olang
-9fdbb1e45b6583be 7c244f5ef7de00e8 compiler/check.olang
+7f4c0ded8ed733dc feef09e21cb160cd compiler/check.olang
 adff471e17dc2601 918380bf03fece7d compiler/cond.olang
 153c4e2daca74910 29612636717c65ec compiler/definit.olang
 43346bfdaf1b9d3e e6acc679490084ae compiler/diag.olang
@@ -2608,7 +2611,7 @@ eefaed92769b2b0a e564f906e54e7492 compiler/fetch.olang
 809b03e4153a5407 8512a2bd6421a125 compiler/fix.olang
 b867c3eb9161cf25 6ea30ce349260e6e compiler/fmt.olang
 ff5871df06af1d95 071f2fa646cfed1b compiler/free.olang
-c83394874ccc9b74 e942456d108c2fac compiler/generic.olang
+0de9e326b61ba481 79502fee6ef4e1aa compiler/generic.olang
 5325d0b0e7309e92 21bbb71aeef9f736 compiler/interp.olang
 4540ff7efa9344b0 373d418c87b46975 compiler/jupyter.olang
 275831117231eac8 b6d71244063fc9c4 compiler/lineedit.olang
@@ -2913,7 +2916,7 @@ de02e0c3dcc1ce5f acc30d433f8b3828 tests/promises.olang
 8842ba08c0fa18d9 5c8bfba365e3db11 tests/pty.olang
 186b1db0ead3a8cb 1a74629663c91eb4 tests/raised.olang
 2e90cef89cf3ae2d 23c56f79e7819ae8 tests/raisedlex.olang
-ff5ecf779ba6e39d 58bf3173be0bdc54 tests/reads.olang
+1066c1bd276b5dd7 236a8f904c8de112 tests/reads.olang
 a4d5ca2a00adbd69 a1aad44e986706d5 tests/reclaim.olang
 28b57bc30ec7316d a2c1af0b3d0d5ffa tests/reclaimarrays.olang
 94c0fb906d7145f7 562fbcaac01a3dc4 tests/reclaimtasks.olang
@@ -2935,7 +2938,7 @@ ac1e414f357dd4a2 a8add8a2bf6b6d98 tests/tile.olang
 3f43e4b9d7d1c82f e0ab35c9633d989a tests/unique.olang
 40b8b670318d4478 685c5774d1e2bcf4 tests/unreachable.olang
 ced088508c9343fd 446c7aa718cdf0e6 tests/utf8text.olang
-9c4650db7315c83a 1b5358c242bb423c tests/valueparts.olang
+321b9d3bf3a1bcc1 fe6a02fffaaae455 tests/valueparts.olang
 98ea6b18c3ca72d5 cd4b5e9fbf4f9350 tests/variadic.olang
 531987190db5f990 8d872ace10f6f428 tests/viewdtor.olang
 2e8eb46f89137df3 755fa14ca099531f tests/viewplace.olang

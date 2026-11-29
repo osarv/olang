@@ -596,7 +596,7 @@ fn (g mut gen&) plain(i I64) Bool {
     if ok and g.hasAnon(i) {
         ok = g.laidOut(i)
     } else if ok {
-        for k, ft in g.recs[i].Types {
+        for k, ft in g.recs.At(i).Types {    # (a copy of the record: fieldType may read more records, growing g.recs - M19g)
             if g.recs[i].Names[k] == "" {
                 ok = false                              # an unnamed member, a struct or union of its own
                 break

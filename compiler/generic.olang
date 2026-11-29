@@ -3134,7 +3134,7 @@ fn (p Program&) MemberCount() I64 { return p.members.Len() }
 fn (p Program&) MemberModule(m I64) I64 { return p.members[m].Mi }
 fn (p Program&) MemberName(m I64) source.NameId { return p.members[m].Name }
 fn (p Program&) MemberKey(m I64) I64 { return p.members[m].Key }
-fn (p Program&) MemberOwnerRef(m I64) ast.TypeRef& { return p.members[m].Owner }
+fn (p Program&) MemberOwnerRef(m I64) ast.TypeRef& { return p.members.At(m).Owner }    # (the row read: see FnDecl)
 fn (p Program&) MemberSpan(m I64) source.Span { return p.members[m].Sp }
 # whether a member declares its type in place (D4a's second form)
 fn (p Program&) MemberInPlace(m I64) Bool { return p.members[m].Decl != source.NameId(0) }
@@ -4189,7 +4189,7 @@ fn (p Program&) InstanceCount() I64 { return p.instances.Len() }
 fn (p mut Program&) AllFns() { p.allFns() }
 fn (p Program&) FnCount() I64 { return p.fns.Len() }
 fn (p Program&) FnModule(f I64) I64 { return p.fns[f].Mi }
-fn (p Program&) FnDecl(f I64) ast.Func& { return p.fns[f].F }
+fn (p Program&) FnDecl(f I64) ast.Func& { return p.fns.At(f).F }    # (the row read, not a view of fns: M19g counts a reference read through a view as one)
 fn (p Program&) FnIsExtern(f I64) Bool { return p.fns[f].Extern }
 
 # the symbol an extern links by: its name, or another a C import's translation says (X20)
@@ -4369,7 +4369,7 @@ fn (p mut Program&) GlobalDecl(mi I64, n source.NameId) ast.VarDecl?& { return p
 fn (p mut Program&) Meet(a types.TypeId, b types.TypeId) types.TypeId { return p.meetTyped(a, b) }
 # a constructor's value as ":=" holds it (C11)
 fn (p mut Program&) Held(t types.TypeId) types.TypeId { return p.held(t) }
-fn (p Program&) InstanceName(i I64) String& { return p.instances[i].Name }
+fn (p Program&) InstanceName(i I64) String& { return p.instances.At(i).Name }    # (the row read: see FnDecl)
 fn (p Program&) InstanceText(i I64) String& { return p.instances[i].Text }
 fn (p Program&) InstanceOrigin(i I64) Origin { return p.instances[i].From }
 

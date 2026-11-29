@@ -543,7 +543,10 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   ... Inc Dec At SetAt Slice Call`, lowercase being module-private (M6b); `> <= >=` derive from `Less`. Any operator's
   method but `Len`/`Eq`/`Str` may declare errors (E31a). `x[i, j]` calls `At(i, j)`. **`commutes` (E31c, the user's
   decision 2026-10-25)** after an operator's result lets `2.0 * v` call `v.Mul(2.0)`. A store through `x[i]` uses
-  `SetAt` (E31b). **Any number of indexes (E31e, 2026-11-15, for oann's rank-N Tensor)**: `At(i ...I64)` and `SetAt(i ...I64,
+  `SetAt` (E31b). **`x[i]` is the element in place (E31b, the user's decision 2026-11-29: "Referencing and
+  dereferencing are implicit today either way")**: on a type with a plain `Ref` over `At`'s indices (a Vec), `x[i]`
+  reached read-only is `x.Ref(i)`'s referent and, reached writably, lent read-only through it - so what it is given to
+  decides, as for an array's `a[i]`: a value wanted copies, a reference wanted lends; `x.At(i)` by name is the copy. **Any number of indexes (E31e, 2026-11-15, for oann's rank-N Tensor)**: `At(i ...I64)` and `SetAt(i ...I64,
   v T)` are the operators for `x[i]`, `x[i, j]`, `x[i, j, k]` ... (the indexes the variadic array, nothing allocated); a
   SetAt's value is its last parameter, after the variadic one (the one parameter D8g lets follow it). A variadic At
   beside a SetAt of a fixed number of indexes (2026-11-18): reads take any number, stores and compound stores through
