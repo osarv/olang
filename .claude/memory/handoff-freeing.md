@@ -23,6 +23,15 @@ makes the summary bad - next step: per-field summaries, each nested owner judged
 split array may hold (splitHeld: their parts go by part paths, kind 4 hung widenlocal), owner LOCALS changed by a call
 (`lines.Push`, `w.PushChar`: placeOfPlace gives no owner place for a local - they keep through other rows), and sites
 another region kind claims.
+Nested owners (`v.store.NewId` pushing to Store.ids), investigated 2026-11-29 after PR 8: not a summary tweak. An
+owner value's region is its FIRST anchor's region (emit anchorRegion), and each sole inner owner (Store.ids) needs a
+region of its own (its let-go drops the region its anchor names). So with the holder sole too, a Store with two inner
+owners has two kid regions, and a release or kind-4 Settle (which moves out only the first anchor's kid, then drops r)
+loses the other - a use after free; building the inner one in the holder's region instead makes the inner let-go drop
+the holder's. The base rule keeps the holder for exactly this (a store into an owner its value holds, RInPlace).
+Needed: a release of a value with several sole inner owners - every anchor's region, not the first (lower.releases,
+emit anchorRegion, runtime settle over all anchors) - section-8 design, Opus, measured on owncalls with Store{ids,
+names}. Until then innerOwner keeps the summary bad.
 Next biggest: "new value not all new" / "existing storage" (program side, below), "a reference into it kept" (62).
 Oracles: checks' freeing/earlyfree scenarios (`CHECKS_SCENARIO=freeing OLANG=... build/olang test checks/checks.olang`),
 `-free late` and `-sanitize` agreeing, `make quick` (regenerate tok/ast goldens: `make tokgold astgold`), a fixture
