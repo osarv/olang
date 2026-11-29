@@ -606,6 +606,7 @@ type lowering struct(L mut Lowerer&, B typed.Body&, T mut types.Table&, made mut
     plan typed.Plan& = given  # the scope pass's plan for B where planned, else the Lowerer's stand-in
     freeing Bool = false            # whether this body frees early what sole places let go of (O8d, free.Frees)
     regions Map<I64, mir.LocalId>   # the regions made for sites being lowered (plan.RegionKind), by site
+    ownRefs Map<I64, mir.LocalId>   # by a RegionKind 4 call's site: the local holding its owner's reference (ownSettle)
     spawnHeld Map<I64, mir.LocalId> # O8d, P1g: by a local spawns let go of (free.SpawnLets), the region its value is in
     # O8f (2.4): a closure a call makes, in a region of its own (handsPlan): f -> g, g -> f, the call's site -> g, and
     # by local the handle of the region it holds (f) or the call made last that no one holds (g)
@@ -1157,6 +1158,16 @@ fn (ln mut lowering&) regionOf(site I64) mir.ScopeRef {
     kind := ln.plan.RegionKind[site] if site < ln.plan.RegionKind.Len() else 0
     parent := ln.scopeRef(ln.plan.RegionParent[site]) if kind != 0 else mir.ScopeRef.Program
     root :~ ln.plan.RegionRoot[site] if kind != 0 else null
+    # (kind 4: an owner's value lent writably to the call - the region its anchors name, else one made in the parent,
+    # which the call's end lets go of where the value names none: ownSettle)
+    if kind == 4 and root is not null {
+        r := ln.local(ln.val(root), root.Type(), sp)
+        ln.ownRefs.Put(site, r)
+        h4 := ln.temp(mir.I64T, sp)
+        ln.guarded(h4, ln.plan.RegionGuard[site], mir.Rvalue.OwnerRegion(mir.Operand.Copy(mir.Lvalue.L(r)), parent), parent, sp)
+        ln.regions.Put(site, h4)
+        return mir.ScopeRef.Held(h4)
+    }
     if root is not null {
         o := ln.val(root)
         h0 := ln.temp(mir.I64T, sp)
@@ -1175,6 +1186,18 @@ fn (ln mut lowering&) regionOf(site I64) mir.ScopeRef {
     ln.regions.Put(site, h)
     ln.regionPar.Put(site, parent)
     return mir.ScopeRef.Held(h)
+}
+
+# a call given an owner's value writably (RegionKind 4), returned: the region made for it released where the value names
+# none - built nothing - and kept where it does (a region its anchors already named is theirs either way)
+fn (ln mut lowering&) ownSettle(site typed.SiteId, sp source.Span) {
+    if not ln.freeing or site < typed.SiteId(0): return
+    r := try ln.ownRefs.Get(I64(site)) catch { return }
+    h := try ln.regions.Get(I64(site)) catch { return }
+    g := ln.plan.RegionGuard[I64(site)]
+    after := ln.whenSole(g, true, sp) if g >= 0 else mir.NoBlock
+    ln.emit(mir.Stmt.Settle(sp, h, ln.mk(ln.with(pl(mir.Base.Local(r)), mir.Proj.Deref))))
+    if after != mir.NoBlock: ln.joinAt(after)
 }
 
 # a copy of v made at site where early freeing split it (free.SplitPath): its bytes, the owner leaf's part copied into
@@ -6568,6 +6591,7 @@ fn (ln mut lowering&) call(c typed.Call&, ty types.TypeId, sp source.Span) mir.O
         ln.dispatch(mir.Operand.Copy(mir.Lvalue.L(code)), errs, sp)
     }
     ln.start(ok)
+    ln.ownSettle(c.Site, sp)
     if res == types.NoreturnT {
         ln.end(mir.Term.Exit(sp, mir.ExitKind.Unreachable, mir.Operand.None))
         return mir.Operand.None

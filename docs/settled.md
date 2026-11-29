@@ -1068,7 +1068,13 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   keyword; docs/freeing.md):** where O8d's conditions hold, a let-go IS reclaimed - an assignment of a local, field,
   global or element, a removal, a `Put` or `SetAt` replacing, a turn left, a destructor value ended; a place keeps only
   for a condition (not made for it, kept elsewhere, a view in use, a task or C calling back, a destructor to run) or a
-  function value nothing of which is followed and not `pure`. **Tasks, condition 3 by origins (2026-11-21, mine;
+  function value nothing of which is followed and not `pure`. **A writable reference handed to a call (2026-11-29, mine):** an owner whose value a call changes in place
+  (`a.Store.NewId()`, `v.lines.Push(x)`) stays sole where the callee's summary (free.parSumOf, a fixed point over
+  the calls passing the reference on, a cycle pessimistic) shows that what it stores through the reference is only new
+  storage built in that parameter's scope or the referent's own; the call's scope variable is then passed the owner
+  value's own region (RegionKind 4, MIR OwnerRegion: anchorRegion, else a fresh kid region settled after the call). A
+  store of existing storage, of a nested owner or of the whole referent, a lend to code that is not a body, a task or a
+  site claimed by another region kind, or a struct a split array's element may hold (splitHeld; its parts go by their own paths) keeps it. **Tasks, condition 3 by origins (2026-11-21, mine;
   docs/freeing.md):** a program with tasks frees what no other thread can reach - what a task's code (destructors,
   Str, Eq, Hash among it, a spawn's target) gives a value or lets go of keeps, and a let-go in a join's code keeps
   where that join's tasks are handed a reference (a by-value argument its callee keeps nothing of is the task's own

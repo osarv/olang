@@ -44561,3 +44561,26 @@ value it was copied into is the hole the guarantee had here; adopt closes the sh
 Beside it, condition 6's per-instance roots take a for-in's hidden collection local given a call's new value
 (`for a in addresses(n)`, `instPromoted`): no text names its storage, so a Vec<String> growth elsewhere no longer keeps
 every Vec<String>'s old buffer for it.
+
+### An owner changed in place by a call stays sole (2026-11-29)
+
+The largest reason the OAgent Pi core kept places (77 of 339) was "its value is changed in place, by a writable
+reference to it handed to a call": `a.Store.NewId()`, `v.lines.Push(x)`. The args walk kept every owner so handed,
+because the caller's owner place cannot see what the callee stores through the reference, and an anchor given foreign
+storage would make the owner's release (anchorRegion, the first anchor) drop a region that is not its own. Now the
+walk records each such call (free.ownCall) and decide judges it: the callee's per-parameter summary (parSumOf, memoized,
+a cycle bad) walks its body and fails on a store into the referent of anything but a read of its own places or a site
+built in the parameter's scope variable (into an element: also reads of the parameter's places, constants), on a
+store into a nested owner or of the whole referent (a nested owner's fresh region and a kid moved out by the settle
+would drop the outer one), on a writable lend to code that is not a body, a Take, a function value, a join or spawn,
+and records a call passing the reference on as a dependency. A callee that builds nothing there (Clear, Truncate)
+needs no region; one that builds is passed, at the site, a new region kind (4): the owner value's region from its
+anchors, else a fresh one in the parent (runtime `__olang_region_or_make`), and after the call a Settle keeps that
+region only where an anchor now names it. A site another region kind claims, regOut, a task's call, or orVars not
+fitting keeps the owner, as before. A struct a split array's element may hold, at any depth (splitHeld: SplitField,
+SplitLocal, an element array - `rows := Array<Q>(4, ...)`), keeps the old path: its parts live in part regions of their
+own, let go of by their own paths (partsFree), and handing their home region to the call hung checks' widenlocal with a
+use after the scope closed. checks' freeing owncalls (a View holding a Store, Push/Truncate/NewId each
+turn) has View.lines and Store.ids sole; the Pi core keeps 330 of 513 places (339 before), its writable-call rows
+77 -> 43. What still keeps there: a nested owner changed through its holder (`v.store.NewId`: the store into
+Store.ids is a nested owner of the referent, innerOwner), owner locals, sites another region kind claims.

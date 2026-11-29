@@ -3946,6 +3946,19 @@ other:
   ret ptr %fallback
 }
 
+; O8d (RegionKind 4): the region an owner's value is built in (a, its anchors' region), or a region made in parent
+; where it holds nothing yet - what a call building into that value through a writable reference builds in
+define ptr @__olang_region_or_make(ptr %a, ptr %parent) {
+entry:
+  %none = icmp eq ptr %a, null
+  br i1 %none, label %make, label %found
+found:
+  ret ptr %a
+make:
+  %r = call ptr @__olang_region_make(ptr %parent)
+  ret ptr %r
+}
+
 ; the region the object at obj was built in released - taken out of its parent's kids and closed, with its own kids -
 ; nothing for null or constant data
 define void @__olang_region_release(ptr %obj) noinline {
