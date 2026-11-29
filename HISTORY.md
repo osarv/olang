@@ -44545,3 +44545,19 @@ The guarantee is B18c: `f.Keeps` reads false and the build proves it once early 
 read with each kept row printed. Declared per program (`assert not main.Keeps`) rather than for every build: a batch
 program such as the compiler ends, and refusing it gains nothing; long-running programs declare it. Asked of the user
 (per program or for every program); per program meanwhile, kept a one-line switch. checks' cases keepsref, keepsfree.
+
+### A call's value copied into a constructor's region (2026-11-29)
+
+A global given a new struct each turn, its Vec field a call's new value (`G = Pair("me" + $i, addresses(3))`), grew
+1 KB a turn while `-memory -check` reported nothing kept. writePlans gives each sole place's value a region in
+outerFirst order: the Pair's region first, then the call's, a kid of the scope beside it (the program's), since
+redirect had passed the call by before it had a region. Where the struct has two owner fields the Vec is copied into
+a part region of the Pair's, so the call's region held a dead copy no let-go names, and the program's scope kept every
+turn's. writePlans now walks each region's value again once all are made (`adopt`): a constructor's argument, an
+array's item or a promoted value with a region of its own made beside it becomes a kid of that region, as redirect
+makes one it meets after it was given one, so it goes with the value's old copy. checks' freeing walkcall: flat
+(50 MB before at N = 100000); the Pi core's counts unchanged. The fact `-memory` cannot see a region made beside a
+value it was copied into is the hole the guarantee had here; adopt closes the shapes redirect walks.
+Beside it, condition 6's per-instance roots take a for-in's hidden collection local given a call's new value
+(`for a in addresses(n)`, `instPromoted`): no text names its storage, so a Vec<String> growth elsewhere no longer keeps
+every Vec<String>'s old buffer for it.
