@@ -49,7 +49,11 @@ Still open from that trace:
   (which proves a generator frame keeps its capture) fails on the self-lend `for k in s.Keys()`. Fix: in fnValOf, a
   generator lambda's capture is no escape where its frame keeps it only (the result value carries the origins), with
   the recursion assumed (a fixed point: assume the generator's own function NoneKept-in-result, check, else revert).
-  Biggest single lever left (~31 places).
+  Biggest single lever left (~31 places). HAZARD: the capture escape is today also what keeps `for k in c.Keys() {
+  ...let go of c's parts... }` safe - the generator views c across yields while the loop body may let go of what it
+  views. Without the escape, that let-go must be judged against the live generator (holderIn / "what the loop walks
+  is used here" for a generator's hidden local), else a use after free. Also genFrameKeeps' keepsNone refuses any
+  local linked to the capture (`s :~ c.Subs.Ref(si)`), so it needs links followed too. Section-8 design, Opus.
 - "stored here, in 'G'" (10, core/main.olang:1871 `G = group.Group.Open(...)`): Group holds a reference beside its
   parts (refsBeyondParts), so storeAs' ownParts is empty and the value's own part places count as references stored.
   Needs origins split into held parts and referenced storage - section-8 design.
