@@ -154,7 +154,7 @@ fn Fill(file String&, arch String&, san Bool, prof Bool = false, bench Bool = fa
 # the runtime's own part (runtime.ll, san.ll under -sanitize, prof.ll in a profile build - B20) filled in, or the
 # dynamic call's (dyncall.ll)
 fn Text(arch String&, san Bool, dyncall Bool, prof Bool = false, bench Bool = false, system String& = "linux") String ? Bad {
-    if dyncall: return try Fill("dyncall.ll", arch, san, prof, bench, system)
+    if dyncall: return try Fill("windows/dyncall.ll" if system == "windows" else "dyncall.ll", arch, san, prof, bench, system)
     text := try Fill("runtime.ll", arch, san, prof, bench, system)
     if san: text = $text + "\n" + $(try Fill("san.ll", arch, san, prof, bench, system))
     if prof: text = $text + "\n" + $(try Fill("prof.ll", arch, san, prof, bench, system))
@@ -426,11 +426,11 @@ fn Decls(text String&) String {
 HeaderTbaa String& = ("!49 = !{!\"scopehdr\", !20, i64 0}\n!50 = !{!\"chunkhdr\", !20, i64 0}\n" + $
         "!59 = !{!49, !49, i64 0}\n!60 = !{!50, !50, i64 0}\n")
 
-# the dynamic call's IR (S3), an object of its own linked only into a program declaring it: it reaches the rest of the
+# the dynamic call's IR (S3; on Windows the stand-in that finds nothing, B12f), an object of its own linked only into a program declaring it: it reaches the rest of the
 # runtime as any module does, through what Decls derives
-fn DyncallIr(triple String&, arch String&, attrs String&, san Bool, race Bool, prof Bool = false, bench Bool = false) String ? Bad {
-    core := try Text(arch, san, false, prof, bench)
-    dc := try Text(arch, san, true, prof, bench)
+fn DyncallIr(triple String&, arch String&, attrs String&, san Bool, race Bool, prof Bool = false, bench Bool = false, system String& = "linux") String ? Bad {
+    core := try Text(arch, san, false, prof, bench, system)
+    dc := try Text(arch, san, true, prof, bench, system)
     body := $"target triple = \"" + $triple + "\"\n\n" + $Decls(core) + $dc + "\n!20 = !{!\"olang\"}\n" + $HeaderTbaa
     return WithAttributes(body, attrs, race)
 }

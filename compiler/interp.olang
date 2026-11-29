@@ -28,7 +28,10 @@ import typecheck "check"
 import "views"
 import "lower"
 import "eval"
-import dlfcn "dlfcn.h"
+# B12f: interpret loads no libraries on Windows (no dlopen there)
+if TargetOs != "windows" {
+    import dlfcn "dlfcn.h"
+}
 import cstdlib "stdlib.h"
 
 # ---- the libraries a program links (X9), for interpret ----
@@ -37,19 +40,30 @@ import cstdlib "stdlib.h"
 # (RTLD_NOW | RTLD_GLOBAL), so the externs interpret calls find it as the linked program would: "" when it is loaded,
 # else why not. A static library or an object cannot be loaded
 fn LoadLibrary(link String&) String {
-    path := $("lib" + $link[2:] + ".so") if link.StartsWith("-l") else $link
-    if path.EndsWith(".a") or path.EndsWith(".o"): return "a static library or an object, which only a link takes"
-    if dlfcn.dlopen(path.ToC(), 258) is not null: return ""
-    e :~ dlfcn.dlerror()
-    why :~ String.FromC(e, 400) if e is not null else "dlopen failed"
-    # a library that is a linker script (glibc's libm.so: "GROUP ( /lib/.../libm.so.6 ... )"): the first library it
-    # names, as the link takes it
-    at := try why.Find(": invalid ELF header") catch { return why }
-    script :~ try os.ReadFile(why[:at]) catch os.Error { return why }
-    named := scriptLibrary(script)
-    if named == "": return why
-    if dlfcn.dlopen(named.ToC(), 258) is not null: return ""
-    return why
+    if TargetOs == "windows" {
+        return "interpret loads no libraries on Windows"
+    } else {
+        return loadLibrary(link)
+    }
+}
+
+# LoadLibrary where the system has dlopen(3)
+if TargetOs != "windows" {
+    fn loadLibrary(link String&) String {
+        path := $("lib" + $link[2:] + ".so") if link.StartsWith("-l") else $link
+        if path.EndsWith(".a") or path.EndsWith(".o"): return "a static library or an object, which only a link takes"
+        if dlfcn.dlopen(path.ToC(), 258) is not null: return ""
+        e :~ dlfcn.dlerror()
+        why :~ String.FromC(e, 400) if e is not null else "dlopen failed"
+        # a library that is a linker script (glibc's libm.so: "GROUP ( /lib/.../libm.so.6 ... )"): the first library it
+        # names, as the link takes it
+        at := try why.Find(": invalid ELF header") catch { return why }
+        script :~ try os.ReadFile(why[:at]) catch os.Error { return why }
+        named := scriptLibrary(script)
+        if named == "": return why
+        if dlfcn.dlopen(named.ToC(), 258) is not null: return ""
+        return why
+    }
 }
 
 # the first library a linker script's GROUP or INPUT names, "" for none

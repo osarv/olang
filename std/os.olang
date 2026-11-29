@@ -45,6 +45,14 @@ extern {
     fn __olang_win_link(from Array<U8>, to Array<U8>) I32
 }
 
+# B12f: Windows' own calls behind Executable and SetEnv (kernel32 and the C runtime, which mingw-w64 links)
+if TargetOs == "windows" {
+    extern {
+        fn GetModuleFileNameA(module I64, buf Array<U8>, size U32) U32
+        fn _putenv_s(name Array<U8>, value Array<U8>) I32
+    }
+}
+
 # why a file-system call failed - errno's commonest answers, by name (X6's classes, in their order), and Failed for
 # every other - each carrying the path the call named (T19b), "" for a call on a descriptor or on no path
 type Error error {
@@ -112,6 +120,34 @@ fn Env(name String&) String& ? Error {
     key := $name + "\0"
     return try copyOut(fn(buf mut Array<U8>&) I64 { return __olang_env(key, buf, buf.Len()) })
         catch Error { error Error.NotFound(name) }
+}
+
+# sets the environment variable "name" to "value" for this process and the programs it starts from now on; fails with
+# Failed when the system refuses (a name holding '=' or a zero byte, or no memory)
+fn SetEnv(name String&, value String&) ? Error {
+    if name == "" or name.Contains("=") or name.Contains("\0") or value.Contains("\0"): error Error.Failed(name)
+    key := $name + "\0"
+    val := $value + "\0"
+    if TargetOs == "windows" {
+        if _putenv_s(key, val) != 0: error Error.Failed(name)
+    } else {
+        if stdlib.setenv(key, val, 1) != 0: error Error.Failed(name)
+    }
+}
+
+# the path of the program this process runs, absolute: /proc/self/exe's target on Linux and Android, the module's file
+# name on Windows; fails where the system does not say
+fn Executable() String& ? Error {
+    if TargetOs == "windows" {
+        return try copyOut(fn(buf mut Array<U8>&) I64 {
+            if buf.Len() == 0: return 260                 # MAX_PATH to start with: an empty buffer gets no length back
+            n := I64(GetModuleFileNameA(0, buf, U32(buf.Len())))
+            if n == 0: return -1
+            return n + 1 if n >= buf.Len() else n         # filled to the brim: maybe cut short, so more room is asked
+        })
+    } else {
+        return try ReadLink("/proc/self/exe")
+    }
 }
 
 # B5b: ends the process with "code" as its exit status (the platform passes on its low 8 bits), by the process's
@@ -832,6 +868,21 @@ fn Quote(t String&) String& {
         }
     }
     return $out + $t[start:] + "'"
+}
+
+test "SetEnv sets what Env reads, and a program started later sees it" {
+    try SetEnv("OLANG_SETENV_TEST", "a b")
+    assert (try Env("OLANG_SETENV_TEST")) == "a b"
+    assert Run("test \"$OLANG_SETENV_TEST\" = \"a b\"") == 0
+    refused := false
+    try SetEnv("A=B", "x") catch Error { refused = true }
+    assert refused
+}
+
+test "Executable names this test program, absolute" {
+    p := try Executable()
+    assert p.StartsWith("/")
+    assert Exists(p)
 }
 
 test "Run gives a command's exit status" {

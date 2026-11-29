@@ -1456,6 +1456,11 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   (`--Xlink=-lldemit:llvm`), clang compiles the merged module at -O3, and the link runs again with that object - lld's
   COFF linker (LLVM 18 to 20) optimizes without the SLP vectorizer and no option turns it on. ThinLTO links for Windows
   and `explain -ir` there still show lld's own.
+  A program that reads programs with olang's own front end (compiler/ imported, as Eldprov's analyzer does) builds
+  for Windows (2026-11-29): target, interp, build and measure keep their POSIX calls behind `TargetOs` (Host names
+  windows/x86_64; interpret loads no libraries; -bench measures nothing there); the dynamic call is
+  std/runtime/windows/dyncall.ll, which finds no function (std/ffi's Call fails NotFound), so no libffi is linked.
+  std/os gained `SetEnv` and `Executable` on every target.
 - **Conditional compilation is a top-level `if` (B9-B10c, the user's design).** `-define Name=value` build constants;
   an immutable top-level global is a default `-define` replaces (B10c); a local `if` the build decides is conditional
   compilation too (S8b); a constant condition not depending on the build is a dead-branch error (S8a). **A comparison

@@ -44650,3 +44650,18 @@ element's field was read through the new view and held across a growth (`p.fns[f
 InstanceName, bindgen's walk of a record's Types): those now read the row with `At`. That M19g counts a reference
 read out of a view's field as a view of the collection is a false positive (the reference names storage the element
 does not own), left open in the freeing hand-off.
+
+## Reading programs with olang's front end on Windows (B12f, 2026-11-29)
+
+Eldprov's analyzer imports compiler/ to read olang programs, and Eldprov ships for Windows, so the front end had to
+build there. Four modules called POSIX directly: target (uname, for Host), interp (dlopen, for interpret's
+libraries), build (sysconf for the core count, utimensat to mark a cache entry used, getuid for a /tmp fallback) and
+measure (wait4 and getrusage for -bench). Each now keeps the call behind a top-level `if TargetOs != "windows"` with a
+Windows branch: Host is windows/x86_64, NUMBER_OF_PROCESSORS gives the cores, a cache's order there is by write time,
+%TEMP% replaces /tmp, interpret loads no libraries and -bench refuses. The compile-time evaluator calls C through
+std/ffi, which needs libffi; mingw-w64 has none, and shipping one would be third-party code. So the dynamic call's
+object on Windows is std/runtime/windows/dyncall.ll, which finds nothing: std/ffi.Has is false and Call fails with
+NotFound, the same answer as for a function that is not there, and the link drops -lffi. Programs that need those
+calls at compile time are refused them by name on Windows; nothing else changes. std/os gained SetEnv (setenv;
+_putenv_s on Windows, which also updates what CreateProcess hands a child) and Executable (/proc/self/exe; the
+module's file name on Windows), which Eldprov uses to find its sibling programs and hand its licence to them.
