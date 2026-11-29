@@ -734,6 +734,12 @@ fn freeing(r mut report&) ? Failed {
     try r.expect(sh(dir, "\"$OLANG\" build -memory -check cthread.olang > out.txt 2>&1") == 0 and outOf(dir).Contains(", 0 keep it"), "cthread frees at once", dir)
     try r.expect(sh(dir, "(ulimit -v 65536 && ./build/cthread) > out.txt 2>&1") == 0 and outOf(dir) == "20019700000 3 11\n", "cthread under 64 MB", dir)
     try late(r, dir, "cthread", "300", "74550 3 8\n")
+    # (walkcall: a global given a constructor's new value each turn, a call's new Vec its argument, and a for-in over a
+    # call's new Vec - flat, where every turn's Vec was kept in the program's scope)
+    try r.expect(sh(dir, "\"$OLANG\" build -memory -check walkcall.olang > out.txt 2>&1") == 0 and outOf(dir).Contains(", 0 keep it"), "walkcall frees at once", dir)
+    try r.expect(sh(dir, "(ulimit -v 8192 && ./build/walkcall) > out.txt 2>&1") == 0 and outOf(dir) == "299995 me99999\n", "walkcall under 8 MB", dir)
+    try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=200 walkcall.olang > out.txt 2>&1") == 0 and outOf(dir) == "594 me199\n", "walkcall interpreted", dir)
+    try late(r, dir, "walkcall", "200", "594 me199\n")
     # (closurekept with M=4: such a local also given to a call, `apply(e)`, which is not followed there - every turn's
     # closure is built where that local lives: -check names the call; the oracles agree)
     try r.expect(sh(dir, "\"$OLANG\" build -memory -check -define M=4 closurekept.olang > out.txt 2>&1") != 0 and outOf(dir).Contains("closurekept.olang:40:18: the closure a call makes keeps until its scope closes"), "closurekept M=4 -memory -check names the kept closure", dir)

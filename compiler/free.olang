@@ -6861,11 +6861,29 @@ fn (w mut walker&) instRoots(viewers Vec<I64>&, names mut Map<I64, Vec<String>>&
     return out
 }
 
-# a root: a local declared in the body's text, by value, holding storage of its own and no reference
+# a root of its own: a hidden local (a for-in's collection, S9a) given only a reference to a temporary that holds a
+# call's new value, owning storage and no reference (E12c's promotion, `for a in addresses()`) - storage nothing else
+# names, made for that temporary alone
+fn (w mut walker&) instPromoted(u typed.LocalUses&, l I64) Bool {
+    loc := w.body().Locals[l]
+    if loc.Kind != typed.LocalKind.Hidden or u.Whole[l] or has(u.StoreAt, l) or u.Init[l] is null: return false
+    t :~ w.T()
+    match u.Init[l]! {
+        case typed.Expr.Promote(_, _, pr) {
+            ty := pr.X.Type()
+            return not t.IsRef(ty) and not t.SharesRefs(ty) and (t.OwnsParts(ty) or t.OwnedPart(ty)) and w.instFresh(pr.X)
+        }
+        case _ { return false }
+    }
+}
+
+# a root: a local declared in the body's text - or a for-in's collection held by value (Hidden, S9a), which no text
+# names - by value, holding storage of its own and no reference
 fn (w mut walker&) instCand(l I64) Bool {
     loc := w.body().Locals[l]
     t :~ w.T()
-    if loc.Kind != typed.LocalKind.Var or t.IsRef(loc.Ty) or t.SharesRefs(loc.Ty): return false
+    if loc.Kind != typed.LocalKind.Var and loc.Kind != typed.LocalKind.Hidden: return false
+    if t.IsRef(loc.Ty) or t.SharesRefs(loc.Ty): return false
     return t.OwnsParts(loc.Ty) or t.OwnedPart(loc.Ty)
 }
 
@@ -6873,7 +6891,7 @@ fn (w mut walker&) instCand(l I64) Bool {
 fn (w mut walker&) instOf(u typed.LocalUses&, memo mut Array<I64>&, l I64, depth I64) I64 {
     if memo[l] != InstAsk: return memo[l]
     memo[l] = InstNone
-    if w.instCand(l) {
+    if w.instCand(l) or w.instPromoted(u, l) {
         memo[l] = l
         return l
     }
@@ -6970,7 +6988,15 @@ fn (w mut walker&) instNames(u typed.LocalUses&, r I64, given Vec<String>&) Vec<
         if (try last.Get(s) catch default -1) == r: error instError.Reached
     }
     out Vec<String>
-    out.Push(w.localName(r))
+    # (a hidden root - a for-in's collection, a call's new value - is named by no text: a word no text holds stands for it,
+    # so a let-go reaches it only through a second name, its walk's element read through a reference that may write
+    # being one that has none - Reached below)
+    rn := w.localName(r)
+    if rn == "" {
+        if body.Locals[r].Kind != typed.LocalKind.Hidden: error instError.Reached
+        rn = "#hidden"
+    }
+    out.Push(rn)
     named := Array<Bool>(n, false)
     named[r] = true
     for {
@@ -7038,6 +7064,7 @@ fn (w mut walker&) instKept(u typed.LocalUses&, l I64) Bool {
 # whether root r holds storage of its own: lowering copies what it is given where it is written, assigned or stored
 # into (never a view local, lower.viewCand); else its declaration's value is built for it
 fn (w mut walker&) instOwn(u typed.LocalUses&, r I64) Bool {
+    if w.instPromoted(u, r): return true
     if u.WrOther[r] or u.Whole[r] or has(u.StoreAt, r): return true
     x :~ u.Init[r]
     return x is null or w.instFresh(x)
@@ -7782,6 +7809,8 @@ fn (f mut Free&) writePlans() {
         top := f.topSite(st.X!)
         if top >= 0: f.ownerAt.Put(pair.Pair(st.Body, top), st.PlaceId)
     }
+    made Vec<I64>
+    madeAt Vec<typed.Scope>
     for i in f.outerFirst() {
         if not ok[i]: continue
         st := f.stores[i]
@@ -7800,6 +7829,16 @@ fn (f mut Free&) writePlans() {
         pl.RegionParent[top] = f.feedDest(st.Body, top, at)
         pl.RegionGuard[top] = f.guard(st.Body, k)
         f.redirect(st.Body, x, top, at, true)
+        made.Push(i)
+        madeAt.Push(at)
+    }
+    # (an argument given a region of its own after the value it is built into - a constructor's argument whose place,
+    # a field's, comes later in outerFirst - is a kid of that value's region: what is copied out of it, or left in it,
+    # goes with that value, never with the scope beside it, which code that runs again would grow)
+    for j in range made.Len() {
+        st := f.stores[made[j]]
+        x :~ st.X!
+        f.adopt(st.Body, x, typed.Scope.Region(typed.SiteId(I32(f.topSite(x)))), madeAt[j])
     }
     f.writeFeedCalls()
     # a store through a value of a sole place: a region made there has that value's region for its parent; parts not
@@ -8057,6 +8096,34 @@ fn (f mut Free&) redirect(b I64, x typed.Expr&, top I64, at typed.Scope, self Bo
         }
         case _ { }
     }
+}
+
+# (writePlans) the values x is built from - a constructor's arguments, an array's items, a promoted value - that have a
+# region of its own made in at: each made a kid of region instead, as redirect makes one it meets after it was given one
+fn (f mut Free&) adopt(b I64, x typed.Expr&, region typed.Scope, at typed.Scope) {
+    match x {
+        case typed.Expr.Promote(_, _, pr): f.adoptPart(b, pr.X, region, at)
+        case typed.Expr.Make(_, _, m) {
+            for it in m.Items: f.adoptPart(b, it, region, at)
+        }
+        case typed.Expr.Call(_, _, c) {
+            b2 := typed.CalleeBody(c)
+            if b2 < 0 or f.T().Role(f.Bodies[b2].Ty) != types.RoleCtor: return
+            for a in c.Args: f.adoptPart(b, a, region, at)
+        }
+        case typed.Expr.Away(_, _, y): f.adopt(b, y, region, at)
+        case _ { }
+    }
+}
+
+fn (f mut Free&) adoptPart(b I64, x typed.Expr&, region typed.Scope, at typed.Scope) {
+    pl :~ f.Plans.RefMut(b)
+    ps := f.topSite(x)
+    if ps >= 0 and (pl.RegionKind[ps] == 1 or pl.RegionKind[ps] == 3) {
+        if pl.RegionParent[ps] == at: pl.RegionParent[ps] = region
+        return
+    }
+    f.adopt(b, x, region, at)
 }
 
 # whether a try's clauses give no default: its value is its operand's
