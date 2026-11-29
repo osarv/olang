@@ -32,7 +32,14 @@ the holder's. The base rule keeps the holder for exactly this (a store into an o
 Needed: a release of a value with several sole inner owners - every anchor's region, not the first (lower.releases,
 emit anchorRegion, runtime settle over all anchors) - section-8 design, Opus, measured on owncalls with Store{ids,
 names}. Until then innerOwner keeps the summary bad.
-Next biggest: "new value not all new" / "existing storage" (program side, below), "a reference into it kept" (62).
+Tried 2026-11-29 (not merged): the cheap sound variant - accept the holder only where every inner owner keeps anyway, so
+its storage is in the holder's one region (ownHolders after decide's other reasons). Owncalls' Store.ids/names are sole,
+so the holder still keeps; the Pi core is unchanged (330): it has NO holder-of-a-changed-owner rows. Its remaining
+writable-call rows (43) are `a.Resize` on a whole App local in render/ui test functions, and globals given a local
+built before the call (`Calls.Push(h)`, h a HostCall local: orVars cannot build an argument made earlier - a feeder
+for "pushed at its last mention" would). So the multi-anchor release is not the next lever for the Pi core.
+Next biggest on the Pi core (2026-11-29, 330 kept): "a reference into it is kept here" 65, "not all new" 64,
+"a reference into it is stored here" 54+15, "existing storage" 52, "read in this statement" 46. Before that: "new value not all new" / "existing storage" (program side, below), "a reference into it kept" (62).
 Oracles: checks' freeing/earlyfree scenarios (`CHECKS_SCENARIO=freeing OLANG=... build/olang test checks/checks.olang`),
 `-free late` and `-sanitize` agreeing, `make quick` (regenerate tok/ast goldens: `make tokgold astgold`), a fixture
 per shape with a peak under `ulimit -v`. Section-8 work: Opus, careful about soundness.
