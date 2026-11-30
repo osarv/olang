@@ -510,9 +510,9 @@ $(WINDOWS_RUNS): windows@%: FORCE
 # B12g: the same tests built for macOS on Apple silicon (MACOS_TARGET) - off a Mac, against the macOS SDK OLANG_SYSROOT
 # names, with clang 19 or later (OLANG_CLANG) - into build/macos/FILE/, one directory per file, to be run on a Mac
 # (.github/workflows/macos.yml runs them on GitHub's M1 runner); skipped, saying so, where no SDK is named
-# (docs/macos.md). MACOS_SKIP leaves out what has no macOS form yet: std/ffi (no libffi in the SDK), std/tls and std/https (OpenSSL), tests/pty (openpty is util.h's there)
+# (docs/macos.md). MACOS_SKIP leaves out what has no macOS form yet: std/ffi (no libffi in the SDK), std/tls and std/https (OpenSSL), tests/pty (openpty is util.h's there), tests/canon (Linux GPIO)
 MACOS_TARGET ?= aarch64-macos
-MACOS_SKIP ?= std/ffi.olang std/tls.olang std/https.olang tests/pty.olang
+MACOS_SKIP ?= std/ffi.olang std/tls.olang std/https.olang tests/pty.olang tests/canon.olang
 MACOS_TESTS = $(filter-out $(MACOS_SKIP),$(CROSS_TESTS) $(CROSS_SKIP))
 MACOS_BUILDS = $(addprefix macos@,$(MACOS_TESTS))
 macos-build: $(OLANG)
