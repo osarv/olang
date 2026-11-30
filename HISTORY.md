@@ -44665,3 +44665,30 @@ NotFound, the same answer as for a function that is not there, and the link drop
 calls at compile time are refused them by name on Windows; nothing else changes. std/os gained SetEnv (setenv;
 _putenv_s on Windows, which also updates what CreateProcess hands a child) and Executable (/proc/self/exe; the
 module's file name on Windows), which Eldprov uses to find its sibling programs and hand its licence to them.
+
+## 2026-11-30: macOS on Apple Silicon as a target (B12g, X18; the user's call to have it)
+
+The user asked for a Mac backend so Renskrift and other olang programs can ship on Mac. The target is Apple Silicon
+alone (`arm64-apple-macosx11.0.0`, every M-series Mac, macOS 11 on): no Intel Macs, which Apple stopped selling in 2023.
+No Mac was at hand, so the target was built from Linux and is checked on GitHub's macos-14 runner (an M1).
+
+The SDK: Apple's licence lets its SDK be used only on Apple hardware, so the Linux side assembles one from zig's
+bundled macOS libc headers and libSystem.tbd (MIT) with a two-line libffi stub - the C library only, enough for the
+compiler, std and any program that imports C's own headers. On a Mac the real SDK comes from `xcrun`. Linking is
+LLVM's `ld64.lld`, whose ThinLTO cache flag is ld64's `-cache_path_lto`, not the ELF spelling; on arm64 it gives every
+image the ad-hoc signature macOS needs to run it.
+
+The runtime follows Android's and Windows' route: the aarch64 runtime as filled for Linux, transformed by name
+(runtime.Darwin) and given the shims of std/runtime/darwin.ll. Most of the transform is Darwin's other numbers (errno,
+sysconf, signals, mmap flags, getrlimit) and other spellings (`__stderrp`, `_setjmp`, realpath's `$DARWIN_EXTSN`).
+Locks are the one design choice: Darwin's pthread objects need an initializer and hold more than a word, while olang's
+runtime and std expect a lock that is ready when zero and needs no tearing down. Rather than run initializers and
+destructors (cost and a place to leak), the runtime's own pthread.h maps the lock calls to a futex-style mutex,
+condition and read-write lock over the kernel's `__ulock_wait`/`__ulock_wake` - the same thing glibc does over futex.
+Threads themselves are libSystem's.
+
+Found along the way: aarch64 Linux's jmp_buf was given 200 bytes where glibc's is 312 (a latent overflow; now 312,
+and 192 on macOS); bindgen used Darwin's asm labels (`_write`) as the symbol name, now stripped of the `_`; translating
+macOS's stdlib.h with blocks on drove bindgen out of memory (a `^` block type it does not handle; blocks are off on
+macOS and the bug stays for when a header needs them); a weak definition dropped to a declaration kept its `weak`
+(invalid IR, seen first in dyncall on macOS). `/proc/self/exe` in the compiler is now `os.Executable()`.

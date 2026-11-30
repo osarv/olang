@@ -1439,6 +1439,15 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   facts, which the seed would not know. A library's C imports are compiled `-fPIC` (a PIE mark made LTO reach TLS
   local-exec). The sample app (examples/android, `make android-apk`: build-tools 36.1.0, android-36, committed debug
   key, byte-reproducible) checks running shipped programs from nativeLibraryDir and through linker64. docs/android.md.
+- **macOS (B12g, 2026-11-30):** `-target aarch64-apple-darwin` (`arm64-apple-macosx11.0.0`), `TargetOs` `"macos"`,
+  Apple Silicon alone. An SDK from `OLANG_SYSROOT` or `xcrun`; from Linux, docs/macos.md assembles one from zig's
+  macOS libc headers and libSystem.tbd (no Apple SDK). clang + ld64.lld, libSystem dynamic. The runtime is the aarch64
+  one transformed (runtime.Darwin: std/runtime/darwin.ll - errno, sysconf/signal numbers, sigaction's layout, mmap
+  flags, `__stderrp`, `_setjmp` - and locks of a word over `__ulock_wait`/`__ulock_wake` behind the runtime's own
+  pthread.h, std/runtime/macos), facts row FactMac. Bindgen strips Darwin's `_` from asm labels; blocks off.
+  std: net BSD sockaddr and constants, os.Executable via `_NSGetExecutablePath`, memfd as an unlinked mkstemp.
+  Tested by .github/workflows/macos.yml (cross-built on Linux, run on GitHub's macos-14). Not ported: -profile,
+  -sanitize's signal reports, explain -asm.
 - **Windows (B12f, 2026-11-24):** `-target x86_64-windows` (`x86_64-w64-windows-gnu`), `TargetOs` `"windows"`, x86-64
   alone. Built by the build's own clang with mingw-w64's headers and import libraries, linked by lld, static but for the
   system's DLLs, into `NAME.exe`; `test`/`run` under Wine. The runtime is the x86-64 one transformed (runtime.Windows:

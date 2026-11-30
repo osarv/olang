@@ -9172,7 +9172,7 @@ another type, one in the standard library - is B10's error; and a condition nami
 S8b) says it may be a build constant `-define` did not define.
 
 **B10a.** Every build defines nine build constants of its own, and `-define` may not redefine them. Six describe its
-target (B12): `TargetOs`, `TargetArch` and `TargetCpu`, text naming its operating system (lowercase: `"linux"`, `"android"` (B12e) or `"windows"` (B12f)), its
+target (B12): `TargetOs`, `TargetArch` and `TargetCpu`, text naming its operating system (lowercase: `"linux"`, `"android"` (B12e), `"windows"` (B12f) or `"macos"` (B12g)), its
 architecture (`"x86_64"`, `"aarch64"`) and its CPU as clang names it (`"cascadelake"`, `"x86-64-v3"`, `"generic"`);
 `TargetVectorBits`, an `I64`, the width in bits of the vectors the generated code computes with - `512` where the
 target has AVX-512, `256` where it has AVX, `128` with only SSE2 or on `aarch64` (Advanced SIMD); and `TargetHasFma`, a
@@ -9204,10 +9204,12 @@ own CPU with every instruction set extension it has, as clang's `-march=native` 
 - an Android triple, `aarch64-linux-android` or `aarch64-linux-androidLEVEL` with an API level from 29 up
   (`aarch64-linux-android35`), `:CPU` after it as for the others (B12e);
 - a Windows triple, `x86_64-windows` (also written `x86_64-windows-gnu`, `x86_64-w64-windows-gnu` or
-  `x86_64-w64-mingw32`), `:CPU` after it as for the others (B12f).
+  `x86_64-w64-mingw32`), `:CPU` after it as for the others (B12f);
+- a macOS triple, `aarch64-apple-darwin` (also `arm64-apple-darwin`, `aarch64-apple-macos`, `arm64-apple-macosx`),
+  `:CPU` after it as for the others (B12g).
 
 The architectures are `x86_64` and `aarch64`, the operating system Linux with the GNU C library, Android on
-`aarch64` (B12e), and Windows on `x86_64` (B12f). A CPU and its
+`aarch64` (B12e), Windows on `x86_64` (B12f), and macOS on `aarch64` (B12g). A CPU and its
 extensions are what clang resolves `-march=CPU` (`-mcpu=CPU` for `aarch64`) to. Any other target, a CPU its
 architecture does not have, or `native` after another architecture's triple is a command-line error. Without clang -
 which the evaluator (B3e) otherwise does not need - scripting mode takes `native`, on x86-64, to be the x86-64 level this processor has.
@@ -9260,6 +9262,17 @@ pointer to a copy, and as a result through a pointer the caller gives. `test` an
 mingw-w64 does not have (`sys/wait.h`, `poll.h`, `sys/mman.h`, `sys/socket.h` ...), and therefore std's `prop` and
 `ffi`; std's `net` is Winsock's there and `tls` Schannel's (secur32, crypt32), with the same API; `os.ReadLink` fails with `Failed`; `os.ExecInPlace` runs the program and ends this one with its
 status, since Windows replaces no process's program.
+
+**B12g (macOS).** `-target aarch64-apple-darwin` builds a macOS program for Apple Silicon (the triple
+`arm64-apple-macosx11.0.0`: every Apple processor from the M1 on, macOS 11 and later): `TargetOs` is `"macos"` and
+`TargetArch` `"aarch64"`. On a Mac it is also `native`. The headers and libraries are a macOS SDK's: `OLANG_SYSROOT`
+names one, else on a Mac `xcrun --show-sdk-path`'s; without one the target is a command-line error naming what to
+install. It is compiled by the build's own clang (B12d) and linked by LLVM's linker for Mach-O (`-fuse-ld=lld`,
+`ld64.lld`) against libSystem, dynamically, as every macOS program is; `build -library` makes a `.dylib`. C imports
+(X18) are translated from the SDK's headers with blocks off, C's `long` 64 bits; `pthread.h` is the runtime's own
+(std/runtime/macos: a lock, condition or read-write lock is a word, zero when ready, over the kernel's `__ulock` wait,
+so no lock is set up or torn down). std works as on Linux, `net` with BSD sockets (`SO_NOSIGPIPE` per socket). Not on
+macOS: `-profile` and `-sanitize`'s signal reports (the signal context's layout is Linux's), `explain -asm`'s listing.
 
 **B12d (clang).** A build compiles and links with clang, of LLVM 18, 19 or 20 - the intermediate form written is one
 all three read. The clang used is the first of: the one `OLANG_CLANG` names (a path, or a name looked up on `PATH`);
