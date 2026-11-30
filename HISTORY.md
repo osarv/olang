@@ -44665,3 +44665,28 @@ NotFound, the same answer as for a function that is not there, and the link drop
 calls at compile time are refused them by name on Windows; nothing else changes. std/os gained SetEnv (setenv;
 _putenv_s on Windows, which also updates what CreateProcess hands a child) and Executable (/proc/self/exe; the
 module's file name on Windows), which Eldprov uses to find its sibling programs and hand its licence to them.
+
+## 2026-11-30: macOS on Apple silicon as a target (B12g; the user's ask; claude/project-thread-6yd9h0)
+
+The user asked for a Mac backend ("I think it's the M1"): every Mac since late 2020 is Apple silicon, one architecture
+(arm64), so one target, `aarch64-macos`, the triple `arm64-apple-macosx11.0.0`. No Mac was at hand, so the target is
+built to cross-compile from Linux: the SDK is any directory with Apple's headers and `libSystem.tbd` (CI takes the
+copy Zig's release ships), clang 19+ (18 cannot select aarch64's BF16 code) and ld64.lld, which also signs ad hoc.
+
+The runtime follows Windows' route - a text transformation of the aarch64 runtime (runtime.Macos) - since the seed's
+Fill must not meet new conditions. glibc's numbers and layouts in runtime.ll (sigaction, stack_t, sysconf names, mmap
+flags, RLIMIT_AS, siginfo's si_addr, lock sizes, jmp_buf) go through shims in std/runtime/macos.ll. The one real
+difference in meaning: libSystem refuses a mutex, condition variable or read-write lock of all zero bytes, which glibc
+and every olang lock (the runtime's, std/sync, chan, cancel) take as a new one. Rather than give every lock an
+initializer, each lock call is renamed in every object (target.MacosRenames, applied to all IR a macOS build writes) to
+a runtime wrapper that installs the static initializer's signature by one compare-and-swap when the lock is still zero.
+
+bindgen met three Darwin differences: C symbols carry a leading `_` in clang's mangledName (stripped), Apple's headers
+use block types (`^`, which sent numType into a loop that ate the machine's memory - now refused by name), and the
+pthread types are typedef chains through `__darwin_*` to opaque structs (followed up to eight hops). std/os got an
+unlinked temporary file for memfd, `_NSGetExecutablePath` for Executable and the napping wait Windows uses; std/net
+BSD's socket numbers, the sockaddr length byte, close-on-exec and SO_NOSIGPIPE by fcntl/setsockopt.
+
+Verified: the cross tests (`make macos-build`) build on Linux as Mach-O arm64, ad-hoc signed; CI runs them on
+GitHub's macos-14 runner, an M1. Left: tls/https (OpenSSL on Linux; Network.framework on macOS), ffi, `-library`,
+profile, race, and the compiler running natively on a Mac.

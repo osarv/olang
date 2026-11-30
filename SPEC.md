@@ -9172,7 +9172,7 @@ another type, one in the standard library - is B10's error; and a condition nami
 S8b) says it may be a build constant `-define` did not define.
 
 **B10a.** Every build defines nine build constants of its own, and `-define` may not redefine them. Six describe its
-target (B12): `TargetOs`, `TargetArch` and `TargetCpu`, text naming its operating system (lowercase: `"linux"`, `"android"` (B12e) or `"windows"` (B12f)), its
+target (B12): `TargetOs`, `TargetArch` and `TargetCpu`, text naming its operating system (lowercase: `"linux"`, `"android"` (B12e), `"windows"` (B12f) or `"macos"` (B12g)), its
 architecture (`"x86_64"`, `"aarch64"`) and its CPU as clang names it (`"cascadelake"`, `"x86-64-v3"`, `"generic"`);
 `TargetVectorBits`, an `I64`, the width in bits of the vectors the generated code computes with - `512` where the
 target has AVX-512, `256` where it has AVX, `128` with only SSE2 or on `aarch64` (Advanced SIMD); and `TargetHasFma`, a
@@ -9204,10 +9204,12 @@ own CPU with every instruction set extension it has, as clang's `-march=native` 
 - an Android triple, `aarch64-linux-android` or `aarch64-linux-androidLEVEL` with an API level from 29 up
   (`aarch64-linux-android35`), `:CPU` after it as for the others (B12e);
 - a Windows triple, `x86_64-windows` (also written `x86_64-windows-gnu`, `x86_64-w64-windows-gnu` or
-  `x86_64-w64-mingw32`), `:CPU` after it as for the others (B12f).
+  `x86_64-w64-mingw32`), `:CPU` after it as for the others (B12f);
+- a macOS triple, `aarch64-macos` (also written `arm64-apple-macos`, `aarch64-apple-darwin`, with a version after it or
+  not), `:CPU` after it as for the others (B12g).
 
 The architectures are `x86_64` and `aarch64`, the operating system Linux with the GNU C library, Android on
-`aarch64` (B12e), and Windows on `x86_64` (B12f). A CPU and its
+`aarch64` (B12e), Windows on `x86_64` (B12f) and macOS on `aarch64`, Apple silicon (B12g). A CPU and its
 extensions are what clang resolves `-march=CPU` (`-mcpu=CPU` for `aarch64`) to. Any other target, a CPU its
 architecture does not have, or `native` after another architecture's triple is a command-line error. Without clang -
 which the evaluator (B3e) otherwise does not need - scripting mode takes `native`, on x86-64, to be the x86-64 level this processor has.
@@ -9260,6 +9262,19 @@ pointer to a copy, and as a result through a pointer the caller gives. `test` an
 mingw-w64 does not have (`sys/wait.h`, `poll.h`, `sys/mman.h`, `sys/socket.h` ...), and therefore std's `prop` and
 `ffi`; std's `net` is Winsock's there and `tls` Schannel's (secur32, crypt32), with the same API; `os.ReadLink` fails with `Failed`; `os.ExecInPlace` runs the program and ends this one with its
 status, since Windows replaces no process's program.
+
+**B12g (macOS).** `-target aarch64-macos` builds a macOS program for Apple silicon (the triple
+`arm64-apple-macosx11.0.0`: macOS 11 and later): `TargetOs` is `"macos"` and `TargetArch` `"aarch64"`; without `:CPU`
+the CPU is clang's default for the triple, the M1's. It is another machine (B12a), built by the build's own clang (B12d),
+of LLVM 19 or later, against a macOS SDK - the one `OLANG_SYSROOT` names (a directory holding `usr/include` and
+`usr/lib/libSystem.tbd`), else on a Mac the one `xcrun --show-sdk-path` names; with neither the target is a command-line
+error naming `OLANG_SYSROOT`. It is linked by lld's Mach-O linker against libSystem and the libraries and frameworks
+`extern link` names (X9), and signed ad hoc. C imports (X18) are translated from the SDK's headers, where C's `long`
+is 64 bits wide; a C block type (`^`) has no olang form (X18's refusal names it). The runtime and std keep their
+meaning: what libSystem lays out or numbers otherwise (errno, signals, `mmap`, sockets) is translated where it is
+called, and a lock, condition or read-write lock all of zero bytes is a ready one, as on Linux. `test` and `run` run
+the program with `OLANG_EMULATOR`, as for B12a; off a Mac there is no default. `build -library`, `profile` and `-race`
+are not built for macOS, nor std's `ffi`, `tls` and `https` (a program naming them does not build).
 
 **B12d (clang).** A build compiles and links with clang, of LLVM 18, 19 or 20 - the intermediate form written is one
 all three read. The clang used is the first of: the one `OLANG_CLANG` names (a path, or a name looked up on `PATH`);

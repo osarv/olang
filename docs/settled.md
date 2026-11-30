@@ -1439,6 +1439,14 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   facts, which the seed would not know. A library's C imports are compiled `-fPIC` (a PIE mark made LTO reach TLS
   local-exec). The sample app (examples/android, `make android-apk`: build-tools 36.1.0, android-36, committed debug
   key, byte-reproducible) checks running shipped programs from nativeLibraryDir and through linker64. docs/android.md.
+- **macOS (B12g, 2026-11-30):** `-target aarch64-macos` (`arm64-apple-macosx11.0.0`), `TargetOs` `"macos"`, Apple
+  silicon alone. Built by the build's own clang (19 or later) against a macOS SDK (`OLANG_SYSROOT`, else `xcrun`),
+  linked by ld64.lld against libSystem, signed ad hoc. The runtime is the aarch64 one transformed (runtime.Macos:
+  std/runtime/macos.ll's shims translate glibc's numbers and layouts - sigaction, sigaltstack, sysconf, mmap, madvise,
+  rlimit, errno - and sign a lock still all zero bytes before libSystem's call, by renaming those calls in every
+  object, target.MacosRenames); bindgen strips Darwin's leading `_` and refuses block types. std: os (unlinked temp file
+  for memfd, `_NSGetExecutablePath`, napping waits), net (BSD numbers and sockaddr). Not yet: tls/https, ffi,
+  `-library`, profile, race. Tested by building the cross tests on Linux and running them on GitHub's M1 (docs/macos.md).
 - **Windows (B12f, 2026-11-24):** `-target x86_64-windows` (`x86_64-w64-windows-gnu`), `TargetOs` `"windows"`, x86-64
   alone. Built by the build's own clang with mingw-w64's headers and import libraries, linked by lld, static but for the
   system's DLLs, into `NAME.exe`; `test`/`run` under Wine. The runtime is the x86-64 one transformed (runtime.Windows:
