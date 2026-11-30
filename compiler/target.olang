@@ -192,7 +192,10 @@ fn Host() String, String {
     } else {
         u utsname.utsname
         if utsname.uname(u) != 0: return "unknown", "unknown"
-        return cField(u.sysname).ToLower(), cField(u.machine)
+        sys := cField(u.sysname).ToLower()
+        arch := cField(u.machine)
+        # B12g: a Mac's uname says "Darwin" and "arm64", which olang names macos and aarch64
+        return ("macos" if sys == "darwin" else sys), ("aarch64" if arch == "arm64" else arch)
     }
 }
 
@@ -374,9 +377,11 @@ fn Target.ResolveOn(spec String&, clang String&, interpreting Bool, hostOs Strin
         if spec.Contains(":") or spec == "": try refuse(d, msgs.TargetUnknown(spec))
         ai = archIndex(hostArch)
         if ai < 0: try refuse(d, msgs.TargetUnsupported(hostArch))
+        if hostOs == "macos": t.Os ~ "macos"     # B12g: a CPU of this Mac, or native
     }
     t.Arch ~ $Archs[ai]
-    t.Foreign = Archs[ai] != hostArch or hostOs != "linux" or t.Os != "linux"
+    # this machine is Linux or a Mac (B12g); every other system's programs are another machine's
+    t.Foreign = Archs[ai] != hostArch or t.Os != hostOs or (hostOs != "linux" and hostOs != "macos")
     # B12g: the macOS SDK every build for macOS compiles and links against
     if t.Os == "macos" and MacosSdk() == "": try refuse(d, msgs.TargetNoSdk(spec))
     # a triple naming this machine's architecture and system is this machine, with the triple's baseline CPU unless one

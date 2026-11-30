@@ -622,8 +622,10 @@ fn addOnce(ips mut Vec<IP>&, a CVoid?&, len U64) {
 # answering
 fn lookupFailed(rc I32, host String&) ? Error.UnknownHost, Error.Unreachable, Error.Failed {
     match rc {
-        case -2, -5, -4, -9, 11001, 11003, 11004 { error Error.UnknownHost(host) }
-        case -3, 11002 { error Error.Unreachable }
+        # glibc's EAI_NONAME, EAI_NODATA, EAI_FAIL, EAI_ADDRFAMILY; Winsock's; libSystem's (B12g): NONAME 8, NODATA 7,
+        # FAIL 4, ADDRFAMILY 1, and AGAIN 2
+        case -2, -5, -4, -9, 11001, 11003, 11004, 8, 7, 4, 1 { error Error.UnknownHost(host) }
+        case -3, 11002, 2 { error Error.Unreachable }
         case _ { error Error.Failed }
     }
 }

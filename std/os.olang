@@ -673,10 +673,13 @@ fn File.Create(path String&) File ? Error {
     return File(fd)
 }
 
+# O_WRONLY | O_CREAT | O_APPEND: Linux's; B12f: Windows' (O_APPEND is 8, and O_BINARY); B12g: macOS's (O_CREAT is 0x200)
+appendFlags I32 = 0x8109 if TargetOs == "windows" else 0x209 if TargetOs == "macos" else 0x441
+
 # the file at "path", to write at its end: created when it is not there, kept as it is when it is (O_WRONLY | O_CREAT |
 # O_APPEND, 0666 less the umask) - every write lands after what the file held, whoever else appends too
 fn File.Append(path String&) File ? Error {
-    fd := fcntl.open($path + "\0", 0x441, 0x1B6) if TargetOs != "windows" else fcntl.open($path + "\0", 0x8109, 0x180) # B12f: O_APPEND is 8
+    fd := fcntl.open($path + "\0", appendFlags, 0x1B6 if TargetOs != "windows" else 0x180)
     try check(fd, path)
     return File(fd)
 }
@@ -936,8 +939,10 @@ test "ReadFile reads what a command wrote" {
 # a file with no size to give - one in /proc, a pipe - is read to its end all the same, and so is one longer than the
 # room first made for it
 test "ReadFile reads to the end, whatever the size says" {
-    status :~ try ReadFile("/proc/self/status") catch default ""
-    assert status.Contains("VmHWM:") and status.EndsWith("\n")
+    if TargetOs != "macos" {
+        status :~ try ReadFile("/proc/self/status") catch default ""     # no /proc on macOS (B12g)
+        assert status.Contains("VmHWM:") and status.EndsWith("\n")
+    }
     Run("mkdir -p build/os_files && seq 1 20000 > build/os_files/seq.txt")
     lines :~ try ReadFile("build/os_files/seq.txt") catch default ""
     assert lines.Len() == 108894 and lines.StartsWith("1\n2\n") and lines.EndsWith("19999\n20000\n")
@@ -1001,8 +1006,8 @@ test "Append writes after what the file holds, and creates the file when it is n
     assert denied
 }
 
-# whether "fd" is open in this process, as /proc/self/fd lists it
-fn isOpen(fd I32) Bool { return Exists("/proc/self/fd/" + $fd) }
+# whether "fd" is open in this process, as /proc/self/fd lists it (/dev/fd on macOS, B12g)
+fn isOpen(fd I32) Bool { return Exists(("/dev/fd/" if TargetOs == "macos" else "/proc/self/fd/") + $fd) }
 
 # the File's descriptor, once it was let go of: open while the File is held, closed where its holder let go
 fn openedAndLetGo(path String&) I32 {
@@ -1063,11 +1068,13 @@ test "io.Lines follows a file another descriptor is still writing" {
 
 test "Stat gives the kind, the size, and the modification time to the nanosecond" {
     assert Run("mkdir -p build/os_files && printf 12345 > build/os_files/s.txt") == 0
-    assert Run("touch -d @1700000000.123456789 build/os_files/s.txt") == 0
+    # B12g: macOS's touch sets whole seconds only
+    stamp := "TZ=UTC touch -t 202311142213.20" if TargetOs == "macos" else "touch -d @1700000000.123456789"
+    assert Run(stamp + " build/os_files/s.txt") == 0
     info := try FileInfo.Stat("build/os_files/s.txt") catch default FileInfo(FileKind.OTHER, -1, -1)
     assert info.Kind == FileKind.FILE
     assert info.Size == 5
-    assert info.ModTime == 1700000000123456789
+    assert info.ModTime == (1700000000000000000 if TargetOs == "macos" else 1700000000123456789)
     dir := try FileInfo.Stat("build/os_files") catch default FileInfo(FileKind.OTHER, -1, -1)
     assert dir.Kind == FileKind.DIR
     assert (try FileInfo.Stat("/dev/null") catch default FileInfo(FileKind.FILE, -1, -1)).Kind == FileKind.OTHER
@@ -1316,14 +1323,15 @@ fn waitStopped(p mut Process&, tok cancel.Token&, stopped mut Array<Bool>&) {
 }
 
 test Process.WaitUntil "blocks until the program ends, the token is cancelled or the deadline passes" {
+    most := 40 if TargetOs == "macos" else 2     # B12g: no pidfd on macOS, so it naps (up to 10 ms at a time)
     p := try Process.Start("sleep", "0.2")
     done := try p.WaitUntil(cancel.Token.After(60000))
-    assert done.Status == 0 and p.wakes <= 2
+    assert done.Status == 0 and p.wakes <= most
     q := try Process.Start("sleep", "5")
     start := cancel.NowNs()
     timedOut := false
     try q.WaitUntil(cancel.Token.After(200)) catch cancel.Stopped.TimedOut { timedOut = true } catch { }
-    assert timedOut and cancel.NowNs() - start >= 200000000 and q.wakes <= 2
+    assert timedOut and cancel.NowNs() - start >= 200000000 and q.wakes <= most
     r := try Process.Start("sleep", "5")
     tok mut cancel.Token& = cancel.Token()
     stopped := Array<Bool>[false]
@@ -1335,7 +1343,7 @@ test Process.WaitUntil "blocks until the program ends, the token is cancelled or
         ctime.nanosleep(nap, ctime.timespec())
         tok.Cancel()
     }
-    assert stopped[0] and cancel.NowNs() - start < 4000000000 and r.wakes <= 2
+    assert stopped[0] and cancel.NowNs() - start < 4000000000 and r.wakes <= most
 }
 
 # what Exec gathers is built where the caller puts it - here, through a function's result, the caller's block
@@ -1378,7 +1386,8 @@ test "MkTemp makes a new directory only its user can enter, and names it" {
     assert a.StartsWith("build/os_files/mt/run-") and a.Len() == "build/os_files/mt/run-".Len() + 6
     assert b.StartsWith("build/os_files/mt/run-") and not b.Contains("//") and a != b and IsDir(a) and IsDir(b)
     assert (try ReadDir(a) catch default Array<String&>["x"]).Len() == 0
-    assert Run("test \"$(stat -c %a " + $Quote(a) + ")\" = 700") == 0
+    mode := "stat -f %Lp " if TargetOs == "macos" else "stat -c %a "     # B12g: BSD's stat
+    assert Run("test \"$(" + mode + $Quote(a) + ")\" = 700") == 0
     plain :~ try MkTemp("build/os_files/mt") catch default ""
     assert plain.Len() == "build/os_files/mt/".Len() + 6 and IsDir(plain)
     tmp :~ try MkTemp() catch default ""
@@ -1396,6 +1405,7 @@ test "MkTemp makes a new directory only its user can enter, and names it" {
 
 # where a program's standard output goes: a memory file Exec reads back, or - not captured - this program's own
 test "Exec without capture leaves the program this one's output and error" {
+    if TargetOs == "macos": return     # B12g: it reads where a descriptor leads from /proc, which macOS has not
     mine :~ try ReadLink("/proc/self/fd/1") catch default "none"
     seen := try Output.Exec("sh", "-c", "readlink /proc/$$/fd/1")
     assert seen.Status == 0 and seen.Stdout.Contains("memfd:") and seen.Stdout != $mine + "\n"

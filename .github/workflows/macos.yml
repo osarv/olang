@@ -60,6 +60,9 @@ jobs:
           llvm=$(brew --prefix llvm@20 2> /dev/null || brew --prefix llvm)
           lld=$(brew --prefix lld@20 2> /dev/null || brew --prefix lld)
           export OLANG_CLANG=$llvm/bin/clang PATH=$lld/bin:$PATH OLANG_STD=$PWD/std
+          # the tests after this use the Mac compiler too (std/http builds its test server with it)
+          { echo "OLANG_CLANG=$OLANG_CLANG"; echo "OLANG_STD=$OLANG_STD"; echo "OLANG=$PWD/build/macos-olang/olang"; } >> "$GITHUB_ENV"
+          echo "$lld/bin" >> "$GITHUB_PATH"
           chmod +x build/macos-olang/olang
           mkdir -p build/t
           printf 'fn main() {\n    Println("hello from olang on a Mac")\n}\n' > build/t/hello.olang
