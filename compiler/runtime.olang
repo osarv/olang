@@ -26,6 +26,11 @@ FactArm Array<I64> = Array<I64>[128, 16, 48, 88, 96, 19, 80, 64, 312, 152, 136, 
 # for the structure (stat, posix_spawn's actions, sigaction, pthread_attr_t), else mingw's own: struct dirent's d_name at
 # 8, msvcrt's jmp_buf of 256 bytes, libffi's FFI_WIN64, and a CONTEXT's Rip, Rbp and Rsp
 FactWin Array<I64> = Array<I64>[144, 24, 48, 88, 96, 8, 80, 56, 256, 152, 136, 1, 248, 160, 152]
+# B12g: AArch64 macOS (Darwin's libSystem) - its struct stat (st_mode a 16-bit field at 4, read with st_nlink above it,
+# which S_IFMT's mask leaves out; st_mtimespec at 48, st_size at 96), struct dirent's d_name at 21, pthread_attr_t's 64
+# bytes and jmp_buf's 192, libffi's FFI_SYSV; the glibc row's sigaction, which runtime.Darwin translates, and a
+# signal's context through uc_mcontext's pointer (prof.ll's sampler, not built for macOS: the offsets name nothing)
+FactMac Array<I64> = Array<I64>[144, 4, 96, 48, 56, 21, 80, 64, 192, 152, 136, 1, 0, 0, 0]
 
 # a runtime file that is not there or cannot be read as a runtime file: said already
 type Bad error { Unreadable }
@@ -41,6 +46,7 @@ fn fact(name String&, row I64) I64 ? {
     for i in range FactNames.Len() {
         if FactNames[i] != name: continue
         if row == 2: return FactWin[i]
+        if row == 3: return FactMac[i]
         return FactX86[i] if row == 0 else FactArm[i]
     }
     error Bad.Unreadable
@@ -76,7 +82,7 @@ fn Fill(file String&, arch String&, san Bool, prof Bool = false, bench Bool = fa
         error Bad.Unreadable
     }
     text := String(bytes)
-    row := 2 if system == "windows" else archRow(arch)
+    row := 2 if system == "windows" else (3 if system == "macos" else archRow(arch))
     out := StringBuilder()
     n I64 = 0
     inIf := false
@@ -208,6 +214,7 @@ fn Ir(triple String&, arch String&, attrs String&, san Bool, race Bool, prof Boo
     body := try Text(arch, san, false, prof, bench, system)
     if system == "android": body = Bionic(body)
     if system == "windows": body = try Windows(body, arch)
+    if system == "macos": body = try Darwin(body, arch)
     # tile.AddDot: the runtime's AMX product runs where the target has it (target.Target's TileDot), declined elsewhere -
     # a constant here rather than a condition of Fill's, which the seed's own filling would not know
     if tile {
@@ -294,6 +301,59 @@ fn Windows(text String&, arch String&) String ? Bad {
     return $out + "\n; B12f: the runtime's Windows part, as runtime.Windows says\n" + $shims
 }
 
+# B12g: the runtime filled in for AArch64 made the runtime for macOS: what std/runtime/darwin.ll defines replaces the
+# definition and the declarations of the same name here (errno through __error, __olang_err's numbers), and the calls
+# whose numbers or layouts are glibc's go to its translations - the locks over the kernel's address waits, sigaction,
+# sigaltstack, sysconf, MADV_DONTNEED - or are written with Darwin's: mmap's MAP_ANON (0x1000, and no MAP_NORESERVE),
+# RLIMIT_AS 5, stdout and stderr as __stdoutp and __stderrp, setjmp and longjmp as _setjmp and _longjmp (no signal
+# mask saved: setjmp makes a system call for it), dlsym's RTLD_DEFAULT -2, realpath's symbol that allocates. Linux's
+# own system calls (perf_event_open, arch_prctl) answer -1, and MADV_DONTDUMP and MADV_DODUMP, which Darwin lacks, do
+# nothing. A transformation, as Windows is, so the seed's own filling knows nothing of it
+fn Darwin(text String&, arch String&) String ? Bad {
+    shims := try Fill("darwin.ll", arch, false, system = "macos")
+    defined Map<String&, Bool>
+    for line in shims.Lines() {
+        if line.StartsWith("define "): defined.Put($symbolOf(line), true)
+    }
+    whole := StringBuilder()
+    whole.Push(text)
+    out := whole.ToString()
+    for i in range MacFrom.Len(): out = String(out.Replace(MacFrom[i], MacTo[i]))
+    b := StringBuilder()
+    skipping := false
+    for line in out.Lines() {
+        if skipping {
+            if line == "}": skipping = false
+            continue
+        }
+        if line.StartsWith("define ") and defined.Has(symbolOf(line)) {
+            skipping = true
+            continue
+        }
+        if line.StartsWith("declare ") and defined.Has(symbolOf(line)): continue
+        b.Push(line)
+        b.PushChar('\n')
+    }
+    return $b.ToString() + "\n; B12g: the runtime's macOS part, as runtime.Darwin says\n" + $shims
+}
+
+# B12g: glibc's spellings in the runtime and Darwin's, in order
+MacFrom := Array<String&>["@stderr = external global ptr\n", "@stdout = external global ptr\n", "load ptr, ptr @stderr"
+    "load ptr, ptr @stdout", "@setjmp(", "@longjmp(", "@pthread_mutex_lock(", "@pthread_mutex_unlock(", "@pthread_cond_wait("
+    "@pthread_cond_broadcast(", "@pthread_rwlock_rdlock(", "@pthread_rwlock_wrlock(", "@pthread_rwlock_unlock("
+    "call i32 @sigaction(", "call i32 @sigaltstack(", "call i64 @sysconf(i32 ", "i32 16418, i32 -1", "i32 3, i32 34, i32 -1"
+    "@getrlimit(i32 9,", "@dlsym(ptr null,", "@realpath(", "call i32 @madvise(ptr %c, i64 131072, i32 4)"
+    "call i32 @madvise(ptr %m, i64 %ask, i32 16)", "call i32 @madvise(ptr %s, i64 131072, i32 17)"
+    "call i64 (i64, ...) @syscall(i64 241, ptr %attr, i64 0, i64 -1, i64 -1, i64 0)"
+    "call i64 (i64, ...) @syscall(i64 158, i64 4131, i64 18)"]
+MacTo := Array<String&>["@__stderrp = external global ptr\n", "@__stdoutp = external global ptr\n", "load ptr, ptr @__stderrp"
+    "load ptr, ptr @__stdoutp", "@_setjmp(", "@_longjmp(", "@__olang_mac_mutex_lock(", "@__olang_mac_mutex_unlock("
+    "@__olang_mac_cond_wait(", "@__olang_mac_cond_broadcast(", "@__olang_mac_rwlock_rdlock(", "@__olang_mac_rwlock_wrlock("
+    "@__olang_mac_rwlock_unlock(", "call i32 @__olang_mac_sigaction(", "call i32 @__olang_mac_sigaltstack("
+    "call i64 @__olang_mac_sysconf(i32 ", "i32 4098, i32 -1", "i32 3, i32 4098, i32 -1", "@getrlimit(i32 5,"
+    "@dlsym(ptr inttoptr (i64 -2 to ptr),", "@\"realpath$DARWIN_EXTSN\"(", "call i32 @__olang_mac_dontneed(ptr %c, i64 131072)"
+    "add i32 0, 0", "add i32 0, 0", "add i64 -1, 0", "add i64 -1, 0"]
+
 # the symbol a define or declare line names: what follows its first '@', to the '('
 fn symbolOf(line String&) String {
     at := try line.FindByte('@') catch default -1
@@ -346,7 +406,9 @@ fn declare(out mut StringBuilder&, line String&) {
         line.Contains(" = private ") { return }
     if line.StartsWith("define ") {
         open := try line.Find("(") catch { return }
-        out.Push($"declare " + $line[7:open] + "(")
+        # a declaration has no linkage of a definition's: the weak __muloti4 (aarch64) is declared plainly
+        from := 12 if line.StartsWith("define weak ") else 7
+        out.Push($"declare " + $line[from:open] + "(")
         depth I64 = 0
         start := open + 1
         first := true

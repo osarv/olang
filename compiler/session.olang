@@ -1473,7 +1473,7 @@ fn Readable(fds Array<I32>&, timeout I32) Array<Bool> {
         raw[i].events = I16(cpoll.POLLIN)
     }
     out := Array<Bool>(n)
-    if cpoll.poll(raw, U64(n), timeout) <= 0: return out
+    if cpoll.poll(raw, U32(n), timeout) <= 0: return out  # nfds_t: unsigned long on glibc, unsigned int on macOS
     for i in range n: out[i] = (raw[i].revents & I16(cpoll.POLLIN | cpoll.POLLERR | cpoll.POLLHUP)) != 0
     return out
 }

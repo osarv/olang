@@ -104,6 +104,7 @@ type gen struct(header String&) {
     header
     all := false                                        # an import's translation (X17): every file, every name visible
     llp64 := false                                      # B12f: Windows' C, whose long is 32 bits wide
+    darwin := false                                     # B12g: macOS's C, whose symbols an asm label names with '_' first
     tag String& = ""                                    # an import's: what its wrappers' symbols are named by (X20)
     include String& = ""                                # an import's "#include" line
     typedefs := Map<String&, String&>()
@@ -288,7 +289,10 @@ fn (g mut gen&) read(root json.Json&, probe String&) {
             }
             static := text(n, "storageClass") == "static" or flag(n, "inline")
             if where == 1 and static: g.ownFile.Put(name, 0)
-            mangled := text(n, "mangledName")
+            label := text(n, "mangledName")
+            # B12g: macOS's headers name most functions' symbols by an asm label ("_write", "_realpath$DARWIN_EXTSN"),
+            # its '_' the one Mach-O puts before every C name: the symbol is what follows it
+            mangled := $label[1:] if g.darwin and label.StartsWith("_") else $label
             sym String& = $("" if mangled == "" or mangled == name else mangled)
             g.funcs.Push(cFunc(name, typeOf(n), ps.ToArray(), pts.ToArray(), static, sym))
             continue
@@ -2007,6 +2011,7 @@ fn Translation.Translate(include String&, own String&, clang String&, flags Arra
     g.all = true
     for f in flags {
         if f.StartsWith("--target=") and f.Contains("-windows"): g.llp64 = true
+        if f.StartsWith("--target=") and f.Contains("-apple-"): g.darwin = true
     }
     g.tag ~ tag
     g.include ~ include

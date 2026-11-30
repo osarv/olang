@@ -202,16 +202,25 @@ fn (e Emitter&) traced() Bool { return e.Tests or e.Debug or e.Traced }
 fn (e Emitter&) dbg() Bool { return e.Debug or e.Lines }
 
 # B12f: what differs on Windows in the code the compiler writes around C - the C ABI's arch for cabi, a recovery
-# point's jmp_buf (msvcrt's 256 bytes; glibc's 200 on both architectures) taken by _setjmp with no frame to unwind
-# (a jump that only restores registers, as glibc's does), and C's stderr, which mingw-w64 reaches by __acrt_iob_func(2)
+# point's jmp_buf (msvcrt's 256 bytes; glibc's 200 on x86-64 and 312 on AArch64, its saved signal mask included)
+# taken by _setjmp with no frame to unwind (a jump that only restores registers, as glibc's does), and C's stderr,
+# which mingw-w64 reaches by __acrt_iob_func(2). B12g: on macOS the jmp_buf is 192 bytes, taken by _setjmp (no signal
+# mask saved: setjmp would make a system call for it each time), and stderr is __stderrp
 fn (e Emitter&) abiArch() String { return "x86_64-windows" if e.Os == "windows" else $e.Arch }
-fn (e Emitter&) jmpBuf() String { return "[256 x i8]" if e.Os == "windows" else "[200 x i8]" }
+fn (e Emitter&) jmpBuf() String {
+    if e.Os == "windows": return "[256 x i8]"
+    if e.Os == "macos": return "[192 x i8]"
+    return "[312 x i8]" if e.Arch == "aarch64" else "[200 x i8]"
+}
 fn (e Emitter&) setjmpCall() String {
-    return "call i32 @_setjmp(ptr %jb, ptr null)" if e.Os == "windows" else "call i32 @setjmp(ptr %jb)"
+    if e.Os == "windows": return "call i32 @_setjmp(ptr %jb, ptr null)"
+    return "call i32 @_setjmp(ptr %jb)" if e.Os == "macos" else "call i32 @setjmp(ptr %jb)"
 }
 fn (e mut Emitter&) declareSetjmp() {
     if e.Os == "windows" {
         e.declare("_setjmp", "i32 @_setjmp(ptr, ptr) returns_twice")
+    } else if e.Os == "macos" {
+        e.declare("_setjmp", "i32 @_setjmp(ptr) returns_twice")
     } else {
         e.declare("setjmp", "i32 @setjmp(ptr) returns_twice")
     }
@@ -220,6 +229,10 @@ fn (e mut Emitter&) stderrLoad(v String&) String {
     if e.Os == "windows" {
         e.declare("__acrt_iob_func", "ptr @__acrt_iob_func(i32)")
         return $"  " + $v + " = call ptr @__acrt_iob_func(i32 2)\n"
+    }
+    if e.Os == "macos" {
+        e.define("__stderrp", "@__stderrp = external global ptr")
+        return $"  " + $v + " = load ptr, ptr @__stderrp\n"
     }
     e.define("stderr", "@stderr = external global ptr")
     return $"  " + $v + " = load ptr, ptr @stderr\n"

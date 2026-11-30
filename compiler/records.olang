@@ -20,7 +20,7 @@ import typecheck "check"
 # it was made), the build's modes, target and constants, where it runs and where the standard library is, and the
 # runtime's files there (runtimeStamp)
 fn BuildInputs(cfg build.Config&, tests Bool) String {
-    exe :~ try os.RealPath("/proc/self/exe") catch default ""
+    exe :~ try os.Executable() catch default ""
     info := try os.FileInfo.Stat(exe) catch os.Error { return "" }
     cwd :~ try os.Cwd() catch default ""
     t := cfg.Target

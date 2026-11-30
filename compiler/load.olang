@@ -150,7 +150,7 @@ fn StdDir() String {
     env :~ try os.Env("OLANG_STD") catch default ""
     if env != "": return $env
     if BuiltStd != "" and os.IsDir(BuiltStd + "/prelude"): return $BuiltStd
-    exe :~ try os.ReadLink("/proc/self/exe") catch os.Error { return "std" }
+    exe :~ try os.Executable() catch os.Error { return "std" }
     return $filepath.Dir(exe) + "/../std"
 }
 
@@ -750,7 +750,8 @@ fn (l mut Loader&) cImport(mi I64, imp Import) I64 {
     kb.Push($CImportFormat + "\n" + $include + "\n" + $own + "\n")
     for f in l.CFlags: kb.Push($f + "\n")
     tag :~ sha256.Hex(kb.ToString())[:12]
-    kb.Push($fileStamp(l.Clang) + "\n" + $fileStamp("/proc/self/exe") + "\n")
+    running :~ try os.Executable() catch default ""
+    kb.Push($fileStamp(l.Clang) + "\n" + $fileStamp(running) + "\n")
     ck :~ sha256.Hex(kb.ToString())[:32]
     dir := $fetch.CacheDir() + "/cimport"
     base := $dir + "/" + $ck

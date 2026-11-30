@@ -20,6 +20,9 @@ if TargetOs != "windows" {
     import csignal "signal.h"
     import mman "sys/mman.h"
     import cpoll "poll.h"
+}
+# Linux's alone: an eventfd wakes a wait in poll(2) beside a program's pidfd (B12g: macOS has neither)
+if TargetOs == "linux" or TargetOs == "android" {
     import ceventfd "sys/eventfd.h"
 }
 
@@ -43,6 +46,12 @@ extern {
     fn __olang_win_tempfd() I32
     fn __olang_win_rename(from Array<U8>, to Array<U8>) I32
     fn __olang_win_link(from Array<U8>, to Array<U8>) I32
+}
+
+# B12g: macOS's own call behind Executable (dyld's): the path the program was started from, NUL-terminated, or -1 with
+# the size it needs written back
+if TargetOs == "macos" {
+    extern { fn _NSGetExecutablePath(buf mut Array<U8>&, size mut Array<U32>&) I32 }
 }
 
 # B12f: Windows' own calls behind Executable and SetEnv (kernel32 and the C runtime, which mingw-w64 links)
@@ -136,8 +145,19 @@ fn SetEnv(name String&, value String&) ? Error {
 }
 
 # the path of the program this process runs, absolute: /proc/self/exe's target on Linux and Android, the module's file
-# name on Windows; fails where the system does not say
+# name on Windows, dyld's path made real on macOS; fails where the system does not say
 fn Executable() String& ? Error {
+    if TargetOs == "macos" {
+        started := try copyOut(fn(buf mut Array<U8>&) I64 {
+            size := Array<U32>[U32(buf.Len())]
+            if _NSGetExecutablePath(buf, size) != 0: return I64(size[0])
+            for i in range buf.Len() {
+                if buf[i] == 0: return i
+            }
+            return buf.Len()
+        })
+        return try RealPath(started)
+    }
     if TargetOs == "windows" {
         return try copyOut(fn(buf mut Array<U8>&) I64 {
             if buf.Len() == 0: return 260                 # MAX_PATH to start with: an empty buffer gets no length back
@@ -410,14 +430,14 @@ fn (p mut Process&) lost(code I32) ? Error {
 # at once
 fn (p mut Process&) WaitUntil(tok cancel.Token&) Output ? Error, cancel.Stopped {
     if p.waited: error Error.Failed("")
-    if TargetOs == "windows" {
+    if TargetOs == "windows" or TargetOs == "macos" {
         return try p.waitNapping(tok)
     } else {
         return try p.waitPolling(tok)
     }
 }
 
-# B12f: WaitUntil on Windows, which has no descriptor a program's end makes readable: the program asked after in naps
+# B12f: WaitUntil on Windows (B12g: and macOS), which has no descriptor a program's end makes readable: the program asked after in naps
 # doubling from 50 microseconds to 10 milliseconds, as where Linux has no pidfd_open
 fn (p mut Process&) waitNapping(tok cancel.Token&) Output ? Error, cancel.Stopped {
     waited := Array<I32>(1)
@@ -445,7 +465,7 @@ fn (p mut Process&) waitNapping(tok cancel.Token&) Output ? Error, cancel.Stoppe
 }
 
 # WaitUntil where the system has poll(2), eventfd and pidfd_open (Linux, Android)
-if TargetOs != "windows" {
+if TargetOs == "linux" or TargetOs == "android" {
     fn (p mut Process&) waitPolling(tok cancel.Token&) Output ? Error, cancel.Stopped {
         waited := Array<I32>(1)
         set := Array<cpoll.pollfd>(2)
@@ -522,6 +542,14 @@ fn memfd() I32 {
         return __olang_win_tempfd()                         # B12f: a temporary file, deleted once closed
     } else if TargetOs == "android" {
         return I32(unistd.syscall(279, "olang\0".ToC(), 1)) # SYS_memfd_create on aarch64
+    } else if TargetOs == "macos" {
+        # B12g: no memfd_create - a temporary file, its name removed at once, closed in a program Exec starts
+        template Array<Char> = "/tmp/olang.XXXXXX\0"
+        fd := stdlib.mkstemp(template)
+        if fd < 0: return fd
+        unistd.unlink(template)
+        fcntl.fcntl(fd, 2, 1)                                   # F_SETFD, FD_CLOEXEC
+        return fd
     } else {
         return mman.memfd_create("olang\0", 1)
     }
@@ -641,7 +669,8 @@ fn File.Create(path String&) File ? Error {
 # the file at "path", to write at its end: created when it is not there, kept as it is when it is (O_WRONLY | O_CREAT |
 # O_APPEND, 0666 less the umask) - every write lands after what the file held, whoever else appends too
 fn File.Append(path String&) File ? Error {
-    fd := fcntl.open($path + "\0", 0x441, 0x1B6) if TargetOs != "windows" else fcntl.open($path + "\0", 0x8109, 0x180) # B12f: O_APPEND is 8
+    flags I32 = 0x8109 if TargetOs == "windows" else (0x209 if TargetOs == "macos" else 0x441) # B12f, B12g: O_APPEND is 8
+    fd := fcntl.open($path + "\0", flags, 0x180 if TargetOs == "windows" else 0x1B6)
     try check(fd, path)
     return File(fd)
 }
@@ -1167,7 +1196,7 @@ test "IsTerminal tells a terminal from a file, a pipe and no descriptor" {
     unistd.close(p[0])
     unistd.close(p[1])
     # the controlling side of a new pseudo-terminal is one, where the system has them
-    pt := fcntl.open("/dev/ptmx\0", 0x102)            # O_RDWR | O_NOCTTY
+    pt := fcntl.open("/dev/ptmx\0", 0x20002 if TargetOs == "macos" else 0x102) # O_RDWR | O_NOCTTY
     if pt >= 0 {
         assert IsTerminal(pt)
         unistd.close(pt)

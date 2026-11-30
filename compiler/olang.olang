@@ -533,6 +533,7 @@ fn CommandLine.Prepare(args Array<String&>&, c mut build.Config&, d mut diag.Dia
     if c.Target.Clang != "": c.Clang ~ c.Target.Clang
     c.Static = c.Target.Os == "android" and (cl.Mode == Test or cl.Mode == RunBuilt)
     if c.Target.Os == "windows": c.WinInclude ~ $load.StdDir() + "/runtime/windows"
+    if c.Target.Os == "macos": c.WinInclude ~ $load.StdDir() + "/runtime/macos" # B12g: the runtime's pthread.h
     if c.Target.Foreign and not foreignOk: try usage(d, msgs.TargetForeignMode(modeName(cl.Mode), cl.Spec))
     c.Tests = cl.Mode == Test
     c.Profile = cl.Mode == Profile
@@ -640,14 +641,14 @@ fn runWith<F build.Frontend>(args Array<String&>&, fe mut F&) I32 {
     }
     if cl.Mode == Format: return format(cl)
     if cl.Mode == Fix {
-        exe :~ try os.ReadLink("/proc/self/exe") catch os.Error default $args[0]
+        exe :~ try os.Executable() catch os.Error default $args[0]
         return fix.Files(cl.Check, cl.Files.ToArray(), exe, load.StdDir())
     }
     if cl.Mode == Bindgen: return bindgen.Run(cl.Files[0], cl.Output, target.FindClang())
     if cl.Mode == Doc: return session.DocMode(cl.Files.ToArray(), cl.Word, cl.Html, c)
     if cl.Mode == Api: return api.Mode(cl.Files[0], cl.Files[1], cl.Files[2], c)
     if cl.Mode == Lsp: return lsp.Serve(c)
-    if cl.Mode == Mcp { return mcp.Serve(c, try os.ReadLink("/proc/self/exe") catch os.Error default $args[0]) }
+    if cl.Mode == Mcp { return mcp.Serve(c, try os.Executable() catch os.Error default $args[0]) }
     files :~ cl.Files.ToArray()
     cells.Builder = buildCell
     if cl.Notebook: return notebook.Run(c, files[0], cl.Output, cl.Continue)
@@ -656,7 +657,7 @@ fn runWith<F build.Frontend>(args Array<String&>&, fe mut F&) I32 {
     if cl.Mode == RunBuilt: return build.RunProgram(fe, c, files[0], cl.Args.ToArray(), d)
     if cl.Mode == Profile: return profile.Run(fe, c, files[0], cl.Args.ToArray(), d)
     if cl.Prompt: return prompt.Run(c)
-    if cl.Mode == Jupyter and cl.Install: return jupyter.Install(try os.ReadLink("/proc/self/exe") catch os.Error default $args[0], c)
+    if cl.Mode == Jupyter and cl.Install: return jupyter.Install(try os.Executable() catch os.Error default $args[0], c)
     if cl.Mode == Jupyter: return jupyter.Serve(c, files[0])
     if cl.Mode == Run {
         # the program's command line is the file, then what follows it (B3f)
@@ -667,7 +668,7 @@ fn runWith<F build.Frontend>(args Array<String&>&, fe mut F&) I32 {
     }
     if files.Len() == 1 and c.Evaluated: return build.InterpretTests(fe, c, files[0], d, cl.Filters.ToArray())
     if files.Len() == 1: return build.TestFile(fe, c, files[0], d, cl.Filters.ToArray())
-    exe :~ try os.ReadLink("/proc/self/exe") catch os.Error default $args[0]
+    exe :~ try os.Executable() catch os.Error default $args[0]
     return build.TestFiles(c, exe, cl.Passed.ToArray(), files, cl.Filters.ToArray())
 }
 
