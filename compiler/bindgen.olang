@@ -104,6 +104,7 @@ type gen struct(header String&) {
     header
     all := false                                        # an import's translation (X17): every file, every name visible
     llp64 := false                                      # B12f: Windows' C, whose long is 32 bits wide
+    darwin := TargetOs == "macos"                       # B12g: Apple's C, whose symbols are a C name with '_' before it
     tag String& = ""                                    # an import's: what its wrappers' symbols are named by (X20)
     include String& = ""                                # an import's "#include" line
     typedefs := Map<String&, String&>()
@@ -288,7 +289,9 @@ fn (g mut gen&) read(root json.Json&, probe String&) {
             }
             static := text(n, "storageClass") == "static" or flag(n, "inline")
             if where == 1 and static: g.ownFile.Put(name, 0)
-            mangled := text(n, "mangledName")
+            written := text(n, "mangledName")
+            # B12g: on Apple's systems every C symbol is its name with '_' before it, which LLVM adds itself
+            mangled :~ written[1:] if g.darwin and written.StartsWith("_") else written
             sym String& = $("" if mangled == "" or mangled == name else mangled)
             g.funcs.Push(cFunc(name, typeOf(n), ps.ToArray(), pts.ToArray(), static, sym))
             continue
@@ -414,6 +417,8 @@ fn (g mut gen&) bad(why String&) I64 { return g.node(CKind.Bad, why) }
 # the node of a type's text: a typedef name stands for the type it names
 fn (g mut gen&) parseType(t String&, depth I64 = 0) I64 {
     if depth > 32: return g.bad("a typedef that names itself")
+    # B12g: Apple's blocks (clang's closures, "void (^)(void)"), which its headers take beside function pointers
+    if t.Contains("^"): return g.bad("a block - a closure of Apple's C, with no olang form")
     p := ctp(ctokens(plainCall(t)))
     r := g.typeName(p, depth)
     if p.pos < p.toks.Len(): return g.bad($"'" + $t + "', which is no C type read here")
@@ -1118,6 +1123,12 @@ fn (g mut gen&) pointerParam(t I64, ro Bool) String ? Skip {
 fn (g mut gen&) nameRecords() {
     for k in g.typedefs.Keys() {
         t :~ try g.typedefs.Get(k) catch default ""
+        # B12g: through typedefs naming typedefs - Apple's "typedef __darwin_pthread_mutex_t pthread_mutex_t", whose
+        # "__darwin_pthread_mutex_t" names "struct _opaque_pthread_mutex_t"
+        for _ in range 8 {
+            if t.StartsWith("struct ") or t.StartsWith("union ") or not g.typedefs.Has(t): break
+            t ~ try g.typedefs.Get(t) catch default ""
+        }
         if (t.StartsWith("struct ") or t.StartsWith("union ")) and t not in g.byKey and usable(k): g.byKey.Put(t, k)
     }
     for i in range g.recs.Len() {
@@ -2007,6 +2018,7 @@ fn Translation.Translate(include String&, own String&, clang String&, flags Arra
     g.all = true
     for f in flags {
         if f.StartsWith("--target=") and f.Contains("-windows"): g.llp64 = true
+        if f.StartsWith("--target="): g.darwin = f.Contains("-apple-")
     }
     g.tag ~ tag
     g.include ~ include

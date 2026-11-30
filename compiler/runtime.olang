@@ -12,6 +12,7 @@
 import "std/os"
 import "std/io"
 import "load"
+import "target"
 
 # the architectures the facts are for, and each fact's value on each, in that order
 Archs Array<String&> = Array<String&>["x86_64", "aarch64"]
@@ -26,6 +27,11 @@ FactArm Array<I64> = Array<I64>[128, 16, 48, 88, 96, 19, 80, 64, 312, 152, 136, 
 # for the structure (stat, posix_spawn's actions, sigaction, pthread_attr_t), else mingw's own: struct dirent's d_name at
 # 8, msvcrt's jmp_buf of 256 bytes, libffi's FFI_WIN64, and a CONTEXT's Rip, Rbp and Rsp
 FactWin Array<I64> = Array<I64>[144, 24, 48, 88, 96, 8, 80, 56, 256, 152, 136, 1, 248, 160, 152]
+# B12g: aarch64 macOS (libSystem): its struct stat (st_mode's 16 bits at 4, read with st_nlink above them and masked),
+# struct dirent's d_name at 21, posix_spawn_file_actions_t a pointer, pthread_attr_t of 64 bytes, a jmp_buf of 192;
+# sigaction is glibc's row, the runtime's macOS part translating it (macos.ll); libffi's FFI_SYSV. A signal's context
+# holds its registers behind a pointer, which the profiler does not follow there: no place for them
+FactMac Array<I64> = Array<I64>[144, 4, 96, 48, 56, 21, 8, 64, 192, 152, 136, 1, 0, 0, 0]
 
 # a runtime file that is not there or cannot be read as a runtime file: said already
 type Bad error { Unreadable }
@@ -41,6 +47,7 @@ fn fact(name String&, row I64) I64 ? {
     for i in range FactNames.Len() {
         if FactNames[i] != name: continue
         if row == 2: return FactWin[i]
+        if row == 3: return FactMac[i]
         return FactX86[i] if row == 0 else FactArm[i]
     }
     error Bad.Unreadable
@@ -76,7 +83,7 @@ fn Fill(file String&, arch String&, san Bool, prof Bool = false, bench Bool = fa
         error Bad.Unreadable
     }
     text := String(bytes)
-    row := 2 if system == "windows" else archRow(arch)
+    row := 2 if system == "windows" else (3 if system == "macos" else archRow(arch))
     out := StringBuilder()
     n I64 = 0
     inIf := false
@@ -154,7 +161,9 @@ fn Fill(file String&, arch String&, san Bool, prof Bool = false, bench Bool = fa
 # the runtime's own part (runtime.ll, san.ll under -sanitize, prof.ll in a profile build - B20) filled in, or the
 # dynamic call's (dyncall.ll)
 fn Text(arch String&, san Bool, dyncall Bool, prof Bool = false, bench Bool = false, system String& = "linux") String ? Bad {
-    if dyncall: return try Fill("windows/dyncall.ll" if system == "windows" else "dyncall.ll", arch, san, prof, bench, system)
+    # B12g: macOS ships no libffi in its SDK: the dynamic call there is Windows' stand-in, which finds nothing
+    stand := system == "windows" or system == "macos"
+    if dyncall: return try Fill("windows/dyncall.ll" if stand else "dyncall.ll", arch, san, prof, bench, system)
     text := try Fill("runtime.ll", arch, san, prof, bench, system)
     if san: text = $text + "\n" + $(try Fill("san.ll", arch, san, prof, bench, system))
     if prof: text = $text + "\n" + $(try Fill("prof.ll", arch, san, prof, bench, system))
@@ -208,6 +217,7 @@ fn Ir(triple String&, arch String&, attrs String&, san Bool, race Bool, prof Boo
     body := try Text(arch, san, false, prof, bench, system)
     if system == "android": body = Bionic(body)
     if system == "windows": body = try Windows(body, arch)
+    if system == "macos": body = try Macos(body, arch)
     # tile.AddDot: the runtime's AMX product runs where the target has it (target.Target's TileDot), declined elsewhere -
     # a constant here rather than a condition of Fill's, which the seed's own filling would not know
     if tile {
@@ -293,6 +303,61 @@ fn Windows(text String&, arch String&) String ? Bad {
     for i in range WinFrom.Len(): out = String(out.Replace(WinFrom[i], WinTo[i]))
     return $out + "\n; B12f: the runtime's Windows part, as runtime.Windows says\n" + $shims
 }
+
+# B12g: the runtime filled in for aarch64 made the runtime for macOS: what std/runtime/macos.ll defines replaces its
+# namesake (__errno_location over libSystem's __error, __olang_err with its errno numbers), the calls whose numbers or
+# structures are glibc's go through macos.ll's translations, glibc's stderr and stdout are libSystem's __stderrp and
+# __stdoutp, setjmp and longjmp are _setjmp and _longjmp (no signal mask saved, as glibc's), the locks are libSystem's
+# sizes (a mutex 64 bytes, a read-write lock 200) and every call taking one goes through macos.ll's (target.MacosRenames), and
+# glibc's dlsym of its own minimum stack is not asked. A transformation, as Windows is, so the seed's own filling knows
+# nothing of it
+fn Macos(text String&, arch String&) String ? Bad {
+    shims := try Fill("macos.ll", arch, false, system = "macos")
+    renamed := target.MacosRenames(text)
+    for i in range MacFrom.Len(): renamed = String(renamed.Replace(MacFrom[i], MacTo[i]))
+    return $replaced(renamed, shims) + "\n; B12g: the runtime's macOS part, as runtime.Macos says\n" + $shims
+}
+
+# B12g: text with every definition and declaration of a symbol shims defines or declares left out - the shims' own
+# taking their place
+fn replaced(text String&, shims String&) String {
+    defined Map<String&, Bool>
+    for line in shims.Lines() {
+        if line.StartsWith("define ") or line.StartsWith("declare "): defined.Put($symbolOf(line), true)
+    }
+    b := StringBuilder()
+    skipping := false
+    for line in text.Lines() {
+        if skipping {
+            if line == "}": skipping = false
+            continue
+        }
+        if line.StartsWith("define ") and defined.Has(symbolOf(line)) {
+            skipping = true
+            continue
+        }
+        if line.StartsWith("declare ") and defined.Has(symbolOf(line)): continue
+        b.Push(line)
+        b.PushChar('\n')
+    }
+    return b.ToString()
+}
+
+# B12g: the runtime's glibc spellings and sizes and their macOS counterparts, in order
+MacFrom := Array<String&>["call i32 @sigaction(", "call i32 @sigaltstack(", "call i64 @sysconf(i32 ", "call ptr @mmap("
+    "call i32 @madvise(ptr %rest, i64 %restlen, i32 4)", "call i32 @madvise(", "call i32 @getrlimit(", "@syscall("
+    "@setjmp(", "@longjmp(", "%gm = call ptr @dlsym(ptr null, ptr @__olang_minstack_name)"
+    "@__olang_slot_lock = global [40 x i8]", "@__olang_shared_lock = global [40 x i8]", "@__olang_worker_lock = global [40 x i8]"
+    "@__olang_task_lock = global [40 x i8]", "@__olang_san_lock = global [40 x i8]", "@__olang_large_lock = global [64 x i8]"
+    "%olang.worker = type { ptr, ptr, ptr, i64, ptr, [40 x i8], [48 x i8] }", "%w = call ptr @malloc(i64 128)"
+    "%ap = getelementptr i8, ptr %info, i64 16"]
+MacTo := Array<String&>["call i32 @__olang_mac_sigaction(", "call i32 @__olang_mac_sigaltstack(", "call i64 @__olang_mac_sysconf(i32 "
+    "call ptr @__olang_mac_mmap(", "call i32 @__olang_mac_madvise(ptr %rest, i64 %restlen, i32 104)", "call i32 @__olang_mac_madvise("
+    "call i32 @__olang_mac_getrlimit(", "@__olang_mac_syscall(", "@_setjmp(", "@_longjmp("
+    "%gm = getelementptr i8, ptr null, i64 0", "@__olang_slot_lock = global [64 x i8]", "@__olang_shared_lock = global [64 x i8]"
+    "@__olang_worker_lock = global [64 x i8]", "@__olang_task_lock = global [64 x i8]", "@__olang_san_lock = global [64 x i8]"
+    "@__olang_large_lock = global [200 x i8]", "%olang.worker = type { ptr, ptr, ptr, i64, ptr, [64 x i8], [48 x i8] }"
+    "%w = call ptr @malloc(i64 152)", "%ap = getelementptr i8, ptr %info, i64 24"]
 
 # the symbol a define or declare line names: what follows its first '@', to the '('
 fn symbolOf(line String&) String {

@@ -76,6 +76,77 @@ fn androidLevel(triple String&) I64 {
     return level
 }
 
+# B12g: whether a triple's operating system part names macOS: aarch64-macos, arm64-apple-macos, arm64-apple-macos14,
+# aarch64-apple-darwin, arm64-apple-macosx11.0.0 (Apple's own C library, libSystem, on Apple silicon)
+fn macosTriple(triple String&) Bool {
+    for part in Array<String&>["-macos", "-macosx", "-darwin"] {
+        at := try triple.Find(part) catch default -1
+        if at < 0: continue
+        if versionOnly(triple[at + part.Len():]): return true
+    }
+    return false
+}
+
+# whether text is a version alone (digits and dots), or nothing
+fn versionOnly(text String&) Bool {
+    for ch in text {
+        if (ch < '0' or ch > '9') and ch != '.': return false
+    }
+    return true
+}
+
+# B12g: the oldest macOS a program built for Apple silicon runs on: macOS 11, the first that runs on it
+MacosVersion := "11.0.0"
+
+# B12g: the symbols every object built for macOS reaches otherwise than it names them, and what it reaches instead:
+# glibc's standard streams are libSystem's __stdinp, __stdoutp and __stderrp, and each call taking or waiting on a
+# lock goes through the runtime's macOS part (std/runtime/macos.ll), which signs a lock still all zero first
+MacSymFrom := Array<String&>["stdin", "stdout", "stderr", "pthread_mutex_lock", "pthread_mutex_trylock", "pthread_cond_wait"
+    "pthread_cond_timedwait", "pthread_cond_signal", "pthread_cond_broadcast", "pthread_rwlock_rdlock", "pthread_rwlock_wrlock"
+    "pthread_rwlock_tryrdlock", "pthread_rwlock_trywrlock"]
+MacSymTo := Array<String&>["__stdinp", "__stdoutp", "__stderrp", "__olang_mac_mutex_lock", "__olang_mac_mutex_trylock"
+    "__olang_mac_cond_wait", "__olang_mac_cond_timedwait", "__olang_mac_cond_signal", "__olang_mac_cond_broadcast"
+    "__olang_mac_rwlock_rdlock", "__olang_mac_rwlock_wrlock", "__olang_mac_rwlock_tryrdlock", "__olang_mac_rwlock_trywrlock"]
+
+# B12g: ir with each of MacSymFrom's symbols, written @NAME and not continued by a name's character, as MacSymTo's
+fn MacosRenames(ir String&) String {
+    if not ir.Contains("@pthread_") and not ir.Contains("@std"): return $ir
+    b := StringBuilder()
+    from I64 = 0      # the start of what is copied as it is
+    n := ir.Len()
+    i I64 = 0
+    for i < n {
+        if ir[i] != '@' {
+            i++
+            continue
+        }
+        j := i + 1
+        for j < n and nameChar(ir[j]): j++
+        for m, sym in MacSymFrom {
+            if not sameAt(ir, i + 1, j, sym): continue
+            b.Push(ir[from:i + 1])
+            b.Push(MacSymTo[m])
+            from = j
+        }
+        i = j
+    }
+    b.Push(ir[from:])
+    return b.ToString()
+}
+
+# whether ir's bytes from at to end are name's
+fn sameAt(ir String&, at I64, end I64, name String&) Bool {
+    if end - at != name.Len(): return false
+    for k in range name.Len() {
+        if ir[at + k] != name[k]: return false
+    }
+    return true
+}
+
+fn nameChar(c U8) Bool {
+    return (c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z') or (c >= '0' and c <= '9') or c == '_' or c == '.' or c == '$'
+}
+
 # B12f: whether a triple's operating system part names Windows with mingw-w64's C runtime: x86_64-windows,
 # x86_64-windows-gnu, x86_64-w64-windows-gnu, x86_64-w64-mingw32 (MSVC's own C runtime, "-windows-msvc", is not built for)
 fn windowsTriple(triple String&) Bool {
@@ -177,6 +248,18 @@ fn whereIs(name String&) String {
 # installed where the distribution puts one (Debian's /usr/aarch64-linux-gnu) by itself
 fn Sysroot() String { return try os.Env("OLANG_SYSROOT") catch default "" }
 
+# B12g: the macOS SDK a build for macOS reads its C headers from and links against (usr/include, usr/lib/libSystem.tbd):
+# OLANG_SYSROOT where it names one, else the SDK Xcode's command-line tools have (xcrun --show-sdk-path), "" where there
+# is none
+fn MacosSdk() String {
+    root := Sysroot()
+    if root != "": return root if os.IsDir($root + "/usr/include") else ""
+    if whereIs("xcrun") == "": return ""
+    out := try os.Output.Exec("xcrun", "--show-sdk-path") catch os.Error { return "" }
+    if out.Status != 0: return ""
+    return String(out.Stdout.TrimEnd())
+}
+
 # how a program built for t is run here: nothing before it for this machine's; for another architecture an emulator -
 # OLANG_EMULATOR (a command, its words split at spaces), else qemu-ARCH or qemu-ARCH-static found on PATH, told where the
 # architecture's C library is (OLANG_SYSROOT, else /usr/ARCH-linux-gnu where that exists). Fails where there is none
@@ -246,6 +329,8 @@ fn Target.ResolveOn(spec String&, clang String&, interpreting Bool, hostOs Strin
     ai I64 = -1
     dash := try spec.FindByte('-') catch default -1
     if dash >= 0: ai = archIndex(spec[:dash])
+    # B12g: Apple's name for the architecture, in its own triples
+    if dash >= 0 and spec[:dash] == "arm64": ai = archIndex("aarch64")
     if ai >= 0 {
         colon := try spec.FindByte(':') catch default -1
         triple ~ $spec[:colon] if colon >= 0 else $spec
@@ -265,6 +350,11 @@ fn Target.ResolveOn(spec String&, clang String&, interpreting Bool, hostOs Strin
             if Archs[ai] != "x86_64": try refuse(d, msgs.TargetUnsupported(spec))
             triple ~ "x86_64-w64-windows-gnu"
             t.Os ~ "windows"
+        } else if macosTriple(triple) {
+            # B12g: macOS on Apple silicon, with the SDK's headers and libSystem - one triple however it is spelled
+            if Archs[ai] != "aarch64": try refuse(d, msgs.TargetUnsupported(spec))
+            triple ~ $"arm64-apple-macosx" + $MacosVersion
+            t.Os ~ "macos"
         } else if not (triple.Len() > 10 and triple.EndsWith("-linux-gnu")) {
             try refuse(d, msgs.TargetUnsupported(spec))
         }
@@ -280,6 +370,8 @@ fn Target.ResolveOn(spec String&, clang String&, interpreting Bool, hostOs Strin
     }
     t.Arch ~ $Archs[ai]
     t.Foreign = Archs[ai] != hostArch or hostOs != "linux" or t.Os != "linux"
+    # B12g: the macOS SDK every build for macOS compiles and links against
+    if t.Os == "macos" and MacosSdk() == "": try refuse(d, msgs.TargetNoSdk(spec))
     # a triple naming this machine's architecture and system is this machine, with the triple's baseline CPU unless one
     # is given: built and linked as any other build for this machine
     if triple != "" and not t.Foreign {

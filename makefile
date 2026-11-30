@@ -507,6 +507,24 @@ windows-test: $(OLANG)
 $(WINDOWS_RUNS): windows@%: FORCE
 	@$(OLANG_ENV) $(OLANG) test -target $(WINDOWS_TARGET) $* || echo "$* ($(WINDOWS_TARGET))" >> build/failed.txt
 
+# B12g: the same tests built for macOS on Apple silicon (MACOS_TARGET) - off a Mac, against the macOS SDK OLANG_SYSROOT
+# names, with clang 19 or later (OLANG_CLANG) - into build/macos/FILE/, one directory per file, to be run on a Mac
+# (.github/workflows/macos.yml runs them on GitHub's M1 runner); skipped, saying so, where no SDK is named
+# (docs/macos.md). MACOS_SKIP leaves out what has no macOS form: std/ffi (no libffi in the SDK)
+MACOS_TARGET ?= aarch64-macos
+MACOS_SKIP ?= std/ffi.olang
+MACOS_TESTS = $(filter-out $(MACOS_SKIP),$(CROSS_TESTS) $(CROSS_SKIP))
+MACOS_BUILDS = $(addprefix macos@,$(MACOS_TESTS))
+macos-build: $(OLANG)
+	@if [ -z "$$OLANG_SYSROOT" ] && ! command -v xcrun > /dev/null; then \
+		echo "macos-build: skipped - set OLANG_SYSROOT to a macOS SDK (docs/macos.md)"; exit 0; fi; \
+	rm -rf build/macos build/failed.txt; \
+	$(MAKE) --no-print-directory -k -j$(PARALLEL) -Otarget $(MACOS_BUILDS) && [ ! -s build/failed.txt ] || $(FAILED); \
+	echo "macos-build: every test built for $(MACOS_TARGET) into build/macos - run each on a Mac"
+$(MACOS_BUILDS): macos@%: FORCE
+	@OLANG_EMULATOR="install -D -t build/macos/$(subst /,_,$*)" $(OLANG_ENV) $(OLANG) test -target $(MACOS_TARGET) $* || \
+		echo "$* ($(MACOS_TARGET))" >> build/failed.txt
+
 # B12f: the Windows desktop example (examples/windows) as build/windows/window.exe, and its own check - a window, an
 # OpenGL frame read back and a clipboard round trip - run under Wine on a virtual X display (xvfb-run) where there is one
 windows-example: $(OLANG)
@@ -727,4 +745,4 @@ uninstall:
 	echo "uninstall: done (left as they are: ~/.cache/olang, a Jupyter kernel spec, builds' build/ directories)"
 
 # FORCE stands in for .PHONY on the test@FILE pattern targets, whose names are no files either
-.PHONY: consistency dumptool all build android-test android-apk windows-test windows-example prereq install install-editors uninstall bootstrap boot fixedpoint seedrun runner test suite quick quickolang usertest verify checkir tokdiff astdiff fmtdiff namesdiff layoutdiff drvdiff drvgold rungold tokgold astgold modgold lowerdump evaldiff layoutgold modgraph diaggold race fuzz scopesan scopefuzz editfuzz editfuzzcheck clean
+.PHONY: consistency dumptool all build android-test android-apk windows-test windows-example macos-build prereq install install-editors uninstall bootstrap boot fixedpoint seedrun runner test suite quick quickolang usertest verify checkir tokdiff astdiff fmtdiff namesdiff layoutdiff drvdiff drvgold rungold tokgold astgold modgold lowerdump evaldiff layoutgold modgraph diaggold race fuzz scopesan scopefuzz editfuzz editfuzzcheck clean

@@ -1,0 +1,65 @@
+# B12g: olang's tests built for macOS on Apple silicon on Linux (make macos-build: the compiler bootstrapped, the
+# macOS SDK's headers and libSystem's stubs as Zig's release ships them), then run on a Mac (GitHub's macos-14 runner,
+# an M1): every test binary ends with 0 (passed) or 3 (no test named), anything else is a failure
+name: macos
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ["compiler/**", "std/**", "tests/**", "makefile", ".github/workflows/macos.yml"]
+  push:
+    branches: [master]
+    paths: ["compiler/**", "std/**", "tests/**", "makefile", ".github/workflows/macos.yml"]
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang-18 clang-20 lld-20 xz-utils libffi-dev
+      - name: the compiler, from the seed
+        run: make bootstrap
+      - name: the macOS SDK's headers and libSystem's stubs (Zig 0.14.1's)
+        run: |
+          curl -sSfL https://ziglang.org/download/0.14.1/zig-x86_64-linux-0.14.1.tar.xz -o zig.tar.xz
+          tar -xJf zig.tar.xz zig-x86_64-linux-0.14.1/lib/libc/include/any-macos-any zig-x86_64-linux-0.14.1/lib/libc/darwin
+          mkdir -p macsdk/usr/lib
+          mv zig-x86_64-linux-0.14.1/lib/libc/include/any-macos-any macsdk/usr/include
+          cp zig-x86_64-linux-0.14.1/lib/libc/darwin/libSystem.tbd macsdk/usr/lib/
+          echo '{"Version":"15.1","DisplayName":"macOS 15.1","CanonicalName":"macosx15.1","MaximumDeploymentTarget":"15.1.99","DefaultDeploymentTarget":"15.1"}' > macsdk/SDKSettings.json
+      - name: the tests built for macOS
+        run: OLANG_SYSROOT=$PWD/macsdk OLANG_CLANG=clang-20 make macos-build PARALLEL=2
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-tests
+          path: build/macos
+          retention-days: 3
+
+  run:
+    needs: build
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-tests
+          path: build/macos
+      - name: the tests run on Apple silicon
+        run: |
+          uname -a; sw_vers
+          failed=""; n=0
+          for dir in build/macos/*/; do
+            for bin in "$dir"*; do
+              chmod +x "$bin"
+              n=$((n+1))
+              echo "::group::$bin"
+              status=0
+              OLANG_AUTORACE=0 "./$bin" || status=$?
+              echo "::endgroup::"
+              if [ "$status" != 0 ] && [ "$status" != 3 ]; then echo "FAILED ($status): $bin"; failed="$failed $bin"; fi
+            done
+          done
+          echo "$n test binaries run"
+          if [ -n "$failed" ]; then echo "failed:$failed"; exit 1; fi
