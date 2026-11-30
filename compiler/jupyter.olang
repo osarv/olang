@@ -26,6 +26,7 @@ import "prompt"
 
 import unistd "unistd.h"
 import mman "sys/mman.h"
+import cstdlib "stdlib.h"
 
 extern { fn getpid() I32 }
 
@@ -376,8 +377,21 @@ fn Q(t String&) String {
 type Capture struct(fd I32) {
     fd
     saved I32 = unistd.dup(fd)
-    file I32 = mman.memfd_create("olang-cell\0", 1)
+    file I32 = cellFile()
     unistd.dup2(file, fd)
+}
+
+# a file in memory a cell's output is written to (MFD_CLOEXEC); B12g: on macOS, which has no memfd_create, a temporary
+# file whose name is removed at once
+fn cellFile() I32 {
+    if TargetOs == "macos" {
+        template Array<Char> = "/tmp/olang-cell.XXXXXX\0"
+        fd := cstdlib.mkstemp(template)
+        if fd >= 0: unistd.unlink(template)
+        return fd
+    } else {
+        return mman.memfd_create("olang-cell\0", 1)
+    }
 }
 
 fn (c Capture&) End() String {

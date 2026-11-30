@@ -976,7 +976,7 @@ fn (d mut Diagnostics&) putExcerpt(b mut StringBuilder&, at Where) {
 
 # the specification beside the compiler - found from where the compiler itself is, as the standard library is (B3)
 fn SpecPath() String& {
-    exe :~ try os.ReadLink("/proc/self/exe") catch { return "SPEC.md" }
+    exe :~ try os.Executable() catch { return "SPEC.md" }
     slash := try exe.FindLast("/") catch { return "SPEC.md" }
     return $exe[:slash] + "/../SPEC.md"
 }

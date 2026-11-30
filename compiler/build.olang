@@ -318,8 +318,7 @@ fn (c Config&) CFlags() Vec<String&> {
     out Vec<String&>
     if c.Target.Foreign {
         out.Push($"--target=" + $c.Target.Triple)
-        root :~ target.Sysroot() if c.Target.Clang == "" else "" # B12e: the NDK's clang knows its sysroot
-        if root != "": out.Push($"--sysroot=" + $root)
+        c.sysroot(out)
     }
     if c.WinInclude != "" {
         out.Push("-isystem")
@@ -330,6 +329,18 @@ fn (c Config&) CFlags() Vec<String&> {
     return out
 }
 
+# B12a: another architecture's C library, where it is not where clang looks (B12e: the NDK's clang knows its own; B12g:
+# macOS's is an SDK, named as Apple's clang names one)
+fn (c Config&) sysroot(out mut Vec<String&>&) {
+    if c.Target.Os == "macos" {
+        out.Push("-isysroot")
+        out.Push(target.MacosSdk())
+        return
+    }
+    root :~ target.Sysroot() if c.Target.Clang == "" else ""
+    if root != "": out.Push($"--sysroot=" + $root)
+}
+
 # the flags of the build's mode, shared by every compile and the link so the two never disagree (B2c, B2d, P7, B12): the
 # target's triple for another machine and its CPU; -O0 -g under -debug, -O1 under -race, -O2 under -quick (B2g), else
 # -O3 with full LTO
@@ -337,9 +348,7 @@ fn (c Config&) ModeFlags() Vec<String&> {
     out Vec<String&>
     if c.Target.Foreign {
         out.Push($"--target=" + $c.Target.Triple)
-        # B12a: another architecture's C library, where it is not where clang looks (B12e: the NDK's clang knows its own)
-        root :~ target.Sysroot() if c.Target.Clang == "" else ""
-        if root != "": out.Push($"--sysroot=" + $root)
+        c.sysroot(out)
     }
     if c.Target.CpuFlag != "": out.Push(c.Target.CpuFlag)
     if c.Library or c.Cell { out.Push("-fPIC") }      # X14, B22: code a shared library holds, wherever it is loaded
@@ -678,6 +687,8 @@ fn (c mut Config&) want(j mut compiles&, base String&, k UnitKind, ir String&, d
     irTmp := $irPath[:irPath.Len() - 3] + "." + $unistd.getpid() + ".tmp.ll"
     sourced := ir.StartsWith("source_filename") or ir.Contains("\nsource_filename")   # a C import's IR names its own
     text := $ir if sourced else $"source_filename = \"" + $filepath.Base(irPath) + "\"\n" + $ir
+    # B12g: the C library's standard streams and lock calls as macOS reaches them (target.MacosRenames)
+    if c.Target.Os == "macos": text = target.MacosRenames(text)
     try os.WriteFile(irTmp, text) catch os.Error {
         fileFatal(irPath, msgs.CannotOpen(), d)
         error Failed.Reported
@@ -880,6 +891,10 @@ fn (c mut Config&) Link(objs Vec<String&>&, bin String&, dyncall Bool, links Vec
         args.Push($"-Wl,--thinlto-cache-dir=" + $c.Dir + "/thinlto")
         args.Push($"-Wl,--thinlto-cache-policy=cache_size_bytes=" + $(ThinCacheCap >> 20) + "m")
         args.Push($"-Wl,-mllvm,-import-instr-limit=" + $ImportLimit)
+    } else if c.Thin and c.Target.Os == "macos" {
+        # B12g: ld64.lld's own spellings of the cache and the import limit
+        args.Push($"-Wl,-cache_path_lto," + $c.Dir + "/thinlto")
+        args.Push($"-Wl,-mllvm,-import-instr-limit=" + $ImportLimit)
     } else if c.Thin {
         args.Push($"-Wl,-plugin-opt,cache-dir=" + $c.Dir + "/thinlto")
         args.Push($"-Wl,-plugin-opt,cache-policy=cache_size_bytes=" + $(ThinCacheCap >> 20) + "m")
@@ -902,16 +917,18 @@ fn (c mut Config&) Link(objs Vec<String&>&, bin String&, dyncall Bool, links Vec
     for o in objs: args.Push(o)
     for x in links { args.Push(x) }      # X9: after the objects, so a static library's members are found
     for x in c.SystemLibs(): args.Push(x)
-    if (c.Static or c.Target.Os == "windows") and exports is null: args.Push("-static")
+    # B12g: macOS links every program against libSystem dynamically - it has no static C library
+    if (c.Static or c.Target.Os == "windows") and exports is null and c.Target.Os != "macos": args.Push("-static")
+    if c.Target.Os == "macos": args.Push("-fuse-ld=lld")       # B12g: LLVM's Mach-O linker, ld64.lld, off a Mac too
     if c.Target.Os == "windows" {
         args.Push("-fuse-ld=lld")             # B12f: LLVM's linker, the one that links LTO objects for COFF
         args.Push("-Wl,--stack,8388608")      # the main thread's stack, and a new thread's, 8MB reserved as Linux gives
     }
-    if c.Profile {
+    if c.Profile and c.Target.Os != "macos" {
         args.Push("-lrt")                   # B20: the sampler's timers, in librt before glibc 2.34
         if not c.Quick and not c.Debug: args.Push("-Wl,-plugin-opt=-enable-shrink-wrap=false")
     }
-    if dyncall and c.Target.Os != "windows": args.Push("-lffi")     # B12f: Windows' dynamic call needs no libffi
+    if dyncall and c.Target.Os != "windows" and c.Target.Os != "macos": args.Push("-lffi")     # B12f, B12g: no libffi there
     parts Vec<String&>
     for a in args: parts.Push(a)
     parts.Push(c.clangVersion())
@@ -994,6 +1011,8 @@ fn (c Config&) SystemLibs() Array<String&> {
     if c.Target.Os == "android": return Array<String&>["-lm", "-ldl"]
     # B12f: Windows' threads, locks and the rest are the runtime's own over kernel32 (runtime.Windows), sockets ws2_32's
     if c.Target.Os == "windows": return Array<String&>["-lws2_32"]
+    # B12g: libSystem holds libm's, pthread's and dl's functions, and clang links it to every macOS program itself
+    if c.Target.Os == "macos": return Array<String&>[]
     return Array<String&>["-lm", "-lpthread", "-ldl"]
 }
 
@@ -1374,7 +1393,7 @@ fn (c Config&) fuzzRun(cmd mut Vec<String&>&, prog Program&) I32 {
 # reported where there is none
 fn (c Config&) runner(d mut diag.Diagnostics&) Array<String&> ? Failed {
     return try c.Target.Runner() catch target.Bad {
-        d.Fatal(diag.Where.Nowhere, msgs.TargetNoEmulator(c.Target.Os if c.Target.Os == "windows" else c.Target.Arch))
+        d.Fatal(diag.Where.Nowhere, msgs.TargetNoEmulator(c.Target.Os if c.Target.Os == "windows" or c.Target.Os == "macos" else c.Target.Arch))
         error Failed.Reported
     }
 }

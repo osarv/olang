@@ -18,7 +18,7 @@ type Stopped error {
 
 # Linux's clock ids
 ClockRealtime I32 = 0
-ClockMonotonic I32 = 1
+ClockMonotonic I32 = 6 if TargetOs == "macos" else 1     # B12g: macOS's CLOCK_MONOTONIC is 6
 
 # now on the monotonic clock, in nanoseconds - never jumps when the wall clock is set; inside time.Virtual the virtual
 # clock, so a deadline fires on it
