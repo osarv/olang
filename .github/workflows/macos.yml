@@ -47,29 +47,13 @@ jobs:
   run:
     needs: build
     runs-on: macos-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: macos
           path: build
-      - name: the tests run on Apple silicon
-        run: |
-          uname -a; sw_vers
-          failed=""; n=0
-          for dir in build/macos/*/; do
-            for bin in "$dir"*; do
-              chmod +x "$bin"
-              n=$((n+1))
-              echo "::group::$bin"
-              status=0
-              OLANG_AUTORACE=0 "./$bin" || status=$?
-              echo "::endgroup::"
-              if [ "$status" != 0 ] && [ "$status" != 3 ]; then echo "FAILED ($status): $bin"; failed="$failed $bin"; fi
-            done
-          done
-          echo "tests: $n binaries run, failed:${failed:- none}" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: the compiler runs on Apple silicon
         run: |
           brew install llvm@20 lld@20 > /dev/null 2>&1 || brew install llvm lld > /dev/null 2>&1 || true
@@ -83,3 +67,19 @@ jobs:
           build/macos-olang/olang build -output build/t/hello build/t/hello.olang && build/t/hello && r1=ok
           build/macos-olang/olang build/t/hello.olang && r2=ok
           echo "compiler on the Mac: build and run a program $r1, scripting mode $r2" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: the tests run on Apple silicon
+        run: |
+          uname -a; sw_vers
+          failed=""; n=0
+          for dir in build/macos/*/; do
+            for bin in "$dir"*; do
+              chmod +x "$bin"
+              n=$((n+1))
+              echo "::group::$bin"
+              status=0
+              OLANG_AUTORACE=0 perl -e 'alarm 300; exec @ARGV' "./$bin" || status=$?     # a test stuck for 5 minutes ends (142)
+              echo "::endgroup::"
+              if [ "$status" != 0 ] && [ "$status" != 3 ]; then echo "FAILED ($status): $bin"; failed="$failed $bin"; fi
+            done
+          done
+          echo "tests: $n binaries run, failed:${failed:- none}" | tee -a "$GITHUB_STEP_SUMMARY"

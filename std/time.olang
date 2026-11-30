@@ -9,9 +9,9 @@
 import ctime "time.h"
 import cstdlib "stdlib.h"
 
-# Linux's clock ids
+# the C library's clock ids: Linux's, and macOS's CLOCK_MONOTONIC (6) there (B12g)
 clockRealtime I32 = 0
-clockMonotonic I32 = 1
+clockMonotonic I32 = 6 if TargetOs == "macos" else 1
 
 fn read(clock I32) I64 {
     ts := ctime.timespec()
