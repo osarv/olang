@@ -1,73 +1,85 @@
-# B12g: olang on macOS (Apple Silicon). The compiler is built on Linux from the seed, then built again for
-# aarch64-apple-darwin there - against macOS's C library as Zig's distribution carries it (headers and libSystem's
-# stubs, no Apple SDK) - and the Mac compiler runs on a macOS arm64 runner: it builds and runs a program, runs std's and
-# the corpus's tests natively, and builds itself.
-# It runs when .github/macos/run changes (or by hand), never on every push; the Mac steps report and do not fail the run.
+# B12g: olang on macOS (Apple silicon). On Linux the compiler is bootstrapped, then the tests (make macos-build) and the
+# compiler itself are built for macOS against the macOS SDK's headers and libSystem's stubs as Zig's release ships them
+# (no Apple SDK); on GitHub's macOS arm64 runner every test binary runs, and the Mac compiler builds and runs a program.
+# It runs only when started on purpose - by hand, or by a push changing .github/macos/run - never on every push, and the
+# Mac job reports what failed in its summary without failing the run (no failure mail for a finding; read the summary).
 name: macos
 on:
   workflow_dispatch:
   push:
-    paths: [ ".github/macos/run" ]
+    paths: [".github/macos/run"]
 permissions:
   contents: read
+
 jobs:
-  cross:
+  build:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: toolchain
+      - name: tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq clang-18 clang-19 lld-19 libffi-dev xz-utils > /dev/null
-          curl -sSL https://ziglang.org/download/0.14.1/zig-x86_64-linux-0.14.1.tar.xz | tar xJ -C "$RUNNER_TEMP"
-          z="$RUNNER_TEMP/zig-x86_64-linux-0.14.1/lib/libc"
-          sdk="$RUNNER_TEMP/macsdk"
-          mkdir -p "$sdk/usr/lib"
-          cp -r "$z/include/any-macos-any" "$sdk/usr/include"
-          cp "$z/darwin/libSystem.tbd" "$sdk/usr/lib/"
-          cp .github/macos/libffi.tbd .github/macos/SDKSettings.json "$sdk/" && mv "$sdk/libffi.tbd" "$sdk/usr/lib/"
-          echo "OLANG_SYSROOT=$sdk" >> "$GITHUB_ENV"
-      - name: bootstrap
-        run: make build EDITORS=none
-      - name: the compiler for macOS
+          sudo apt-get install -y -qq clang-18 clang-20 lld-20 xz-utils libffi-dev
+      - name: the compiler, from the seed
+        run: make bootstrap
+      - name: the macOS SDK's headers and libSystem's stubs (Zig 0.14.1's)
         run: |
-          OLANG_CLANG=clang-19 build/olang build -target aarch64-apple-darwin -output build/olang-macos compiler/olang.olang
-          file build/olang-macos
+          curl -sSfL https://ziglang.org/download/0.14.1/zig-x86_64-linux-0.14.1.tar.xz -o zig.tar.xz
+          tar -xJf zig.tar.xz zig-x86_64-linux-0.14.1/lib/libc/include/any-macos-any zig-x86_64-linux-0.14.1/lib/libc/darwin
+          mkdir -p macsdk/usr/lib
+          mv zig-x86_64-linux-0.14.1/lib/libc/include/any-macos-any macsdk/usr/include
+          cp zig-x86_64-linux-0.14.1/lib/libc/darwin/libSystem.tbd macsdk/usr/lib/
+          echo '{"Version":"15.1","DisplayName":"macOS 15.1","CanonicalName":"macosx15.1","MaximumDeploymentTarget":"15.1.99","DefaultDeploymentTarget":"15.1"}' > macsdk/SDKSettings.json
+      - name: the tests built for macOS
+        run: OLANG_SYSROOT=$PWD/macsdk OLANG_CLANG=clang-20 make macos-build PARALLEL=2
+      - name: the compiler built for macOS
+        run: |
+          mkdir -p build/macos-olang
+          OLANG_SYSROOT=$PWD/macsdk OLANG_CLANG=clang-20 build/olang build -target aarch64-macos -output build/macos-olang/olang compiler/olang.olang
       - uses: actions/upload-artifact@v4
         with:
-          name: olang-macos
-          path: build/olang-macos
+          name: macos
+          path: |
+            build/macos
+            build/macos-olang
           retention-days: 3
-  mac:
-    needs: cross
+
+  run:
+    needs: build
     runs-on: macos-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: olang-macos
+          name: macos
           path: build
-      - name: toolchain
+      - name: the tests run on Apple silicon
         run: |
-          brew install llvm@19 lld@19 > /dev/null 2>&1 || brew install llvm@19 lld > /dev/null
-          chmod +x build/olang-macos
-          echo "OLANG_CLANG=$(brew --prefix llvm@19)/bin/clang" >> "$GITHUB_ENV"
-          echo "$(brew --prefix lld@19 2> /dev/null || brew --prefix lld)/bin" >> "$GITHUB_PATH"
-          echo "OLANG_STD=$PWD/std" >> "$GITHUB_ENV"
-          uname -a
-      - name: a program
-        continue-on-error: true
+          uname -a; sw_vers
+          failed=""; n=0
+          for dir in build/macos/*/; do
+            for bin in "$dir"*; do
+              chmod +x "$bin"
+              n=$((n+1))
+              echo "::group::$bin"
+              status=0
+              OLANG_AUTORACE=0 "./$bin" || status=$?
+              echo "::endgroup::"
+              if [ "$status" != 0 ] && [ "$status" != 3 ]; then echo "FAILED ($status): $bin"; failed="$failed $bin"; fi
+            done
+          done
+          echo "tests: $n binaries run, failed:${failed:- none}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: the compiler runs on Apple silicon
         run: |
+          brew install llvm@20 lld@20 > /dev/null 2>&1 || brew install llvm lld > /dev/null 2>&1 || true
+          llvm=$(brew --prefix llvm@20 2> /dev/null || brew --prefix llvm)
+          lld=$(brew --prefix lld@20 2> /dev/null || brew --prefix lld)
+          export OLANG_CLANG=$llvm/bin/clang PATH=$lld/bin:$PATH OLANG_STD=$PWD/std
+          chmod +x build/macos-olang/olang
           mkdir -p build/t
           printf 'fn main() {\n    Println("hello from olang on a Mac")\n}\n' > build/t/hello.olang
-          build/olang-macos build -output build/t/hello build/t/hello.olang
-          build/t/hello
-          build/olang-macos build/t/hello.olang
-      - name: tests
-        continue-on-error: true
-        run: build/olang-macos test tests/*.olang std/*.olang std/prelude/*.olang 2>&1 | tail -60
-      - name: the compiler builds itself
-        continue-on-error: true
-        run: |
-          build/olang-macos build -output build/olang.2 compiler/olang.olang
-          build/olang.2 build -output build/t/hello2 build/t/hello.olang && build/t/hello2
+          r1=failed; r2=failed
+          build/macos-olang/olang build -output build/t/hello build/t/hello.olang && build/t/hello && r1=ok
+          build/macos-olang/olang build/t/hello.olang && r2=ok
+          echo "compiler on the Mac: build and run a program $r1, scripting mode $r2" | tee -a "$GITHUB_STEP_SUMMARY"

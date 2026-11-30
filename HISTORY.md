@@ -44666,29 +44666,37 @@ calls at compile time are refused them by name on Windows; nothing else changes.
 _putenv_s on Windows, which also updates what CreateProcess hands a child) and Executable (/proc/self/exe; the
 module's file name on Windows), which Eldprov uses to find its sibling programs and hand its licence to them.
 
-## 2026-11-30: macOS on Apple Silicon as a target (B12g, X18; the user's call to have it)
+## 2026-11-30: macOS on Apple silicon as a target (B12g; the user's ask; claude/project-thread-6yd9h0)
 
-The user asked for a Mac backend so Renskrift and other olang programs can ship on Mac. The target is Apple Silicon
-alone (`arm64-apple-macosx11.0.0`, every M-series Mac, macOS 11 on): no Intel Macs, which Apple stopped selling in 2023.
-No Mac was at hand, so the target was built from Linux and is checked on GitHub's macos-14 runner (an M1).
+The user asked for a Mac backend ("I think it's the M1"): every Mac since late 2020 is Apple silicon, one architecture
+(arm64), so one target, `aarch64-macos`, the triple `arm64-apple-macosx11.0.0`. No Mac was at hand, so the target is
+built to cross-compile from Linux: the SDK is any directory with Apple's headers and `libSystem.tbd` (CI takes the
+copy Zig's release ships), clang 19+ (18 cannot select aarch64's BF16 code) and ld64.lld, which also signs ad hoc.
 
-The SDK: Apple's licence lets its SDK be used only on Apple hardware, so the Linux side assembles one from zig's
-bundled macOS libc headers and libSystem.tbd (MIT) with a two-line libffi stub - the C library only, enough for the
-compiler, std and any program that imports C's own headers. On a Mac the real SDK comes from `xcrun`. Linking is
-LLVM's `ld64.lld`, whose ThinLTO cache flag is ld64's `-cache_path_lto`, not the ELF spelling; on arm64 it gives every
-image the ad-hoc signature macOS needs to run it.
+The runtime follows Windows' route - a text transformation of the aarch64 runtime (runtime.Macos) - since the seed's
+Fill must not meet new conditions. glibc's numbers and layouts in runtime.ll (sigaction, stack_t, sysconf names, mmap
+flags, RLIMIT_AS, siginfo's si_addr, lock sizes, jmp_buf) go through shims in std/runtime/macos.ll. The one real
+difference in meaning: libSystem refuses a mutex, condition variable or read-write lock of all zero bytes, which glibc
+and every olang lock (the runtime's, std/sync, chan, cancel) take as a new one. Rather than give every lock an
+initializer, each lock call is renamed in every object (target.MacosRenames, applied to all IR a macOS build writes) to
+a runtime wrapper that installs the static initializer's signature by one compare-and-swap when the lock is still zero.
 
-The runtime follows Android's and Windows' route: the aarch64 runtime as filled for Linux, transformed by name
-(runtime.Darwin) and given the shims of std/runtime/darwin.ll. Most of the transform is Darwin's other numbers (errno,
-sysconf, signals, mmap flags, getrlimit) and other spellings (`__stderrp`, `_setjmp`, realpath's `$DARWIN_EXTSN`).
-Locks are the one design choice: Darwin's pthread objects need an initializer and hold more than a word, while olang's
-runtime and std expect a lock that is ready when zero and needs no tearing down. Rather than run initializers and
-destructors (cost and a place to leak), the runtime's own pthread.h maps the lock calls to a futex-style mutex,
-condition and read-write lock over the kernel's `__ulock_wait`/`__ulock_wake` - the same thing glibc does over futex.
-Threads themselves are libSystem's.
+bindgen met three Darwin differences: C symbols carry a leading `_` in clang's mangledName (stripped), Apple's headers
+use block types (`^`, which sent numType into a loop that ate the machine's memory - now refused by name), and the
+pthread types are typedef chains through `__darwin_*` to opaque structs (followed up to eight hops). std/os got an
+unlinked temporary file for memfd, `_NSGetExecutablePath` for Executable and the napping wait Windows uses; std/net
+BSD's socket numbers, the sockaddr length byte, close-on-exec and SO_NOSIGPIPE by fcntl/setsockopt.
 
-Found along the way: aarch64 Linux's jmp_buf was given 200 bytes where glibc's is 312 (a latent overflow; now 312,
-and 192 on macOS); bindgen used Darwin's asm labels (`_write`) as the symbol name, now stripped of the `_`; translating
-macOS's stdlib.h with blocks on drove bindgen out of memory (a `^` block type it does not handle; blocks are off on
-macOS and the bug stays for when a header needs them); a weak definition dropped to a declaration kept its `weak`
-(invalid IR, seen first in dyncall on macOS). `/proc/self/exe` in the compiler is now `os.Executable()`.
+Verified: the cross tests (`make macos-build`) build on Linux as Mach-O arm64, ad-hoc signed; CI runs them on
+GitHub's macos-14 runner, an M1. Left: tls/https (OpenSSL on Linux; Network.framework on macOS), ffi, `-library`,
+profile, race, and the compiler running natively on a Mac.
+
+## 2026-11-30: the compiler itself built for macOS (B12g; mine)
+
+Building olang's own compiler for macOS found three things the tests had not. MacosRenames renamed `@stderr` inside a
+text constant too (the emitter's own `"@stderr = external global ptr"`), which changed the constant's length; quoted
+text and quoted names are now passed over whole. A weak runtime definition reduced to a declaration kept `weak`
+(`declare weak`, invalid IR, from dyncall's `__muloti4`). And the compiler's front end read `/proc/self/exe` (now
+`os.Executable()`), polled with a 64-bit count (`poll`'s `nfds_t` is 32 bits on macOS) and made a notebook cell's file
+with `memfd_create` (an unlinked `mkstemp` on macOS). Found beside it: the code the emitter writes gave a recovery
+point's jmp_buf 200 bytes on AArch64 Linux, where glibc's is 312 - a latent overflow, now 312 (macOS's is 192).

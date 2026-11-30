@@ -1,51 +1,83 @@
-# macOS (B12g)
+# Building for macOS
 
-olang builds programs for macOS on Apple Silicon: every Mac with an M1, M2, M3, M4 or later processor, macOS 11 and up.
-Intel Macs are not a target.
+olang builds native macOS programs for Apple silicon (M1 and every later Apple chip: one architecture, arm64), with
+clang, LLVM's Mach-O linker and Apple's C library, libSystem - from Linux as well as on a Mac. SPEC B12g is the rule;
+this page says how to use it.
 
-    olang build -target aarch64-apple-darwin -output hello hello.olang
+## What you need
 
-On a Mac the target is also `native`, so `olang build hello.olang`, `olang hello.olang` (scripting mode) and `olang
-test` work as on Linux.
+| What | Where olang looks | Used for |
+|---|---|---|
+| clang 19 or newer, with lld | `OLANG_CLANG`, else the newest clang on `PATH` (B12d) | every build: clang 18 cannot generate AArch64's BF16 code (B12a) |
+| a macOS SDK | `OLANG_SYSROOT`, else `xcrun --show-sdk-path` on a Mac | the C headers every C import reads and `libSystem.tbd`, what a program links against |
 
-## What it needs
+On Debian or Ubuntu: `apt install clang-20 lld-20`. clang-20 finds its own `ld64.lld`.
 
-- **clang 19 or 20** (clang 18 cannot compile BF16 on aarch64) and **LLVM's Mach-O linker** `ld64.lld`. On a Mac:
-  `brew install llvm@19 lld@19`, then `OLANG_CLANG=$(brew --prefix llvm@19)/bin/clang` and lld's `bin` on `PATH`.
-  On Linux: `apt-get install clang-19 lld-19`, `OLANG_CLANG=clang-19`.
-- **A macOS SDK**: the headers and libSystem's stub. On a Mac it is Xcode's or the Command Line Tools'
-  (`xcode-select --install`), found through `xcrun --show-sdk-path`. `OLANG_SYSROOT` names another.
+**The SDK off a Mac.** Any directory holding `usr/include` (Apple's C headers) and `usr/lib/libSystem.tbd` (the
+stubs a link resolves libSystem's symbols against) will do, with an `SDKSettings.json` naming its version. Xcode's own
+SDK is licensed for Apple hardware only; the one the CI uses is the copy of Apple's open-source headers and the stubs
+that Zig's release ships (MIT, the headers under Apple's own open-source terms):
 
-From Linux, without Apple's SDK, one can be assembled from zig's bundled macOS libc headers (MIT):
+```
+curl -sSfL https://ziglang.org/download/0.14.1/zig-x86_64-linux-0.14.1.tar.xz | tar -xJ
+mkdir -p macsdk/usr/lib
+mv zig-x86_64-linux-0.14.1/lib/libc/include/any-macos-any macsdk/usr/include
+cp zig-x86_64-linux-0.14.1/lib/libc/darwin/libSystem.tbd macsdk/usr/lib/
+echo '{"Version":"15.1","CanonicalName":"macosx15.1","DefaultDeploymentTarget":"15.1","MaximumDeploymentTarget":"15.1.99"}' > macsdk/SDKSettings.json
+export OLANG_SYSROOT=$PWD/macsdk
+```
 
-    curl -sSL https://ziglang.org/download/0.14.1/zig-x86_64-linux-0.14.1.tar.xz | tar xJ
-    z=zig-x86_64-linux-0.14.1/lib/libc; sdk=$HOME/macsdk
-    mkdir -p $sdk/usr/lib && cp -r $z/include/any-macos-any $sdk/usr/include
-    cp $z/darwin/libSystem.tbd $sdk/usr/lib/
-    cp .github/macos/libffi.tbd $sdk/usr/lib/ && cp .github/macos/SDKSettings.json $sdk/
-    export OLANG_SYSROOT=$sdk
+## Programs
 
-It holds the C library only: a program that imports an Apple framework's headers needs the real SDK.
+```
+olang build -target aarch64-macos hello.olang            # build/hello, a Mach-O arm64 program
+olang build -target aarch64-macos -output app app.olang
+```
 
-## How it works
+`aarch64-macos`, `arm64-apple-macos`, `aarch64-apple-darwin` and the like (with a version after them or not) all name
+the target, the triple `arm64-apple-macosx11.0.0`: a program runs on macOS 11 and later, the first that runs on Apple
+silicon. With no `:CPU` after it the CPU is clang's default for it, the M1's (`apple-m1`); `aarch64-macos:apple-m4`
+names a later one. `TargetOs` is `"macos"` and `TargetArch` `"aarch64"`, so a program says `if TargetOs == "macos"`
+where it must do something its own way there.
 
-- Compiled by clang for `arm64-apple-macosx11.0.0` with `-isysroot` the SDK, linked by `ld64.lld` against libSystem,
-  dynamically; `build -library` makes a `.dylib` exporting the `export fn`s.
-- The runtime is the aarch64 one, transformed by `runtime.Darwin` (compiler/runtime.olang): glibc's spellings and
-  numbers become Darwin's (`__stderrp`, `_setjmp`, errno, sysconf and signal numbers, sigaction's layout, mmap flags), and
-  `std/runtime/darwin.ll` adds the shims. Locks, conditions and read-write locks are a word each, zero when ready, over
-  the kernel's `__ulock_wait`/`__ulock_wake`; std's `pthread.h` on macOS is the runtime's own
-  (`std/runtime/macos/pthread.h`), so no lock is set up or torn down and none holds memory.
-- C imports are translated from the SDK's headers with blocks off; Darwin's leading `_` on symbols is dropped.
-- std: `net` uses BSD's sockaddr and constants (`SO_NOSIGPIPE` per socket, `FD_CLOEXEC` set after accept);
-  `os.Executable` is `_NSGetExecutablePath`; an anonymous memory file is an unlinked `mkstemp`.
+A program is one file: its own code and the runtime, linked against `/usr/lib/libSystem.B.dylib` (every macOS has it)
+and the frameworks and libraries its `extern link` blocks name. The linker signs it ad hoc, which is what Apple silicon
+needs to run anything; a program handed to other people is signed with a Developer ID and notarized as any Mac
+program is, with Apple's tools on a Mac.
 
-## Not on macOS
+A Mac cannot be emulated here, so `olang test` and `olang run` for macOS need a way to run what they built:
+`OLANG_EMULATOR` names a command run with the program's path and its arguments - on a Mac, nothing is needed once the
+compiler itself runs there. `make macos-build` uses that to keep the binaries instead of running them (below).
 
-`-profile`, `-sanitize`'s signal reports (both read the signal context's Linux layout) and `explain -asm`'s listing.
+## The runtime on macOS
 
-## The check
+The runtime is the aarch64 one with its macOS part (`std/runtime/macos.ll`, `compiler/runtime.olang`'s `Macos`):
 
-`.github/workflows/macos.yml` builds olang on Linux, cross-builds the compiler for macOS with the assembled SDK, and on
-GitHub's macos-14 runner (Apple M1) runs the compiler: builds and runs a program, runs the tests and std's tests, and
-builds the compiler again with itself.
+- errno is libSystem's `__error()`, the standard streams `__stdinp`, `__stdoutp` and `__stderrp`;
+- the numbers and layouts that are glibc's in the runtime - sysconf's names, mmap's flags, `struct sigaction`,
+  `stack_t`, RLIMIT_AS, the error classes' errno values - are translated to libSystem's; memory given back
+  (MADV_DONTNEED on Linux) is mapped afresh, so it reads as zero as there;
+- locks: libSystem refuses a mutex, condition variable or read-write lock that is all zero bytes, which glibc takes
+  as a new one and which std's locks (std/sync, std/chan, std/cancel) and the runtime's own are. Every call taking or
+  waiting on one goes through the runtime (the build renames it in every object), which gives a lock still all zero the
+  signature `PTHREAD_*_INITIALIZER` holds - one compare-and-swap - before libSystem's own call;
+- storage is reclaimed as on every target: by the same scopes and early freeing, with no collector and no reference
+  counting.
+
+## What std has there, and what not yet
+
+- std/os: processes, files, directories and memory files (an unlinked temporary file: macOS has no `memfd_create`);
+  `Executable` is `_NSGetExecutablePath`'s path, resolved. A wait with a deadline or a cancel token asks after the
+  program in naps doubling from 50 microseconds, as on Windows (no pidfd there).
+- std/net: BSD's socket numbers and `sockaddr` layout (a length byte before the family); sockets are made close-on-exec
+  and with SO_NOSIGPIPE, which Linux gets from flags macOS has not.
+- Not yet: std/tls (it is OpenSSL's on Linux, and macOS ships none - Apple's TLS is Network.framework's), std/ffi (no
+  libffi in the SDK: the dynamic call finds nothing, as on Windows), `-library`, `profile`, the race detector.
+
+## Testing
+
+`make macos-build` builds the tests `make cross` runs (but std/ffi and std/tls) for macOS into `build/macos/FILE/`, one directory a
+file, without running them: each is a test binary ending with 0 (every test passed), 1 (one failed) or 3. CI
+(`.github/workflows/macos.yml`) does that on Linux, builds the compiler itself for macOS too, and on GitHub's macOS
+runner (Apple silicon) runs every binary and has the Mac compiler build and run a program. It runs when started by
+hand or when `.github/macos/run` changes, and reports what failed in the run's summary.

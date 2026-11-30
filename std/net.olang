@@ -149,37 +149,29 @@ if TargetOs == "windows" {
     import sock "sys/socket.h"
     import netdb "netdb.h"
     import cpoll "poll.h"
-    import fcntl "fcntl.h"
 
     fn sockErr() I32 { return __olang_err() }
+
 
     fn closeSock(fd I32) { unistd.close(fd) }
 
     fn sysSocket(family I32, kind I32) I32 {
-        if TargetOs == "macos" {
-            return darwinOwn(sock.socket(family, kind, 0))
-        } else {
-            return sock.socket(family, kind | sockCloexec, 0)
-        }
-    }
-
-    # B12g: macOS has neither SOCK_CLOEXEC nor MSG_NOSIGNAL - a new socket is closed in a program Exec starts
-    # (FD_CLOEXEC) and sends no signal for a peer that has gone (SO_NOSIGPIPE, 0x1022) once made
-    fn darwinOwn(fd I32) I32 {
-        if fd < 0: return fd
-        fcntl.fcntl(fd, 2, 1)                                   # F_SETFD, FD_CLOEXEC
-        sysSetOpt(fd, solSocket, 0x1022, Array<U8>[1, 0, 0, 0])
-        return fd
+        if TargetOs == "macos": return macSocket(sock.socket(family, kind, 0))
+        return sock.socket(family, kind | sockCloexec, 0)
     }
     fn sysBind(fd I32, sa Array<U8>&) I32 { return sock.bind(fd, sa, U32(sa.Len())) }
     fn sysListen(fd I32, backlog I32) I32 { return sock.listen(fd, backlog) }
     fn sysConnect(fd I32, sa Array<U8>&) I32 { return sock.connect(fd, sa, U32(sa.Len())) }
-    fn sysAccept(fd I32) I32 {
-        sa := Array<U8>(28)
-        len := Array<U32>[28]
-        if TargetOs == "macos" {
-            return darwinOwn(sock.accept(fd, sa, len))
-        } else {
+    if TargetOs == "macos" {
+        fn sysAccept(fd I32) I32 {
+            sa := Array<U8>(28)
+            len := Array<U32>[28]
+            return macSocket(sock.accept(fd, sa, len))
+        }
+    } else {
+        fn sysAccept(fd I32) I32 {
+            sa := Array<U8>(28)
+            len := Array<U32>[28]
             return sock.accept4(fd, sa, len, sockCloexec)
         }
     }
@@ -249,22 +241,36 @@ if TargetOs == "windows" {
     }
 }
 
+if TargetOs == "macos" {
+    import cfcntl "fcntl.h"
+
+    # B12g: a socket of macOS's made as Linux's are (SOCK_CLOEXEC, MSG_NOSIGNAL), which it has no flags for: closed in
+    # any program Exec starts, and a peer gone never a signal (SO_NOSIGPIPE)
+    fn macSocket(fd I32) I32 {
+        if fd < 0: return fd
+        cfcntl.fcntl(fd, 2, 1)                              # F_SETFD, FD_CLOEXEC
+        setInt(fd, solSocket, soNosigpipe, 1)
+        return fd
+    }
+}
+
 extern { fn __olang_err() I32 }
 
 afInet I32 = 2
-# B12g: macOS's numbers are BSD's - Windows' where Winsock took them from BSD too
+# B12g: macOS's numbers are BSD's - Windows' where Winsock took them from BSD
 bsd := TargetOs == "windows" or TargetOs == "macos"
 afInet6 I32 = 23 if TargetOs == "windows" else (30 if TargetOs == "macos" else 10)
 sockStream I32 = 1
 sockDgram I32 = 2
 sockCloexec I32 = 0x80000
 solSocket I32 = 0xFFFF if bsd else 1
-soReuseaddr I32 = 4 if bsd else 2
+soReuseaddr I32 = 4 if TargetOs == "macos" else 2
 soRcvtimeo I32 = 0x1006 if bsd else 20
 soSndtimeo I32 = 0x1005 if bsd else 21
+soNosigpipe I32 = 0x1022
 ipprotoIpv6 I32 = 41
 ipv6V6only I32 = 27 if bsd else 26
-msgNosignal I32 = 0 if TargetOs == "macos" else 0x4000
+msgNosignal I32 = 0 if TargetOs == "macos" else 0x4000    # B12g: macOS's sockets are made with SO_NOSIGPIPE instead
 shutWr I32 = 1
 
 # why a network call failed. REFUSED: nothing listens at the address dialed; InUse: the address to listen at is taken;
@@ -545,14 +551,17 @@ fn (a Addr&) Str() String {
     return $a.Host + ":" + $a.Port
 }
 
-# a C sockaddr_in or sockaddr_in6 for a, as the bytes the kernel reads: the family in this machine's order (B12g: on
-# macOS, BSD's, the structure's length in the first byte and the family in the second), the port in the network's
-# (big-endian), then the address
+# a C sockaddr_in or sockaddr_in6 for a, as the bytes the kernel reads: the family in this machine's order (on macOS
+# a byte, after one holding the structure's length), the port in the network's (big-endian), then the address
 fn sockaddr(a Addr&) Array<U8> {
     sa := Array<U8>(28 if a.Host.V6 else 16)
     family := afInet6 if a.Host.V6 else afInet
-    sa[0] = U8(sa.Len()) if TargetOs == "macos" else U8(family & 0xFF)
-    sa[1] = U8(family) if TargetOs == "macos" else U8(family >> 8)
+    sa[0] = U8(family & 0xFF)
+    sa[1] = U8(family >> 8)
+    if TargetOs == "macos" {
+        sa[0] = U8(sa.Len())
+        sa[1] = U8(family)
+    }
     sa[2] = U8(a.Port >> 8)
     sa[3] = U8(a.Port & 0xFF)
     if a.Host.V6 {
@@ -613,9 +622,8 @@ fn addOnce(ips mut Vec<IP>&, a CVoid?&, len U64) {
 # answering
 fn lookupFailed(rc I32, host String&) ? Error.UnknownHost, Error.Unreachable, Error.Failed {
     match rc {
-        # glibc's EAI_NONAME, EAI_NODATA, EAI_FAIL, EAI_ADDRFAMILY; Winsock's; macOS's (B12g: 8, 7, 4, 1)
-        case -2, -5, -4, -9, 11001, 11003, 11004, 8, 7, 4, 1 { error Error.UnknownHost(host) }
-        case -3, 11002, 2 { error Error.Unreachable }           # EAI_AGAIN: no name server answered
+        case -2, -5, -4, -9, 11001, 11003, 11004 { error Error.UnknownHost(host) }
+        case -3, 11002 { error Error.Unreachable }
         case _ { error Error.Failed }
     }
 }

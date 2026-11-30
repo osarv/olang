@@ -330,14 +330,14 @@ emit changes what a bootstrap needs, `make seed`); `docs/optsurvey.md` / `bench/
 
 | place | why |
 |---|---|
-| `compiler/target.olang` (`ResolveOn`, `windowsTriple`/`androidLevel`, `Runner`), `msgs.olang` (`TargetUnknown`, `TargetUnsupported`, `TargetNoEmulator`) and `compiler/goldens/diag.txt`, `drv.txt` | what `-target` accepts and says it builds for |
+| `compiler/target.olang` (`ResolveOn`, `windowsTriple`/`androidLevel`/`macosTriple`, `Runner`, `MacosSdk`, `MacosRenames`), `msgs.olang` (`TargetUnknown`, `TargetUnsupported`, `TargetNoEmulator`) and `compiler/goldens/diag.txt`, `drv.txt` | what `-target` accepts and says it builds for |
 | `compiler/build.olang` (`SystemLibs`, `Link`'s flags, `CFlags`, `exe`), `olang.olang` (the Config: `Static`, `WinInclude`; `emitter`'s `Os`) | how it is compiled and linked |
-| `compiler/runtime.olang` (`Ir`: `Bionic`, `Windows`, `Darwin`, the facts rows) and `std/runtime/windows.ll`, `std/runtime/windows/pthread.h`, `std/runtime/darwin.ll`, `std/runtime/macos/pthread.h` | the runtime for its C library; a runtime.ll function calling something new of the C library needs its Windows form there |
+| `compiler/runtime.olang` (`Ir`: `Bionic`, `Windows`, `Macos`, the facts rows) and `std/runtime/windows.ll`, `std/runtime/windows/pthread.h`, `std/runtime/macos.ll` | the runtime for its C library; a runtime.ll function calling something new of the C library needs its Windows form there |
 | `compiler/emit.olang` (`abiArch`, `jmpBuf`, `setjmpCall`, `stderrLoad`, the location strings' comdat) and `compiler/cabi.olang` | the C ABI and what generated code asks of C |
-| `compiler/bindgen.olang` (`llp64`, `plainCall`) | C's types as the target's headers give them |
+| `compiler/bindgen.olang` (`llp64`, `plainCall`, `darwin`) | C's types as the target's headers give them |
 | std's `if TargetOs == ...` branches (prelude `print`/`input`, `io`, `os`, `time`, `chan`) | the C library's calls where it differs |
-| `makefile` (`cross`, `android-test`, `windows-test` and their SKIP lists), `tests/shared.olang` (the target constants test) | where it is tested |
-| SPEC B10a, B12, the target's own rule (B12e, B12f), `docs/settled.md`, `docs/android.md`/`docs/windows.md`/`docs/macos.md`, `.github/workflows/macos.yml`, `README.md`, `compiler/README.md`, `docs/README.md`, `examples/` | where it is described |
+| `makefile` (`cross`, `android-test`, `windows-test`, `macos-build` and their SKIP lists; `.github/workflows/macos.yml`), `tests/shared.olang` (the target constants test) | where it is tested |
+| SPEC B10a, B12, the target's own rule (B12e, B12f, B12g), `docs/settled.md`, `docs/android.md`/`docs/windows.md`/`docs/macos.md`, `README.md`, `compiler/README.md`, `docs/README.md`, `examples/` | where it is described |
 
 ## A file format
 

@@ -21,7 +21,7 @@ if TargetOs != "windows" {
     import mman "sys/mman.h"
     import cpoll "poll.h"
 }
-# Linux's alone: an eventfd wakes a wait in poll(2) beside a program's pidfd (B12g: macOS has neither)
+# eventfd and pidfd_open, which a wait in poll(2) needs: Linux's (and Android's) alone
 if TargetOs == "linux" or TargetOs == "android" {
     import ceventfd "sys/eventfd.h"
 }
@@ -48,17 +48,18 @@ extern {
     fn __olang_win_link(from Array<U8>, to Array<U8>) I32
 }
 
-# B12g: macOS's own call behind Executable (dyld's): the path the program was started from, NUL-terminated, or -1 with
-# the size it needs written back
-if TargetOs == "macos" {
-    extern { fn _NSGetExecutablePath(buf mut Array<U8>&, size mut Array<U32>&) I32 }
-}
-
 # B12f: Windows' own calls behind Executable and SetEnv (kernel32 and the C runtime, which mingw-w64 links)
 if TargetOs == "windows" {
     extern {
         fn GetModuleFileNameA(module I64, buf Array<U8>, size U32) U32
         fn _putenv_s(name Array<U8>, value Array<U8>) I32
+    }
+}
+
+# B12g: macOS's own call behind Executable (libSystem's dyld part)
+if TargetOs == "macos" {
+    extern {
+        fn _NSGetExecutablePath(buf Array<U8>, size mut Array<U32>&) I32
     }
 }
 
@@ -145,20 +146,19 @@ fn SetEnv(name String&, value String&) ? Error {
 }
 
 # the path of the program this process runs, absolute: /proc/self/exe's target on Linux and Android, the module's file
-# name on Windows, dyld's path made real on macOS; fails where the system does not say
+# name on Windows, the path dyld loaded it from on macOS with every link resolved; fails where the system does not say
 fn Executable() String& ? Error {
     if TargetOs == "macos" {
-        started := try copyOut(fn(buf mut Array<U8>&) I64 {
+        loaded :~ try copyOut(fn(buf mut Array<U8>&) I64 {
             size := Array<U32>[U32(buf.Len())]
-            if _NSGetExecutablePath(buf, size) != 0: return I64(size[0])
+            if _NSGetExecutablePath(buf, size) != 0: return I64(size[0])     # too small: the room it needs
             for i in range buf.Len() {
                 if buf[i] == 0: return i
             }
-            return buf.Len()
+            return buf.Len() + 1
         })
-        return try RealPath(started)
-    }
-    if TargetOs == "windows" {
+        return try RealPath(loaded)
+    } else if TargetOs == "windows" {
         return try copyOut(fn(buf mut Array<U8>&) I64 {
             if buf.Len() == 0: return 260                 # MAX_PATH to start with: an empty buffer gets no length back
             n := I64(GetModuleFileNameA(0, buf, U32(buf.Len())))
@@ -430,15 +430,15 @@ fn (p mut Process&) lost(code I32) ? Error {
 # at once
 fn (p mut Process&) WaitUntil(tok cancel.Token&) Output ? Error, cancel.Stopped {
     if p.waited: error Error.Failed("")
-    if TargetOs == "windows" or TargetOs == "macos" {
-        return try p.waitNapping(tok)
-    } else {
+    if TargetOs == "linux" or TargetOs == "android" {
         return try p.waitPolling(tok)
+    } else {
+        return try p.waitNapping(tok)
     }
 }
 
-# B12f: WaitUntil on Windows (B12g: and macOS), which has no descriptor a program's end makes readable: the program asked after in naps
-# doubling from 50 microseconds to 10 milliseconds, as where Linux has no pidfd_open
+# B12f, B12g: WaitUntil on Windows and macOS, which have no descriptor a program's end makes readable: the program asked
+# after in naps doubling from 50 microseconds to 10 milliseconds, as where Linux has no pidfd_open
 fn (p mut Process&) waitNapping(tok cancel.Token&) Output ? Error, cancel.Stopped {
     waited := Array<I32>(1)
     step I64 = 50000
@@ -543,16 +543,23 @@ fn memfd() I32 {
     } else if TargetOs == "android" {
         return I32(unistd.syscall(279, "olang\0".ToC(), 1)) # SYS_memfd_create on aarch64
     } else if TargetOs == "macos" {
-        # B12g: no memfd_create - a temporary file, its name removed at once, closed in a program Exec starts
-        template Array<Char> = "/tmp/olang.XXXXXX\0"
-        fd := stdlib.mkstemp(template)
-        if fd < 0: return fd
-        unistd.unlink(template)
-        fcntl.fcntl(fd, 2, 1)                                   # F_SETFD, FD_CLOEXEC
-        return fd
+        return macTempFd()                                  # B12g: no memfd_create there
     } else {
         return mman.memfd_create("olang\0", 1)
     }
+}
+
+# B12g: a file in the temporary directory with its name removed at once - gone once closed, as a memfd is - and closed
+# in any program Exec starts (FD_CLOEXEC); -1 where none can be made
+fn macTempFd() I32 {
+    dir :~ try Env("TMPDIR") catch default "/tmp"
+    base :~ dir[:dir.Len() - 1] if dir.EndsWith("/") else dir
+    template Array<U8> = ($base + "/olang.XXXXXX\0").Bytes()
+    fd := stdlib.mkstemp(template)
+    if fd < 0: return -1
+    unistd.unlink(template)
+    fcntl.fcntl(fd, 2, 1)                                   # F_SETFD, FD_CLOEXEC
+    return fd
 }
 
 # everything written to the file fd, from its start, as text built where the caller puts it
@@ -669,8 +676,7 @@ fn File.Create(path String&) File ? Error {
 # the file at "path", to write at its end: created when it is not there, kept as it is when it is (O_WRONLY | O_CREAT |
 # O_APPEND, 0666 less the umask) - every write lands after what the file held, whoever else appends too
 fn File.Append(path String&) File ? Error {
-    flags I32 = 0x8109 if TargetOs == "windows" else (0x209 if TargetOs == "macos" else 0x441) # B12f, B12g: O_APPEND is 8
-    fd := fcntl.open($path + "\0", flags, 0x180 if TargetOs == "windows" else 0x1B6)
+    fd := fcntl.open($path + "\0", 0x441, 0x1B6) if TargetOs != "windows" else fcntl.open($path + "\0", 0x8109, 0x180) # B12f: O_APPEND is 8
     try check(fd, path)
     return File(fd)
 }
@@ -1196,7 +1202,7 @@ test "IsTerminal tells a terminal from a file, a pipe and no descriptor" {
     unistd.close(p[0])
     unistd.close(p[1])
     # the controlling side of a new pseudo-terminal is one, where the system has them
-    pt := fcntl.open("/dev/ptmx\0", 0x20002 if TargetOs == "macos" else 0x102) # O_RDWR | O_NOCTTY
+    pt := fcntl.open("/dev/ptmx\0", 0x102)            # O_RDWR | O_NOCTTY
     if pt >= 0 {
         assert IsTerminal(pt)
         unistd.close(pt)

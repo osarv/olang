@@ -128,7 +128,7 @@ set `OLANG_CLANG=/path/to/clang` for both `make` and the compiler.
 To build for Android phones (`-target aarch64-linux-android`), set `ANDROID_NDK_HOME` to the Android NDK: programs,
 app libraries and a sample app written in olang alone are in [docs/android.md](docs/android.md).
 To build Windows programs (`-target x86_64-windows`), install mingw-w64 (and Wine, to run them here): see
-[docs/windows.md](docs/windows.md). For macOS on Apple Silicon (`-target aarch64-apple-darwin`), see
+[docs/windows.md](docs/windows.md). For macOS on Apple silicon (`-target aarch64-macos`), see
 [docs/macos.md](docs/macos.md).
 
 ### Notebooks

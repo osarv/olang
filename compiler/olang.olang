@@ -533,7 +533,6 @@ fn CommandLine.Prepare(args Array<String&>&, c mut build.Config&, d mut diag.Dia
     if c.Target.Clang != "": c.Clang ~ c.Target.Clang
     c.Static = c.Target.Os == "android" and (cl.Mode == Test or cl.Mode == RunBuilt)
     if c.Target.Os == "windows": c.WinInclude ~ $load.StdDir() + "/runtime/windows"
-    if c.Target.Os == "macos": c.WinInclude ~ $load.StdDir() + "/runtime/macos" # B12g: the runtime's pthread.h
     if c.Target.Foreign and not foreignOk: try usage(d, msgs.TargetForeignMode(modeName(cl.Mode), cl.Spec))
     c.Tests = cl.Mode == Test
     c.Profile = cl.Mode == Profile
