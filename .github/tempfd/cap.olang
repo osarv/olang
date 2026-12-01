@@ -1,0 +1,7 @@
+import "std/io"
+import "std/os"
+
+fn main() {
+    got := try os.Output.Exec("echo", "hi") catch { return }
+    try io.PutLn(got.Stdout) catch {}
+}
