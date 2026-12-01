@@ -44700,3 +44700,13 @@ text and quoted names are now passed over whole. A weak runtime definition reduc
 `os.Executable()`), polled with a 64-bit count (`poll`'s `nfds_t` is 32 bits on macOS) and made a notebook cell's file
 with `memfd_create` (an unlinked `mkstemp` on macOS). Found beside it: the code the emitter writes gave a recovery
 point's jmp_buf 200 bytes on AArch64 Linux, where glibc's is 312 - a latent overflow, now 312 (macOS's is 192).
+
+## 2026-12-01: std/os built for Windows again, and the cross check (B12f, B12g; mine)
+
+B12g's macTempFd, std/os's memory file on macOS, called fcntl and mkstemp, which mingw-w64's headers do not declare; the
+call stood in a branch only macOS takes, but the function itself was declared for every target, so no program importing
+std/os built for Windows (M9). It is now declared inside a top-level `if TargetOs == "macos"`. It went unseen because
+nothing built for Windows on a pull request: `make windows-test` needs Wine and leaves std/os's own tests out. `make
+windows-build` builds the Windows tests without running them (std/http and others import std/os, so they catch it), and
+`.github/workflows/cross.yml` runs it and `make macos-build` on every pull request that changes the compiler, std or
+the tests.
