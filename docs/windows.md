@@ -99,6 +99,9 @@ what it asked of glibc:
 
 ## Tests
 
+`make windows-build` builds the same tests for Windows without running them (mingw-w64 alone, no Wine); the cross
+check (`.github/workflows/cross.yml`) runs it, and `make macos-build`, on every pull request that changes the
+compiler, std or the tests.
 `make windows-test` builds the corpus's, std's and the prelude's tests for Windows and runs them under Wine (it says it
 skipped where Wine or mingw-w64 is missing). `WINDOWS_SKIP` leaves out what has no Windows form: std/os's own tests (they
 run `sh`, `printf` and the like, and open `/dev/ptmx`), std/time's (POSIX zone names), `prop` and `ffi` (above), tests/canon (`linux/gpio.h`), tests/pty (`pty.h`) and tests/cimport (mingw-w64's `snprintf` is an inline

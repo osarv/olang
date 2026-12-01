@@ -1,0 +1,39 @@
+# B12f, B12g: every pull request that changes the compiler, std or the tests builds the tests for Windows (make
+# windows-build: mingw-w64, built and linked, not run) and for macOS (make macos-build, against the macOS SDK's headers
+# and libSystem's stubs as Zig's release ships them) - so a change that breaks a module on another target fails here,
+# not in a program built on it later. Running them is the Mac check's job (macos.yml) and Wine's (make windows-test).
+name: cross
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ["compiler/**", "std/**", "tests/**", "makefile", ".github/workflows/cross.yml"]
+  push:
+    branches: [master]
+    paths: ["compiler/**", "std/**", "tests/**", "makefile", ".github/workflows/cross.yml"]
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang-18 clang-20 lld-20 xz-utils libffi-dev mingw-w64 > /dev/null
+      - name: the compiler, from the seed
+        run: make bootstrap
+      - name: the tests built for Windows
+        run: OLANG_CLANG=clang-20 make windows-build PARALLEL=4
+      - name: the macOS SDK's headers and libSystem's stubs (Zig 0.14.1's)
+        run: |
+          curl -sSfL https://ziglang.org/download/0.14.1/zig-x86_64-linux-0.14.1.tar.xz -o zig.tar.xz
+          tar -xJf zig.tar.xz zig-x86_64-linux-0.14.1/lib/libc/include/any-macos-any zig-x86_64-linux-0.14.1/lib/libc/darwin
+          mkdir -p macsdk/usr/lib
+          mv zig-x86_64-linux-0.14.1/lib/libc/include/any-macos-any macsdk/usr/include
+          cp zig-x86_64-linux-0.14.1/lib/libc/darwin/libSystem.tbd macsdk/usr/lib/
+          echo '{"Version":"15.1","DisplayName":"macOS 15.1","CanonicalName":"macosx15.1","MaximumDeploymentTarget":"15.1.99","DefaultDeploymentTarget":"15.1"}' > macsdk/SDKSettings.json
+      - name: the tests built for macOS
+        run: OLANG_SYSROOT=$PWD/macsdk OLANG_CLANG=clang-20 make macos-build PARALLEL=4

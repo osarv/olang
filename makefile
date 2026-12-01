@@ -507,6 +507,19 @@ windows-test: $(OLANG)
 $(WINDOWS_RUNS): windows@%: FORCE
 	@$(OLANG_ENV) $(OLANG) test -target $(WINDOWS_TARGET) $* || echo "$* ($(WINDOWS_TARGET))" >> build/failed.txt
 
+# B12f: the same tests built for Windows and not run (OLANG_EMULATOR is `true`), for a machine with mingw-w64 and no
+# Wine - every module they import, std/os among them, compiled and linked for Windows; .github/workflows/cross.yml
+# runs it on every pull request that changes the compiler or std
+WINDOWS_BUILDS = $(addprefix windowsbuild@,$(WINDOWS_TESTS))
+windows-build: $(OLANG)
+	@if [ ! -d /usr/x86_64-w64-mingw32 ]; then echo "windows-build: skipped - install mingw-w64 (docs/windows.md)"; exit 0; fi; \
+	rm -f build/failed.txt; \
+	$(MAKE) --no-print-directory -k -j$(PARALLEL) -Otarget $(WINDOWS_BUILDS) && [ ! -s build/failed.txt ] || $(FAILED); \
+	echo "windows-build: every test built for $(WINDOWS_TARGET)"
+$(WINDOWS_BUILDS): windowsbuild@%: FORCE
+	@OLANG_EMULATOR=true $(OLANG_ENV) $(OLANG) test -target $(WINDOWS_TARGET) $* > /dev/null || \
+		echo "$* ($(WINDOWS_TARGET))" >> build/failed.txt
+
 # B12g: the same tests built for macOS on Apple silicon (MACOS_TARGET) - off a Mac, against the macOS SDK OLANG_SYSROOT
 # names, with clang 19 or later (OLANG_CLANG) - into build/macos/FILE/, one directory per file, to be run on a Mac
 # (.github/workflows/macos.yml runs them on GitHub's M1 runner); skipped, saying so, where no SDK is named
@@ -745,4 +758,4 @@ uninstall:
 	echo "uninstall: done (left as they are: ~/.cache/olang, a Jupyter kernel spec, builds' build/ directories)"
 
 # FORCE stands in for .PHONY on the test@FILE pattern targets, whose names are no files either
-.PHONY: consistency dumptool all build android-test android-apk windows-test windows-example macos-build prereq install install-editors uninstall bootstrap boot fixedpoint seedrun runner test suite quick quickolang usertest verify checkir tokdiff astdiff fmtdiff namesdiff layoutdiff drvdiff drvgold rungold tokgold astgold modgold lowerdump evaldiff layoutgold modgraph diaggold race fuzz scopesan scopefuzz editfuzz editfuzzcheck clean
+.PHONY: consistency dumptool all build android-test android-apk windows-test windows-build windows-example macos-build prereq install install-editors uninstall bootstrap boot fixedpoint seedrun runner test suite quick quickolang usertest verify checkir tokdiff astdiff fmtdiff namesdiff layoutdiff drvdiff drvgold rungold tokgold astgold modgold lowerdump evaldiff layoutgold modgraph diaggold race fuzz scopesan scopefuzz editfuzz editfuzzcheck clean
