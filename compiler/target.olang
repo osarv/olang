@@ -378,10 +378,12 @@ fn Target.ResolveOn(spec String&, clang String&, interpreting Bool, hostOs Strin
         ai = archIndex(hostArch)
         if ai < 0: try refuse(d, msgs.TargetUnsupported(hostArch))
         if hostOs == "macos": t.Os ~ "macos"     # B12g: a CPU of this Mac, or native
+        if hostOs == "windows": t.Os ~ "windows" # B12f: a CPU of this Windows machine, or native
     }
     t.Arch ~ $Archs[ai]
-    # this machine is Linux or a Mac (B12g); every other system's programs are another machine's
-    t.Foreign = Archs[ai] != hostArch or t.Os != hostOs or (hostOs != "linux" and hostOs != "macos")
+    # this machine is Linux, a Mac (B12g) or Windows (B12f, where olang's own programs run: Eldprov's analyzer reads
+    # olang there); every other system's programs are another machine's
+    t.Foreign = Archs[ai] != hostArch or t.Os != hostOs or (hostOs != "linux" and hostOs != "macos" and hostOs != "windows")
     # B12g: the macOS SDK every build for macOS compiles and links against
     if t.Os == "macos" and MacosSdk() == "": try refuse(d, msgs.TargetNoSdk(spec))
     # a triple naming this machine's architecture and system is this machine, with the triple's baseline CPU unless one
