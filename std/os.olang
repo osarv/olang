@@ -331,10 +331,8 @@ fn Process.Start(args ...String&, input Array<U8>& = "", capture Bool = true, di
         }
         at++
     }
-    feed := try memFile()
+    feed := try feedFor(input, args[0])
     defer: unistd.close(feed)
-    try io.Write(feed, input) catch io.Error { error Error.Failed(args[0]) }
-    unistd.lseek(feed, 0, 0)
     out I32 = -1                                        # -1: this program's own, which the child inherits
     errs I32 = -1
     if capture {                                        # the Process keeps both: closed by Wait, or here if Start fails
@@ -533,6 +531,26 @@ fn memFile() I32 ? Error {
     fd := memfd()
     try check(fd)
     return fd
+}
+
+# a started program's standard input: a descriptor holding input from its start, or the null device when input is
+# empty - no file is made for it then, so nothing is left to remove (B12g's temporary file on macOS, B12f's on Windows);
+# closed in any program Exec starts, as memFile's is
+fn feedFor(input Array<U8>&, program String&) I32 ? Error {
+    if input.Len() == 0 {
+        fd := (fcntl.open("NUL\0", 0x8080) if TargetOs == "windows" else    # O_BINARY | O_NOINHERIT
+               fcntl.open("/dev/null\0", 0x1000000) if TargetOs == "macos" else   # O_RDONLY | O_CLOEXEC
+               fcntl.open("/dev/null\0", 0x80000))                               # O_RDONLY | O_CLOEXEC
+        try check(fd, "/dev/null")
+        return fd
+    }
+    feed := try memFile()
+    try io.Write(feed, input) catch io.Error {
+        unistd.close(feed)
+        error Error.Failed(program)
+    }
+    unistd.lseek(feed, 0, 0)
+    return feed
 }
 
 # memfd_create(2) with MFD_CLOEXEC: a descriptor, or -1. Android's C library declares it from API level 30 only, so a
