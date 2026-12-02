@@ -1,0 +1,47 @@
+# check: run
+# a struct built from a walk's name and kept, early freeing on: the constructor's instance views the element's text
+# where nothing could tell (D9h), but early freeing builds the local's value in a region of its own and lets go of it
+# each turn - so lowering copies it there, never holding a view of the array's storage that settling and the turn's
+# release would take for the local's own (`L(String(x))` over `["i", "n"]` crashed in __olang_region_settle_in; a
+# local read out of a Vec was released the same way, the word before its text read as a region)
+import "std/os"
+
+type L struct(Name String) {
+    Name
+    W I64 = 0
+}
+
+fn churn() I64 {
+    n I64 = 0
+    for i in range 100 {
+        s := $"xyzw" + $i
+        n += s.Len()
+    }
+    return n
+}
+
+fn main() {
+    ns := Vec<L>()
+    for x in ["i", "n"] {
+        nm := L(String(x))
+        ns.Push(nm)
+    }
+    ws := Vec<String>()
+    ws.Push($"w" + $churn())
+    ws.Push($"v" + $churn())
+    for x in ws {
+        nm := L(x)
+        ns.Push(nm)
+    }
+    for x in ws {
+        y := x
+        nm := L(y)
+        if nm.Name.Len() == 0: os.Exit(3)
+    }
+    one := ws[0]
+    nm := L(one)
+    c := churn()
+    got := ns[0].Name + ns[1].Name + $ns.Len() + nm.Name + $c + ws[1]
+    if got != "in4w590590v590": os.Exit(1)
+    if ws[0] != "w590" or ns[3].Name != "v590": os.Exit(2)
+}

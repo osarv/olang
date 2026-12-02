@@ -581,6 +581,7 @@
 | ok - an element holding text, written through its own reference: the name keeps what the slot held
 | ok - the self-slot snapshot, baked, agrees
 | ok - a walk's name and a binding holding a reference beside their own storage are copies
+| ok - a struct built from a walk's name, kept or dropped each turn, holds its own copy of the text
 === test tests/mapmut.olang
 | status 0
 | ok - S9c: a map of values holding writable references, walked read-only and writably
@@ -1951,6 +1952,8 @@
 | ok - the compile-time evaluator sorts by fields
 === test std/os.olang
 | status 1
+| ok - SetEnv sets what Env reads, and a program started later sees it
+| ok - Executable names this test program, absolute
 | ok - Run gives a command's exit status
 | ok - ReadFile reads what a command wrote
 | ok - ReadFile reads to the end, whatever the size says
@@ -1981,6 +1984,7 @@
 | ok - what Exec gives back lives where it is put
 | ok - RemoveAll removes a tree, depth first, and never follows a link
 | ok - MkTemp makes a new directory only its user can enter, and names it
+| ok - ExecStatus runs a program on the null device and gives its status, making no file
 | FAIL - Exec without capture leaves the program this one's output and error
 | ok - RunOnStack runs a recursion deeper than a thread's own stack holds, and waits for it
 | ok - a return inside RunOnStack closes the scopes f had open
@@ -2680,6 +2684,8 @@
 === run d9hstillret.olang
 | status 0
 === run d9htryview.olang
+| status 0
+=== run d9hwalkctorfree.olang
 | status 0
 === run deeparray.olang
 | status 0

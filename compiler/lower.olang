@@ -7333,6 +7333,10 @@ fn (ln mut lowering&) lendsKeep(u typed.LocalUses&, i I64) Bool {
 # read where it stands) where what it views is stable
 fn (ln mut lowering&) viewInit(u typed.LocalUses&, x typed.Expr&, i I64) Bool {
     ty := ln.B.Locals[i].Ty
+    # (never where early freeing made a region for the declaration's value: the plan builds the copy there - a
+    # constructor's instance viewing what it is given copied for the local's leaves, free.viewCtor - and settles and
+    # lets go of it as the local's own, so a view of storage held elsewhere in its place would be released with it)
+    if ln.regionSite(x) >= 0: return false
     if ln.T.IsRef(ty) {
         pc :~ promoted(x)
         if pc is not null {
