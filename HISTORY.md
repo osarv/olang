@@ -44710,3 +44710,19 @@ nothing built for Windows on a pull request: `make windows-test` needs Wine and 
 windows-build` builds the Windows tests without running them (std/http and others import std/os, so they catch it), and
 `.github/workflows/cross.yml` runs it and `make macos-build` on every pull request that changes the compiler, std or
 the tests.
+
+## 2026-12-02: a local kept as a view where early freeing made its region (D9h, O8d; a bug, mine)
+
+`nm := L(String(x))` in `for x in ["i", "n"] { ...; ns.Push(nm) }` crashed in `__olang_region_settle_in`. Two
+decisions about `nm` disagreed. Early freeing (compiler/free.olang, `viewCtor`) took the constructor's instance, which
+views what it is given (D9h), as copied by its caller into the local's leaves. So the plan built that copy in a part
+region of its own, settled it by its text's region and let go of it at the turn's end. Lowering's `viewLocals` judged
+the same local afterwards: the walk's name was stable storage, so `nm` held a view of the array's text and the copy
+was left out. The settle then read the word before scope storage (no region header there) as a region, and the
+turn's release would have given the array's text back as the part region's. `x := v[0]; nm := L(x)` had the same
+fault and ran by luck: the word read happened to be harmless.
+
+Lowering's `viewInit` now leaves the copy in wherever the plan made a region for the declaration's value
+(`regionSite`). The plan is the earlier decision, and its settle and release assume that copy. No view is kept there,
+the copy is built in the region, and the region is let go of as before; a value with no region keeps its view. Checks'
+`d9hwalkctorfree` (a run case, with its Eldprov claims beside it) and tests/loopvals' last test hold the shapes.

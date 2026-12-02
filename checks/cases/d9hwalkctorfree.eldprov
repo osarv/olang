@@ -1,0 +1,10 @@
+eldprov 1
+-- what Eldprov is asked of the run case beside it (d9hwalkctorfree.olang): a struct built from a walk's name and kept,
+-- early freeing on. Run: proof claims checks/cases/d9hwalkctorfree.eldprov checks/cases/d9hwalkctorfree.olang
+
+program
+  only writes to terminal  -- it builds, keeps and prints text, nothing more
+  is memory safe  -- its own indexes; what early freeing reclaims is the compiler's (Eldprov's O1), held by the run case
+
+function d9hwalkctorfree.churn
+  never fails
