@@ -452,6 +452,7 @@ c34ba01c51ebb2bf 834f89f45f2a1d58 checks/cases/d9alambdawritten.olang
 6f3224dde3f2adb9 915059bc77760500 checks/cases/d9hheldwrite.olang
 14da4eab864d2d43 b8a702606744d1c2 checks/cases/d9hstillret.olang
 807322daf354c5ac 2ae8c0aff2240079 checks/cases/d9htryview.olang
+8d64d965dbcfabdf 3b534742e4d76a1f checks/cases/d9hwalkctorfree.olang
 6e67dbdfad59fb5d 776e4ef9c072c7d3 checks/cases/d9mutvalueparam.olang
 5fd0c39936c97946 fdf5eb4f059d41e8 checks/cases/d9mutvaluerecv.olang
 3bc8482e0c81abd7 cf145992109cd414 checks/cases/deeparray.olang
@@ -1029,9 +1030,9 @@ ebbca968aae504ed 006c5406452627ad checks/cases/o17copylent.olang
 12dca3ca447cc11b c1c5e7b71e55a018 checks/cases/o17lambdastore.olang
 a792d23f488bb55e 5d3fb8fc1f3a4eff checks/cases/o17nullstore.olang
 e0f2283738246030 8d19b89a5f905026 checks/cases/o17ownkept.olang
-6a03db3c4fc50bfb f9243535c1ab49e5 checks/cases/o17ownturnstruct.olang
-63ff7e1fc37425c1 fad60d5a1655e42a checks/cases/o17ownturnvec.olang
-d969faac4741490c bc6bfabce6eac4e9 checks/cases/o17ownturnwalk.olang
+98dc85cbb24a9705 1a035717a5f6cfb2 checks/cases/o17ownturnstruct.olang
+907f80b69259fd4b c652c852db20bbe0 checks/cases/o17ownturnvec.olang
+afcb3d939a5b5aaf 575d774b66229dd2 checks/cases/o17ownturnwalk.olang
 b0dad17311e9d773 6afc3c2af13a0125 checks/cases/o17permute14.olang
 a689d06fef318d8f a0cfec39db4b5fa3 checks/cases/o17permute15.olang
 7e3733e366541fb5 b2aafcd475baf6ad checks/cases/o17permute3.olang
@@ -2610,7 +2611,7 @@ adcd2fae1c9f6a31 513534feb2d6dedd compiler/eval.olang
 eefaed92769b2b0a e712b1628a5b4f17 compiler/fetch.olang
 809b03e4153a5407 b79d21443ee8bea3 compiler/fix.olang
 b867c3eb9161cf25 bd548ea420a44ba9 compiler/fmt.olang
-ff5871df06af1d95 6af87d6515f588d6 compiler/free.olang
+772431a80eab41e0 976c24585848842f compiler/free.olang
 0de9e326b61ba481 ee9099918c3ebfd4 compiler/generic.olang
 0e756c0b2f2107c5 1f3794228d1622a7 compiler/interp.olang
 bc528e9270375437 3da1e8a6821848a9 compiler/jupyter.olang

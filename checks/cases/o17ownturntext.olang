@@ -1,0 +1,21 @@
+# check: run
+# O17 (item 17): a loop turn's struct, a reference to it carried into a value a call makes and kept where that value
+# goes (`hs.Push(rh(r))`), is named past its turn - so the turn's end lets go of none of its parts: its text is read
+# back after the loop. Early freeing released the text there (found by Eldprov's D114 check), printing "[]" each time
+import "std/io"
+import "std/os"
+
+type rec struct(s String) { s }
+type rh struct(r rec&) { r }
+
+fn main() {
+    hs := Vec<rh>()
+    for k in range 1, 6 {
+        r := rec($k + "-" + $(k * 11))
+        hs.Push(rh(r))
+    }
+    out := ""
+    for h in hs: out = $out + "[" + $h.r.s + "]"
+    io.PutLn(out)!
+    if out != "[1-11][2-22][3-33][4-44][5-55]": os.Exit(1)
+}

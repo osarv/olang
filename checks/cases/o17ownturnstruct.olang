@@ -4,6 +4,7 @@
 # where its own storage is - refused while that was one slot every turn reused (every kept reference named the last
 # turn's value); since item 17 it is built where what keeps it is, a new value each turn - read back after an arena churn
 import "std/io"
+import "std/os"
 
 type rec struct(s String) { s }
 type rh struct(r rec&) { r }
@@ -36,4 +37,6 @@ fn main() {
     s := 0
     for h in ahs: s += h.a.Len() + h.a[0]
     io.PutLn("recs " + $out + " (12345) arrays " + $s + " (30)")!
+    # (its status says whether what was read back is right: a stored output alone once took a wrong one in)
+    if out != "12345" or s != 30: os.Exit(1)
 }

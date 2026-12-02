@@ -10716,7 +10716,9 @@ fn (f mut Free&) endsHere(b I64, l I64, u typed.LocalUses&) Bool {
     for j in range u.RefAt.Len() {
         if u.RefAt[j] == l and not f.refsKept.NoneKept(f.T(), f.Bodies, u.RefBody[j], u.RefParam[j]): return false
     }
-    return true
+    # (its storage named past its block - a reference to it carried in a value a call makes, kept where that value goes:
+    # `hs.Push(rh(r))`, LocalUses.carried - its leaves are reached through it there, so its block's end lets go of none)
+    return not f.refsKept.Kept(f.T(), f.Bodies, f.Bodies[b], u, l)
 }
 
 # the places value local l of body b, holding a moved value, lets go of as its block ends: its leaves', else - a value
