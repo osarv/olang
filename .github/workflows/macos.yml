@@ -25,11 +25,13 @@ jobs:
           Start-Sleep 2
           & .github\tempfd\cap.exe
           "exit $LASTEXITCODE"
-          Start-Sleep 3
+          Start-Sleep 5
           $log.ToArray()
+          Get-ChildItem $env:TEMP -Filter 'olg*.tmp' | ForEach-Object { "still there: " + $_.FullName }
+          "files named olg*.tmp left in TEMP: " + @(Get-ChildItem $env:TEMP -Filter 'olg*.tmp').Count
   mac:
     runs-on: macos-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -37,10 +39,13 @@ jobs:
       - name: fs_usage while the capture runs
         run: |
           chmod +x .github/tempfd/cap-mac
-          sudo fs_usage -w -f filesys cap-mac > fs.txt 2>&1 &
-          sleep 3
-          .github/tempfd/cap-mac; echo "exit $?"
-          sleep 3
-          sudo pkill fs_usage || true
-          grep -iE "olang\." fs.txt | head -20
+          ls "${TMPDIR:-/tmp}" | grep olang || echo "before: no olang file in TMPDIR"
+          sudo perl -e 'alarm 60; exec @ARGV' fs_usage -w -f filesys cap-mac > fs.txt 2>&1 &
+          sleep 5
+          perl -e 'alarm 30; exec @ARGV' .github/tempfd/cap-mac; echo "exit $?"
+          sleep 5
+          sudo pkill -INT fs_usage || true
+          sleep 2
+          grep -iE "olang\.|unlink" fs.txt | head -20
+          wc -l fs.txt
           ls "${TMPDIR:-/tmp}" | grep olang || echo "no olang file left in TMPDIR"
