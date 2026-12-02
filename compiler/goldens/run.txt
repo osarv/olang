@@ -3047,7 +3047,10 @@
 | status 0
 === run o17ownturnstruct.olang
 | status 0
-| recs  (12345) arrays 30 (30)
+| recs 12345 (12345) arrays 30 (30)
+=== run o17ownturntext.olang
+| status 0
+| [1-11][2-22][3-33][4-44][5-55]
 === run o17ownturnvec.olang
 | status 0
 | vec lens and lasts 25 (25)

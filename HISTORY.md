@@ -44726,3 +44726,20 @@ Lowering's `viewInit` now leaves the copy in wherever the plan made a region for
 (`regionSite`). The plan is the earlier decision, and its settle and release assume that copy. No view is kept there,
 the copy is built in the region, and the region is let go of as before; a value with no region keeps its view. Checks'
 `d9hwalkctorfree` (a run case, with its Eldprov claims beside it) and tests/loopvals' last test hold the shapes.
+
+## 2026-12-02: a loop turn's struct kept through a value's reference had its text let go of (O17, O8f; a bug, mine)
+
+`r := rec($k); hs.Push(rh(r))` in a loop, with `rh` holding a `rec&`, printed `[]` for every `h.r.s` read after the
+loop (found by Eldprov's early-free check, D114/D120). Item 17 builds `r` where what keeps it is, a new value each turn,
+so the struct itself lived on; but early freeing (compiler/free.olang, `endsHere`) took `r` for a constructor's
+instance that its block's end lets go of (`madeLocal`, gap 22) and released its text's part region as the turn ended.
+`endsHere` asked only whether the read-only references given to calls were kept (`RefAt`), and `rh`'s constructor
+keeps nothing itself: it hands the reference back in its value, which `hs.Push` then keeps. That carried reference
+(`LocalUses.carried`, a Link) was not followed.
+
+`endsHere` now also asks `RefsKept.Kept`, the question the scope pass asks to place such a local: storage named past
+its block - escaping, handed back, given to a call keeping it, or carried in a value that is kept - lets go of none of
+its leaves at the block's end. Nothing is reference counted: the leaves are reclaimed with the region the struct
+lives in. Checks' `o17ownturnstruct` had held the wrong output (`recs  (12345)`) in compiler/goldens/run.txt since
+item 17, as the stored output was captured from the wrong run; it and `o17ownturnvec`/`o17ownturnwalk` now exit 1 on a
+wrong result, so a golden can no longer take one in, and `o17ownturntext` (with its Eldprov claims) holds the shape.
