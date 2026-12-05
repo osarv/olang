@@ -253,7 +253,7 @@ fn sortByPositions<T ? E>(a mut Array<T>&, less fn&(x T, y T) Bool ? E) ? E {
         for lo + block < n {
             hi I64 = lo + 2 * block
             if hi > n: hi = n
-            try sortMerge(a, lo, lo + block, hi, less)
+            try sortMerge(a, lo, lo + block, hi, less, 64)
             lo = hi
         }
         block = block * 2
@@ -402,8 +402,20 @@ fn sortSwap<T>(a mut Array<T>&, i I64, j I64) {
     a[j].occupy(t)
 }
 
-# merges the sorted runs a[lo:m] and a[m:hi] in place (SymMerge)
-fn sortMerge<T ? E>(a mut Array<T>&, lo I64, m I64, hi I64, less fn&(x T, y T) Bool ? E) ? E {
+# merges the sorted runs a[lo:m] and a[m:hi] in place (SymMerge). Each call halves the range it recurses into, so
+# depth 64 is never reached for any length; the stack stays bounded by it all the same (Eldprov's D232), with a plain
+# insertion merge where it runs out
+fn sortMerge<T ? E>(a mut Array<T>&, lo I64, m I64, hi I64, less fn&(x T, y T) Bool ? E, depth I64) ? E {
+    if depth <= 0 {
+        for k in range m, hi {
+            j I64 = k
+            for j > lo and try less(a[j], a[j - 1]) {
+                sortSwap(a, j, j - 1)
+                j--
+            }
+        }
+        return
+    }
     if m - lo == 1 {
         i I64 = m
         j I64 = hi
@@ -443,8 +455,8 @@ fn sortMerge<T ? E>(a mut Array<T>&, lo I64, m I64, hi I64, less fn&(x T, y T) B
     }
     end I64 = n - start
     if start < m and m < end: sortRotate(a, start, m, end)
-    if lo < start and start < mid: try sortMerge(a, lo, start, mid, less)
-    if mid < end and end < hi: try sortMerge(a, mid, end, hi, less)
+    if lo < start and start < mid: try sortMerge(a, lo, start, mid, less, depth - 1)
+    if mid < end and end < hi: try sortMerge(a, mid, end, hi, less, depth - 1)
 }
 
 # swaps the runs a[lo:m] and a[m:hi]
