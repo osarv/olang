@@ -18,8 +18,11 @@ if TargetOs != "windows" {
     import sysstat "sys/stat.h"
     import syswait "sys/wait.h"
     import csignal "signal.h"
-    import mman "sys/mman.h"
     import cpoll "poll.h"
+}
+# memfd_create's header: read only where memfd() calls it (Android makes the system call itself, macOS has none)
+if TargetOs != "windows" and TargetOs != "android" and TargetOs != "macos" {
+    import mman "sys/mman.h"
 }
 # eventfd and pidfd_open, which a wait in poll(2) needs: Linux's (and Android's) alone
 if TargetOs == "linux" or TargetOs == "android" {
