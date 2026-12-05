@@ -4415,12 +4415,13 @@ expression starts) and what failed:
 | the operation | where it stops | prints |
 |---|---|---|
 | an index `base[index]` of an array, a slice's base or text (E16), read or written | `index` outside `[0, base.Len())` | `index out of range` |
+| a Vec's position given to `At` or `SetAt` (`v[i]`, `v[i] = x`, E31), `Ref` or `RefMut` | `i` outside `[0, v.Len())`, the count, though the buffer holds room past it | `index out of range` |
 | an integer `/`, `%`, `/=` or `%=` (E6a) | a zero divisor | `division by zero` |
 | the same, of a signed type | the least value divided by `-1` | `division overflows: the least value by -1` |
 | `<<`, `>>`, `<<=` or `>>=` (E8a) | an amount outside `[0, w)`, `w` the shifted operand's width | `shift amount outside the width` |
 
 Only an operation the program writes is checked: an index the language makes - a `for ... in` walk (S9), a
-comprehension (E27), a lane operation (E39), an array pattern (S13h), a type's `At` (E31) - and a lane operation's `/`,
+comprehension (E27), a lane operation (E39), an array pattern (S13h), a type's `At` (E31) other than the prelude Vec's (above) - and a lane operation's `/`,
 `%` and shifts are never checked, in any build. A **release build** - `build`, `run`, scripting mode (B3g), the prompt and the kernel without `-checked`, `-quick`,
 `-library`, `compile` without `-debug` - checks none of them and costs nothing for them: the operations are undefined
 there, as E6a, E8a and E16 say. `-checked` beside `-debug`, or given to `test`, is allowed and says nothing more (those builds are checked already). A checked build changes no program's meaning: what it stops is undefined in a release

@@ -6554,6 +6554,37 @@ fn quietArg(x typed.Expr&) Bool {
     }
 }
 
+# E16g: in a checked build a Vec's position given to the prelude's At, SetAt, Ref or RefMut (`v[i]`, `v[i] = x`,
+# `v.Ref(i)`) is tested against the count where the call is written - the buffer's room past it holds no element, and
+# the index the callee writes into its buffer is tested only against the room. A release build tests nothing (E16)
+fn (ln mut lowering&) vecIndexCheck(c typed.Call&, args mir.Range, fty types.TypeId, sp source.Span) {
+    b := typed.CalleeBody(c)
+    if b < 0 or b >= ln.L.Bodies.Len() or args.N < 2: return
+    of := ln.L.Bodies[b].Of
+    if of != typed.BodyOf.Fn: return
+    p :~ ln.L.P
+    fi := p.InstanceFn(of.instance)
+    m := p.FnModule(fi)
+    if m < 0 or m >= p.L.Mods.Len() or p.L.Mods[m].Identity != "std/prelude/vec": return
+    nm :~ p.L.Names.Text(p.FnDecl(fi).Name)
+    if not (nm == "At" or nm == "SetAt" or nm == "Ref" or nm == "RefMut"): return
+    t :~ ln.T
+    ps :~ t.Items(t.Params(fty))
+    if ps.Len() < 2 or not t.IsRef(ps[0]): return
+    fns := p.FieldNames(t.Plain(t.Repr(t.Referent(ps[0]))))
+    nf := -1
+    for j in range fns.Len() {
+        if p.L.Names.Text(fns[j]) == "n": nf = j
+    }
+    if nf < 0: return
+    recv := ln.local(ln.F.Ops[I64(args.At)], ps[0], sp)
+    n := mir.Operand.Copy(ln.mk(ln.with(ln.with(pl(mir.Base.Local(recv)), mir.Proj.Deref), mir.Proj.Field(nf))))
+    u := types.TypeId(10)   # U64: a negative position is past every count
+    iu := ln.prim(typed.PrimOp.Convert, u, Array<mir.Operand>[ln.asI64(ln.F.Ops[I64(args.At) + 1], ps[1], sp)], sp)
+    nu := ln.prim(typed.PrimOp.Convert, u, Array<mir.Operand>[n], sp)
+    ln.check(ln.prim(typed.PrimOp.Lt, types.BoolT, Array<mir.Operand>[iu, nu], sp), typed.Check.Abort, mir.ExitKind.IndexBounds, OutOfBounds, sp)
+}
+
 fn (ln mut lowering&) call(c typed.Call&, ty types.TypeId, sp source.Span) mir.Operand {
     t :~ ln.T
     if c.Zero and c.Args.Len() == 0: return ln.zero(ty, sp, c.Site)
@@ -6562,6 +6593,7 @@ fn (ln mut lowering&) call(c typed.Call&, ty types.TypeId, sp source.Span) mir.O
     if ln.freeing and callee == mir.Callee.Fn: ln.handPre(c)
     args := ln.args(c, callee, fty)
     if ln.dead: return mir.Operand.None
+    if ln.L.Checked and callee == mir.Callee.Fn: ln.vecIndexCheck(c, args, fty, sp)
     match callee {
         case mir.Callee.Dispatch(_, k, dty) { callee = mir.Callee.Dispatch(ln.F.Ops[I64(args.At)], k, dty) }
         case _ { }
