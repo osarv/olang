@@ -5759,9 +5759,13 @@ fn (ln mut lowering&) args(c typed.Call&, callee mir.Callee, ty types.TypeId) mi
         # (a by-value parameter only where its callee writes nothing of it - one it writes is its own copy, never the
         # caller's storage read where it stands, D9a; what it stores of it is copied there, QCE)
         byValue := i < ps.Len() and not t.IsRef(ps[i])
-        if reads and i < ps.Len() and not (t.IsRef(ps[i]) and (t.PermOf(ps[i]) & types.Writable) != 0) and (not byValue or not ln.L.writesParam(body, i)) {
+        # (a unique value given by value is moved, T13b: the callee may hand it on - Push stores it - so it is never only
+        # read where it stands, and a view it holds is copied where the call's obligations put it, not into the
+        # statement's block: `v.Push(Res("r" + $k))` in a loop, under -free late, held text the turn's scope released)
+        moved := byValue and t.Unique(ps[i])
+        if not moved and reads and i < ps.Len() and not (t.IsRef(ps[i]) and (t.PermOf(ps[i]) & types.Writable) != 0) and (not byValue or not ln.L.writesParam(body, i)) {
             ln.readHere(a, c if plain else null)
-        } else if byValue and not task and ln.unviewedArg(body, ty, i) {
+        } else if not moved and byValue and not task and ln.unviewedArg(body, ty, i) {
             # (gap 22, review4's c2: nor is one for a by-value parameter the callee preserves and hands back no view of,
             # whatever its result holds - `v[i] = plus(v[i], 1)`: the result is storage of its own, the argument dead
             # once the call returns; its window the whole statement)

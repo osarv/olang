@@ -1,0 +1,26 @@
+# check: fail error[M19g]: 'ob' holds a view of 'v' taken before 'v' may have grown
+# M19g in a program importing std/os: its Windows and macOS externs are unknown names in a Linux build, said in a branch
+# never taken and never reported - they left every such program's views unjudged (Eldprov's adversarial round 2,
+# weakgrow: weak references into a Vec read after it grew)
+import "std/io"
+import "std/os"
+
+type Node struct(name String) { name }
+type Obs struct(w weak Node?&) { w }
+
+fn main() {
+    n := os.Args().Len()
+    v := Vec<Node>()
+    for k in range 4: v.Push(Node("n" + $k))
+    ob := Vec<Obs>()
+    for k in range n {
+        if k < v.Len(): ob.Push(Obs(v.Ref(k)))
+    }
+    for k in range 50: v.Push(Node("z" + $k))
+    out := ""
+    for o in ob {
+        w Node?& = o.w
+        if w is not null { out = out + w.name + "," } else { out = out + "null," }
+    }
+    io.PutLn(out)!
+}

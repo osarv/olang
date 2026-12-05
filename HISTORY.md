@@ -44755,3 +44755,34 @@ The check is the compiler's instead: lowering a call of the prelude's `At`, `Set
 build (lower.vecIndexCheck) tests the position against the Vec's `n` where the call is written, so the failure is
 printed at the program's `v[i]`, not inside vec.olang. A release build lowers nothing new: the same code as before.
 Checks' checkedbuild holds it (fixtures/checkedbuild/vecpast.olang).
+
+## 2026-12-05: a handle a function builds from its parameter is not made for the place it is stored in (O8d; a bug, found by Eldprov's early-freeing check, olfree bad6)
+
+A handle - a struct of one reference, as std/list's List is - stored into a sole place counts as made for it when the
+call giving it builds it, and the place's let-go then releases what its reference names. free.handleViews refused a
+constructor call whose instance's reference is one of its parameters (`Box(t)`), but not an ordinary function doing the
+same (`fn Box.box(s String&) Box { return Box(s) }`): a Map<I64, Box>'s value place was decided sole, so
+`m.Put(0, Box.box(t))` in a loop let go of the old Box by releasing `t`'s storage, which a Vec<Box> still held - a
+crash under -sanitize, valgrind's read in __olang_region_drop, and garbage in a release build once the memory was
+reused. handleViews now asks the same of any callee: a parameter it stores into the handle type's field place
+(parStored, which follows calls) makes the place keep. Checks' o8dhandlecall holds it.
+
+## 2026-12-05: M19g judged in programs importing std/os (a bug, found by Eldprov's adversarial round 2)
+
+M19g's views are judged only on a program that checked cleanly: interp.Analyze compared the firm diagnostics before
+and after its last round. std/os declares Windows' `_putenv_s` and macOS's `_NSGetExecutablePath` under
+`if TargetOs == ...`, and on Linux the names resolver says B10 ("unknown name") where they are read under a condition -
+in a branch the build drops, so never reported, but counted. Every program importing std/os was taken for one with
+errors and none of its views was judged: weak references into a Vec taken in a loop and read after fifty Pushes
+compiled, and read retired storage (weakgrow). Diagnostics.Firm leaves out what a dropped branch holds, as the writer
+does. Checks' m19gwithos holds it; the compiler and std build under the judgement unchanged.
+
+## 2026-12-05: a unique value given by value is never only read where it stands (T13b; a bug under -free late, found by Eldprov's adversarial round 2)
+
+args() marked every argument for a by-value parameter its callee does not write as read where it stands (D9h's
+readHere), so a constructor's instance viewing a text built in a loop's turn - `v.Push(Res("r" + $k))`, Res unique -
+was copied into the turn's block. A unique value is moved by a by-value parameter (T13b) and Push stores it: the Vec
+held the copy, and the turn's close released its text. Early freeing hid it (its regions decide the constructor's
+instance fresh, no copy made); `-free late`, and a module compiled alone, printed `r3x1 r3x15` for `r1x5 r2x10`, the
+scope sanitizer naming the use. A unique by-value argument is now never readHere's: its copy goes where the call's
+obligations put it. Checks' uniquepushlate holds it.

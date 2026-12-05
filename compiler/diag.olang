@@ -436,8 +436,26 @@ fn (d Diagnostics&) Count() I64 { return d.records.Len() }
 # how many warnings interpret has said (B3e) - Forget's second mark: a check done again says its own
 fn (d Diagnostics&) WarnCount() I64 { return d.warns.Len() }
 
-# how many diagnostics there are but those said only alone (ErrorAlone)
-fn (d Diagnostics&) Firm() I64 { return d.records.Len() - d.alone.Len() }
+# how many diagnostics there are but those said only alone (ErrorAlone) and those a branch not taken holds, which are
+# never reported (Drop) - std/os's Windows and macOS externs, unknown names in a Linux build, are no reason to judge
+# nothing more of a program (M19g's views were left unjudged in every program importing std/os)
+fn (d Diagnostics&) Firm() I64 {
+    n := d.records.Len() - d.alone.Len()
+    for i in range d.records.Len() {
+        if d.inDropped(d.records[i].group) and not (i in d.alone): n--
+    }
+    return n
+}
+
+# whether group g, or a group it is inside, was dropped: what it holds is never reported
+fn (d Diagnostics&) inDropped(group I64) Bool {
+    g := group
+    for g >= 0 and g < d.groupState.Len() {
+        if d.IsDropped(g): return true
+        g = d.groupParent[g]
+    }
+    return false
+}
 
 # forgets every diagnostic reported since Count gave mark, and the notes on them - a step done again from the start
 # (the checker's attempts, R1a) - and the warnings said since WarnCount gave warned
