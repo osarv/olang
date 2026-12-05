@@ -316,7 +316,7 @@ fn (c Config&) FnAttrs() String {
 # machine, its CPU (which macros say), and _GNU_SOURCE - glibc's whole interface, as most Linux C programs declare it
 fn (c Config&) CFlags() Vec<String&> {
     out Vec<String&>
-    if c.Target.Foreign {
+    if c.Target.Foreign or c.Target.Os == "windows" {     # B12f: mingw-w64's triple on Windows too, never clang's default (MSVC)
         out.Push($"--target=" + $c.Target.Triple)
         c.sysroot(out)
     }
@@ -346,7 +346,7 @@ fn (c Config&) sysroot(out mut Vec<String&>&) {
 # -O3 with full LTO
 fn (c Config&) ModeFlags() Vec<String&> {
     out Vec<String&>
-    if c.Target.Foreign {
+    if c.Target.Foreign or c.Target.Os == "windows" {     # B12f: mingw-w64's triple on Windows too, never clang's default (MSVC)
         out.Push($"--target=" + $c.Target.Triple)
         c.sysroot(out)
     }

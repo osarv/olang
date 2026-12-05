@@ -922,7 +922,11 @@ fn ReadLink(path String&) String& ? Error {
 # "path" made absolute, with every symbolic link, "." and ".." resolved - what it really names, which must exist
 fn RealPath(path String&) String& ? Error {
     p := $path + "\0"
-    return try copyOut(fn(buf mut Array<U8>&) I64 { return __olang_realpath(p, buf, buf.Len()) }, path)
+    got := try copyOut(fn(buf mut Array<U8>&) I64 { return __olang_realpath(p, buf, buf.Len()) }, path)
+    # B12f: Windows' _fullpath writes "\", olang's paths are written with "/" (which Windows takes too), so a path made
+    # here compares with one joined by filepath
+    if TargetOs == "windows": return got.Replace("\\", "/")
+    return got
 }
 
 # the directory the program is working in, as an absolute path

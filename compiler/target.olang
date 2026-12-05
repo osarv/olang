@@ -430,6 +430,9 @@ fn Target.ResolveOn(spec String&, clang String&, interpreting Bool, hostOs Strin
         if not interpreting or not t.withoutClang(cpu, cpuFlags()): try refuse(d, msgs.TargetNoClang(spec))
         return t
     }
+    # B12f: on Windows the probe asks for mingw-w64's triple, never clang's default there (MSVC, whose headers and
+    # layouts olang does not build against)
+    if triple == "" and t.Os == "windows": triple ~ "x86_64-w64-windows-gnu"
     # the probe: one empty C function compiled to IR for the target, whose attributes say what clang made of it
     args Vec<String&>
     args.Push(cc)
