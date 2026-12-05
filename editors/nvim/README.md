@@ -3,7 +3,7 @@
 A plugin directory: put it on the runtime path and `.olang` files (and scripts beginning `#!/usr/bin/env olang`) get
 
 - syntax highlighting (`syntax/olang.vim`) - keywords, types, literals, `#` and `## ... ##` comments, rule names; olang's own palette, the interpreter's too, readable on a dark background with no dark blue or black (`let g:olang_palette = 0` keeps your colorscheme's);
-- indentation as `olang format` writes it (four spaces), `#` comments for `gc`;
+- indentation as `olang format` writes it (four spaces; `indent/olang.lua`): Enter starts a new statement at the same indent, one level deeper after a line that leaves a `{`, `(` or `[` open, one back for a line starting with `}`, `)` or `]` (re-indented as you type it) - nothing hangs on a missing `;`; `#` comments for `gc`;
 - `:make` through the compiler (`compiler/olang.vim`: `olang compile %` and an `errorformat` for its one-row
   diagnostics, `path:line:col: error[RULE]: headline`, with their `note:` and `help:` rows), so `:copen` lists them;
 - `K` on a rule name in a diagnostic or a comment (`T6b`) shows that rule of the specification (`olang explain`);
