@@ -6578,11 +6578,10 @@ fn (ln mut lowering&) vecIndexCheck(c typed.Call&, args mir.Range, fty types.Typ
     }
     if nf < 0: return
     recv := ln.local(ln.F.Ops[I64(args.At)], ps[0], sp)
-    n := mir.Operand.Copy(ln.mk(ln.with(ln.with(pl(mir.Base.Local(recv)), mir.Proj.Deref), mir.Proj.Field(nf))))
-    u := types.TypeId(10)   # U64: a negative position is past every count
-    iu := ln.prim(typed.PrimOp.Convert, u, Array<mir.Operand>[ln.asI64(ln.F.Ops[I64(args.At) + 1], ps[1], sp)], sp)
-    nu := ln.prim(typed.PrimOp.Convert, u, Array<mir.Operand>[n], sp)
-    ln.check(ln.prim(typed.PrimOp.Lt, types.BoolT, Array<mir.Operand>[iu, nu], sp), typed.Check.Abort, mir.ExitKind.IndexBounds, OutOfBounds, sp)
+    # (the count read into a local of its own and the test signed, `0 <= i` then `i < n`: as an index test reads,
+    # so a checker of the program's tests - Eldprov's eldcheck - follows it as it follows one)
+    n := ln.local(mir.Operand.Copy(ln.mk(ln.with(ln.with(pl(mir.Base.Local(recv)), mir.Proj.Deref), mir.Proj.Field(nf)))), mir.I64T, sp)
+    ln.bounds(ln.asI64(ln.F.Ops[I64(args.At) + 1], ps[1], sp), mir.Operand.Copy(mir.Lvalue.L(n)), false, typed.Check.Abort, mir.ExitKind.IndexBounds, sp)
 }
 
 fn (ln mut lowering&) call(c typed.Call&, ty types.TypeId, sp source.Span) mir.Operand {
