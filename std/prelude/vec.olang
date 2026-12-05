@@ -115,7 +115,7 @@ fn (v mut Vec<T>&) Reserve(n I64) {
 }
 
 # the element at position i - "v[i]" (E31). Unchecked, as an array index is (E16): "try v.Get(i)" checks it
-fn (v Vec<T>&) At(i I64) T { return v.data[i] }
+fn (v Vec<T>&) At(i I64) T { return v.data[:v.n][i] }
 
 # the element at position i, failing with OUT_OF_RANGE where i is no position - "v[i]" checked, as an array's Get is
 # (E16d)
@@ -126,13 +126,13 @@ fn (v Vec<T>&) Get(i I64) T ? VecError.OutOfRange {
 
 # the element at position i where the Vec holds it, read with no copy made - "vv[i]" gives a copy. Unchecked, as At is;
 # good until the Vec grows or loses it, as a view is (View)
-fn (v Vec<T>&) Ref(i I64) T& { return v.data[i] }
+fn (v Vec<T>&) Ref(i I64) T& { return v.data[:v.n][i] }
 
 # ...writable, to change in place - "vv.RefMut(i).Push(x)" for a Vec of Vecs
-fn (v mut Vec<T>&) RefMut(i I64) mut T& { return v.data[i] }
+fn (v mut Vec<T>&) RefMut(i I64) mut T& { return v.data[:v.n][i] }
 
 # replaces the element at position i - "v[i] = x" (E31), unchecked as At is
-fn (v mut Vec<T>&) SetAt(i I64, x T) { v.data[i] = x }
+fn (v mut Vec<T>&) SetAt(i I64, x T) { v.data[:v.n][i] = x }
 
 # the first element - failing with Empty when there is none, as Map.Get fails on a missing key
 fn (v Vec<T>&) First() T ? VecError.Empty {

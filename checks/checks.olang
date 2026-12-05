@@ -3636,6 +3636,13 @@ fn checkedbuild(r mut report&) ? Failed {
                  outOf(dir).StartsWith("release.olang:10:20: index out of range\n"), "the debug build out of range", dir)
     try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" release.olang a b c > out.txt 2>&1") != 0 and
                  outOf(dir).StartsWith("release.olang:10:20: index out of range\n"), "interpret out of range", dir)
+    # a Vec's index is checked against its count, not its buffer's room (v[i], SetAt, Ref, RefMut)
+    try r.expect(sh(dir, "\"$OLANG\" build -checked vecpast.olang > out.txt 2>&1 && ./build/vecpast.checked > out.txt 2>&1") == 0 and
+                 outOf(dir) == "7\n8\n", "a Vec index in range, checked", dir)
+    for w in Array<String&>["a", "a b"] {
+        try r.expect(sh(dir, "./build/vecpast.checked " + $w + " > out.txt 2>&1") != 0 and outOf(dir).Contains("index out of range\n")
+                     "a Vec index past its count but inside its buffer, checked", dir)
+    }
 }
 
 test "tests that fail on purpose, and where an error went" { assert passed("testends") }

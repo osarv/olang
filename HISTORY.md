@@ -44743,3 +44743,11 @@ its leaves at the block's end. Nothing is reference counted: the leaves are recl
 lives in. Checks' `o17ownturnstruct` had held the wrong output (`recs  (12345)`) in compiler/goldens/run.txt since
 item 17, as the stored output was captured from the wrong run; it and `o17ownturnvec`/`o17ownturnwalk` now exit 1 on a
 wrong result, so a golden can no longer take one in, and `o17ownturntext` (with its Eldprov claims) holds the shape.
+
+## 2026-12-05: a checked build tests a Vec's index against its count (E16g; a bug, found by Eldprov's memory part 7)
+
+`Vec.At`, `SetAt`, `Ref` and `RefMut` indexed the Vec's buffer (`v.data[i]`), so a checked build tested the index
+against the buffer's room, not the count: `v.Reserve(16); v.Push(7); v[1]` read a slot holding no element and went on.
+Each now indexes `v.data[:v.n]`: a release build checks nothing (the slice is free and the index unchecked, the same
+machine code), a checked build stops with `index out of range` at an index outside `[0, v.Len())` - printed at
+vec.olang's line, as the test is the library's. Checks' checkedbuild holds it (fixtures/checkedbuild/vecpast.olang).

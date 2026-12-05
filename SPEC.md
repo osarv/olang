@@ -4415,6 +4415,7 @@ expression starts) and what failed:
 | the operation | where it stops | prints |
 |---|---|---|
 | an index `base[index]` of an array, a slice's base or text (E16), read or written | `index` outside `[0, base.Len())` | `index out of range` |
+| a Vec's index `v[i]` (E31: `At`, `SetAt`) or `v.Ref(i)`, `v.RefMut(i)` | `i` outside `[0, v.Len())`, the count, though the buffer holds room past it | `index out of range` (at std/prelude/vec.olang's line) |
 | an integer `/`, `%`, `/=` or `%=` (E6a) | a zero divisor | `division by zero` |
 | the same, of a signed type | the least value divided by `-1` | `division overflows: the least value by -1` |
 | `<<`, `>>`, `<<=` or `>>=` (E8a) | an amount outside `[0, w)`, `w` the shifted operand's width | `shift amount outside the width` |
