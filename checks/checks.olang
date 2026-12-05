@@ -357,6 +357,7 @@ fn runCase(name String&) String& {
         if f == "-sanitize": san = true
     }
     if san: bin ~ $bin + ".san"
+    if flags.Contains("-free late"): bin ~ $bin + ".late"         # (B18b: last, as build.modeSuffix writes it)
     if check.Eq("run") {
         # another architecture's program is run by olang run, through its emulator (B12a; scripting mode runs on this
         # machine alone)
