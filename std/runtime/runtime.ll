@@ -2837,10 +2837,8 @@ run:
   ; done flag below, under the lock that orders it for the joiner (P8)
   %rv = call ptr %fn(ptr %env)
   %rc = ptrtoint ptr %rv to i64
-  ; T19b: the payload its error carries, if any, kept with it
+  ; T19b: the payload its error carries, if any, kept with it - stored below with the error, under the task lock
   %prec = call ptr @__olang_errpay_taken()
-  %precp = getelementptr %olang.task, ptr %tk, i32 0, i32 4
-  store ptr %prec, ptr %precp
   ; O8b: a worker about to park keeps at most a batch of its pool (1MB), the rest going where every thread can take
   ; it - before the task is reported finished, so that what the task gave back is there for whoever its join lets
   ; go on. Not a worker about to retire (P1f), which gives its pool back to the system instead: the load that made
@@ -2857,6 +2855,8 @@ done:
   call i32 @pthread_mutex_lock(ptr @__olang_task_lock)
   %ep = getelementptr %olang.task, ptr %tk, i32 0, i32 3
   store i64 %rc, ptr %ep
+  %precp = getelementptr %olang.task, ptr %tk, i32 0, i32 4
+  store ptr %prec, ptr %precp
   %dp = getelementptr %olang.task, ptr %tk, i32 0, i32 1
   store i64 1, ptr %dp
   call i32 @pthread_cond_broadcast(ptr @__olang_task_cv)
