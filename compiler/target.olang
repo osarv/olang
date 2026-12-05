@@ -242,12 +242,32 @@ fn executable(name String&) Bool { return whereIs(name) != "" }
 # the file a command's name runs - a path, or a name found on PATH as the system finds it - "" where there is none
 # this process may run
 fn whereIs(name String&) String {
+    if TargetOs == "windows": return whereIsWindows(name)
     if name.Contains("/") { return $name if unistd.access($name + "\0", unistd.X_OK) == 0 else "" }
     path :~ try os.Env("PATH") catch default ""
     dirs :~ path if path != "" else "/usr/local/bin:/usr/bin:/bin"
     for dir in dirs.Split(":") {
         cand := $dir + "/" + $name if dir != "" else $name
         if unistd.access($cand + "\0", unistd.X_OK) == 0: return cand
+    }
+    return ""
+}
+
+# B12f: on Windows PATH's directories are joined by ";", a program's file ends in ".exe" when its name does not say
+# so, a path may be written with "\\" or "/", and access(2) knows no X_OK (MSVCRT refuses it), so being there is enough
+fn whereIsWindows(name String&) String {
+    exts := Array<String&>[".exe", ""]
+    if name.Contains("/") or name.Contains("\\") {
+        for ext in exts { if unistd.access($name + ext + "\0", 0) == 0: return $name + ext }
+        return ""
+    }
+    path :~ try os.Env("PATH") catch default ""
+    for dir in path.Split(";") {
+        if dir == "": continue
+        for ext in exts {
+            cand := $dir + "\\" + $name + ext
+            if unistd.access($cand + "\0", 0) == 0: return cand
+        }
     }
     return ""
 }
