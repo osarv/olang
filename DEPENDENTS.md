@@ -385,7 +385,7 @@ syntax files take any byte inside a comment or a literal and need no change.
 
 ## The editors
 
-`editors/nvim/syntax/olang.vim` (keywords and types), `ftplugin/olang.lua` (indent 4, comments `#`),
+`editors/nvim/syntax/olang.vim` (keywords and types), `ftplugin/olang.lua` (indent 4, comments `#`), `indent/olang.lua` with `lua/olang/indent.lua` (the indent rule),
 `lua/olang/init.lua` (format and LSP commands), `compiler/olang.vim` (makeprg `olang compile %` and errorformat: the diagnostic row
 format `path:line:col: error[RULE]: message` of B11), `ftdetect/olang.lua`, `editors/README.md`, `editors/nvim/README.md`.
 A change to the diagnostic row format, a mode name used there, or a keyword touches all of them. `make release` packs
