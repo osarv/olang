@@ -44743,3 +44743,15 @@ its leaves at the block's end. Nothing is reference counted: the leaves are recl
 lives in. Checks' `o17ownturnstruct` had held the wrong output (`recs  (12345)`) in compiler/goldens/run.txt since
 item 17, as the stored output was captured from the wrong run; it and `o17ownturnvec`/`o17ownturnwalk` now exit 1 on a
 wrong result, so a golden can no longer take one in, and `o17ownturntext` (with its Eldprov claims) holds the shape.
+
+## 2026-12-05: a checked build tests a Vec's index against its count (E16g; a bug, found by Eldprov's memory part 8)
+
+`Vec.At`, `SetAt`, `Ref` and `RefMut` index the Vec's buffer (`v.data[i]`), so a checked build tested the index
+against the buffer's room, not the count: `v.Reserve(16); v.Push(7); v[1]` read a slot holding no element and went on.
+A first fix in std (`v.data[:v.n][i]`, PR 26) was dropped: the seed compiler refused it (T25c), and the slice made
+`for x in v` copy every element it reads - D9h's no-copy walk is a read of `At`'s result where it stands, which a
+slice's element is not - so a Vec of 200 structs of 100,000 numbers each grew from 209 MB to 1.2 GB over five walks.
+The check is the compiler's instead: lowering a call of the prelude's `At`, `SetAt`, `Ref` or `RefMut` in a checked
+build (lower.vecIndexCheck) tests the position against the Vec's `n` where the call is written, so the failure is
+printed at the program's `v[i]`, not inside vec.olang. A release build lowers nothing new: the same code as before.
+Checks' checkedbuild holds it (fixtures/checkedbuild/vecpast.olang).

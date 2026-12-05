@@ -1,0 +1,18 @@
+# E16g: a checked build stops on a Vec index at or past the count, though the buffer holds room there (Reserve)
+import "std/os"
+
+type Pt struct(X I64) { X }
+
+fn main() {
+    v := Vec<I64>()
+    v.Reserve(16)
+    v.Push(7)
+    i := os.Args().Len() - 1
+    if i == 2: v[i] = 8
+    Println(v[i])
+    ps := Vec<Pt>()
+    ps.Reserve(16)
+    ps.Push(Pt(8))
+    r :~ ps.Ref(i)
+    Println(r.X)
+}
