@@ -3986,6 +3986,61 @@ done:
   ret void
 }
 
+; O8d: the region two of an owner's anchors name together (a and b each one's __olang_region_home, or null where it
+; holds no storage): the other where one is null; the outer where one is inside the other (a field given a value of
+; its own after it was built: `out.F = c.G` copies into a region made inside the value's, its other fields where the
+; value was built); else the nearest region both are inside; else a, as one anchor alone names it. So a value whose
+; anchors are in different regions is kept and released as a whole, never by its first anchor's region alone
+define ptr @__olang_region_join(ptr %a, ptr %b) {
+entry:
+  %anull = icmp eq ptr %a, null
+  br i1 %anull, label %retb, label %chkb
+chkb:
+  %bnull = icmp eq ptr %b, null
+  %same = icmp eq ptr %a, %b
+  %easy = or i1 %bnull, %same
+  br i1 %easy, label %reta, label %outer
+outer:
+  %x = phi ptr [ %a, %chkb ], [ %xp, %nextx ]
+  br label %inner
+inner:
+  %y = phi ptr [ %b, %outer ], [ %yp, %nexty ]
+  %hit = icmp eq ptr %y, %x
+  br i1 %hit, label %found, label %ylook
+ylook:
+  %yh = load ptr, ptr %y
+  %yreg = icmp eq ptr %yh, @__olang_region_chunk
+  br i1 %yreg, label %yup, label %xstep
+yup:
+  %ypp = getelementptr %olang.region, ptr %y, i32 0, i32 4
+  %yp = load ptr, ptr %ypp
+  %ynull = icmp eq ptr %yp, null
+  br i1 %ynull, label %xstep, label %nexty
+nexty:
+  br label %inner
+xstep:
+  %xh = load ptr, ptr %x
+  %xreg = icmp eq ptr %xh, @__olang_region_chunk
+  br i1 %xreg, label %xup, label %reta
+xup:
+  %xpp = getelementptr %olang.region, ptr %x, i32 0, i32 4
+  %xp = load ptr, ptr %xpp
+  %xnull = icmp eq ptr %xp, null
+  br i1 %xnull, label %reta, label %xisreg
+xisreg:
+  %xph = load ptr, ptr %xp
+  %xpreg = icmp eq ptr %xph, @__olang_region_chunk
+  br i1 %xpreg, label %nextx, label %reta
+nextx:
+  br label %outer
+found:
+  ret ptr %x
+retb:
+  ret ptr %b
+reta:
+  ret ptr %a
+}
+
 ; O8d: an owner's value built in region r, a its anchors' region (__olang_region_home of the first one naming one): r
 ; kept where a is r, else released - but where a is a region made inside r (a callee building where its result goes made
 ; a region of its own there for a part, `Box(build(i), i)` returned: the value is in that one, r holds nothing of it),

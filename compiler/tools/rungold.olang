@@ -81,7 +81,8 @@ fn headerLine(text String&, prefix String&) String {
     return ""
 }
 
-# the program a case's flags name its binary as: -debug, -race and -sanitize each add a word (checks/checks.olang)
+# the program a case's flags name its binary as: -debug, -race, -sanitize and -free late each add a word
+# (checks/checks.olang)
 fn binaryOf(base String&, flags String&) String {
     bin := $base
     for f in toolkit.Fields(flags) {
@@ -89,8 +90,9 @@ fn binaryOf(base String&, flags String&) String {
         if f == "-race": bin = $bin + ".race"
     }
     for f in toolkit.Fields(flags) {
-        if f == "-sanitize": return $bin + ".san"
+        if f == "-sanitize": bin = $bin + ".san"
     }
+    if flags.Contains("-free late"): bin = $bin + ".late"   # (B18b: last, as build.modeSuffix writes it)
     return bin
 }
 
@@ -127,5 +129,6 @@ test "a case's binary is named for its flags" {
     assert binaryOf("x", "") == "x"
     assert binaryOf("x", "-debug -sanitize") == "x.debug.san"
     assert binaryOf("x", "-sanitize -define A=1") == "x.san"
+    assert binaryOf("x", "-free late") == "x.late"
     assert headerLine("# check: run\n# flags: -debug\n", "# flags: ") == "-debug"
 }

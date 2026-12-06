@@ -5267,9 +5267,10 @@ fn (fe mut fnEm&) newValue(s mir.ScopeRef, x mir.Operand, ty types.TypeId) Strin
     return p
 }
 
-# O8d: the region an owner's value at `at` (of type ty, types.Anchors) is built in: the region the first of its anchors
-# holding storage names - each one's found while all are live - else null. An owner's anchor in a part region (an array
-# it grew while it was built, O8f) names the region that one is a kid of (__olang_region_home)
+# O8d: the region an owner's value at `at` (of type ty, types.Anchors) is built in: the region its anchors holding
+# storage name together (__olang_region_join: the outer where one is inside another, a field given a value of its own
+# after the value was built) - each one's found while all are live - else null. An owner's anchor in a part region (an
+# array it grew while it was built, O8f) names the region that one is a kid of (__olang_region_home)
 fn (fe mut fnEm&) anchorRegion(at String&, ty types.TypeId) String {
     t :~ fe.E.T
     home := not t.OwnedPart(ty)
@@ -5278,6 +5279,7 @@ fn (fe mut fnEm&) anchorRegion(at String&, ty types.TypeId) String {
     r := "null"
     anchors := t.Anchors(ty)
     if t.OwnedPart(ty) { anchors.Push(Array<I64>(0)) }   # (an array place's value: its own one anchor)
+    if anchors.Len() > 1: fe.E.runtime("__olang_region_join")
     for i := anchors.Len() - 1, i >= 0, i-- {
         q :~ at
         qt := ty
@@ -5288,8 +5290,7 @@ fn (fe mut fnEm&) anchorRegion(at String&, ty types.TypeId) String {
         o := fe.objectPtr(fe.load(fe.ty(qt), q), qt)
         ri0 := fe.let("call ptr @__olang_region_or(ptr " + $o + ", ptr null)")
         ri := fe.let("call ptr @__olang_region_home(ptr " + $ri0 + ")") if home else ri0
-        some := fe.let("icmp ne ptr " + $ri + ", null")
-        r = fe.let("select i1 " + $some + ", ptr " + $ri + ", ptr " + $r)
+        r = ri if anchors.Len() == 1 else fe.let("call ptr @__olang_region_join(ptr " + $ri + ", ptr " + $r + ")")
     }
     return r
 }

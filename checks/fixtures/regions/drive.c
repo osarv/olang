@@ -3,7 +3,8 @@
    it is released, regions left in their scope closed with it, constant data and null naming none, and a million regions
    nested in one another closed with constant stack; and part regions (O8f): an array place's value released only
    where it is in one, found from its address - nothing for one built in a scope or another region, or an empty one -
-   and an owner's anchor in one read as part of the region it is a kid of. Linked with the runtime object "olang build -debug stub.olang"
+   and an owner's anchor in one read as part of the region it is a kid of, and the region several anchors name
+   together. Linked with the runtime object "olang build -debug stub.olang"
    builds, so the regions keep working apart from the analysis that has lowering make them (compiler/free.olang) */
 #include <stdint.h>
 #include <stdio.h>
@@ -15,6 +16,7 @@ void __olang_region_release(void *obj);
 void *__olang_region_make_part(void *parent);
 void __olang_region_release_part(void *obj, int64_t n);
 void *__olang_region_home(void *r);
+void *__olang_region_join(void *a, void *b);
 void *__olang_scope_alloc_a(void *scope, int64_t size, int64_t align);
 void __olang_scope_register_dtor(void *scope, void *instance, void *fn);
 void __olang_scope_close(void *scope);
@@ -102,6 +104,17 @@ int main(int argc, char **argv) {
         made(g2, 512, 8, 1);
         if (__olang_region_home(g) != owner || __olang_region_home(owner) != owner || __olang_region_home(g2) != g2) bad++;
         if (__olang_region_home(NULL) != NULL) bad++;
+        /* O8d: the region an owner's anchors name together - the other for null, the outer where one is inside the
+           other, the nearest region both are inside, else the first */
+        void *k1 = __olang_region_make(owner), *k2 = __olang_region_make(owner), *kk = __olang_region_make(k1);
+        void *apart = __olang_region_make(&s);
+        if (__olang_region_join(NULL, NULL) != NULL || __olang_region_join(NULL, owner) != owner) bad++;
+        if (__olang_region_join(owner, NULL) != owner || __olang_region_join(owner, owner) != owner) bad++;
+        if (__olang_region_join(k1, owner) != owner || __olang_region_join(owner, kk) != owner) bad++;
+        if (__olang_region_join(k1, k2) != owner || __olang_region_join(kk, k2) != owner) bad++;
+        if (__olang_region_join(kk, k1) != k1 || __olang_region_join(k1, kk) != k1) bad++;
+        if (__olang_region_join(k1, apart) != k1 || __olang_region_join(apart, kk) != apart) bad++;
+        if (__olang_region_join(g, k1) != owner) bad++;
         __olang_region_release(o); /* the owner's value released: its region and the part region in it */
         if (dtors != 4) bad++;
     }
