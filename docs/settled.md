@@ -1133,6 +1133,11 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   owner: its keys are built in the owner's region, which the slot release leaves them to. O23b is per instance for
   instances held in elements (2.4, wt-o23bi); through a reference held in a field, per declaration. The pin and per-value views rooted at a parameter, field or global:
   not built, kept so (the user, 2026-11-26).
+  From the let-go's side too (2026-12-06, Eldprov's arithmetic engine): a call writing through its receiver alone,
+  reaching nothing else, whose receiver is such a contained root, lets go only of the root's own storage - a viewer, or
+  a read in the statement, through a local that is not one of the root's names is not in use across it, whatever that
+  local views (a parameter's element included): `t :~ s.rows[r]` across `m.Push(t.C[k])` of a fresh `m` no longer keeps
+  every `Vec<Rat>`'s growth (free.instOwned).
   A let-go the compiler does not follow is a gap:
   `-memory` names it and `-memory -check` (B18a; `-check` alone in a build) fails the build on it. **Memory that does
   not grow (2026-11-28, the user: "this has to be a guarantee"; B18c):** `assert not main.Keeps` (any function's

@@ -44810,3 +44810,28 @@ seen - those build in part regions, whose home is the value's region - but the j
 fields around one built in place, owners held in another's fields; reassigned 1,200 times, the peak flat), and the
 regions fixture's drive.c (the join's cases on the runtime alone). No language change, no new cost but a call per
 anchor where an owner has more than one, at settles and let-goes.
+
+## 2026-12-06: condition 6 per value from the let-go's side (O8f; a gap, found by Eldprov's arithmetic engine)
+
+Eldprov's whole-number engine (proof/lia.olang) grew by ~50 KB a simplex pivot over a tableau of 3.5 KB: 98 MB after
+2,000 pivots, 13 GB on one of its cases before its author bounded the work. The pivot replaces tableau rows,
+`s.rows[q] = addScaled(...)`, and the replaced rows were never given back - with no row of -memory at the pivot. The
+cause was in another function: `explain(s Simplex&)` holds `t :~ s.rows[r]` across `m.Push(t.C[k])` of a fresh
+local `m`. A Vec's buffer is one place per declaration (`Vec<Rat>.0`), so the push's growth is a let-go of that place
+with a view of it in use, and condition 6 made the place keep for every value - every row's coefficient list in the
+program. Condition 6 per value (2.5, wt-perinst) did not help: it judges a viewer by its own root, and t's is a
+parameter. Removing explain, or copying the row instead of viewing it, made the pivot flat; a 60-line program of the
+shape (checks' freeing recvroot) went from 28 kB to 161 MB at 4,000 steps.
+
+The mirror of the rule is sound without a run-time mark: a call that writes through its receiver alone and reaches
+nothing else lets go only of storage the receiver reaches, and where the receiver is a contained root (instNames' own
+conditions: nothing of it escapes or is kept by a call, never moved out, its storage its own) that storage is the
+root's own. A local that is neither the root nor one of its second names - every value it is given shown by text naming
+none of them; the second names are closed over exactly that - never reads it, whatever else it views. So such a viewer
+is not in use across the call (free.instOnly), nor is a read in the call's statement through such a local: reads now
+record the local their place is reached through (`readVia`, viaOf). Built in free.olang (instOwned, instWritesRecv,
+instOnly); only calls with a receiver whose text is a candidate root's name ask, the body's uses found once a call
+does. recvroot passes under 8 MB, -free late, -sanitize and the evaluator. Not covered: lia's own explain still keeps,
+since `m` is lent to `Combo.Whole`, whose divisions (divMag writing results through `q`, `r` from values built of
+`d.L`) the reference analysis cannot show keep nothing of it - Eldprov copies the row there instead.
+

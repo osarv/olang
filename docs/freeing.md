@@ -756,6 +756,21 @@ element's or payload's buffer by a text naming neither (the review's p9c, p13mat
 candidates like any local (log, 2026-11-25). Where any condition fails the judgement is the declaration's, as before; a
 view read in the let-go's own statement is judged per declaration as before.
 
+**From the let-go's side (free.olang `instOwned`, `instWritesRecv`, `instOnly`; 2026-12-06).** The rule above asks
+whether a let-go may reach the viewer's root. Its mirror asks whether the let-go may reach anything but its own root:
+a call whose callee writes through its receiver alone (effects.Facts: no slot but the receiver's in `Writes`, no call
+through what it is given, nothing `Unknown`, `Back`, `Through`, `Unchecked`, no task, no global written or read through
+a reference, no store through a reference it was not given, nothing `Impure`), whose receiver's text is a contained
+root's name (`instNames`, the conditions above), lets go only of storage that root reaches - its own. A viewer that is
+neither the root nor one of its names - shown a value by the body's text, none naming the root or a second name, so
+the closure of `instNames` puts it outside - never reads that storage, whatever its own root is: a parameter's element
+too. And a read in the call's own statement through such a local (`readVia`, the local its place is reached through)
+is not in use across it. Eldprov's arithmetic engine (proof/lia.olang) showed it: `explain(s Simplex&)` held `t :~
+s.rows[r]` across `m.Push(t.C[k])` of a fresh `m`, so every `Vec<Rat>`'s growth kept, and the rows its pivots
+replaced in another function were never given back (~50 KB a pivot over a 3.5 KB tableau); checks' freeing recvroot
+holds the shape (161 MB at 4,000 steps, flat now). Where the root is not contained - lent to a body the reference
+analysis cannot show keeps nothing of it - the place keeps as before.
+
 **What still keeps per declaration.** A view of a root in use across a let-go of that same root - `r :=
 rows[i % 4].View()` across `rows[i % 4] = mk(i)` (checks' freeing viewself) - keeps the place for every value: the
 program needs the old storage by its own text, so it keeps memory whatever the place does, and M19g refuses the growth
