@@ -3302,6 +3302,8 @@
 === run o8dglobal.olang
 | status 0
 | 3007 450 126 1378
+=== run o8dhandlecall.olang
+| status 0
 === run o8dhandlegiven.olang
 | status 0
 | 15.5
@@ -4165,6 +4167,8 @@
 === run tdscope.olang
 | status 0
 === run typeargsassign.olang
+| status 0
+=== run uniquepushlate.olang
 | status 0
 === run vec03copy.olang
 | status 0
