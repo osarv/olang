@@ -1,0 +1,80 @@
+import "std/io"
+
+# O8f, condition 6 per value from the let-go's side (docs/freeing.md 2.5): a read-only method holds a view of its
+# parameter's element, `t :~ s.rows[r]`, across `m.Push(t.C[k])` of a fresh local list - every Vec<Rat>'s growth is one
+# place, but the push lets go only through its receiver, a contained root whose storage is its own, which the view never
+# reads. So the rows replaced in step free what they held - flat, where every row was kept (161 MB at 4,000 steps)
+N I64 = 20000
+
+type Num struct() {
+    L Vec<U64> = Vec<U64>()
+}
+
+fn Num.Of(v I64) Num {
+    n := Num()
+    n.L.Push(U64(v))
+    return n
+}
+
+fn (a Num&) Plus(b Num&) Num {
+    out := Num()
+    for k in range a.L.Len(): out.L.Push(a.L[k] + (b.L[k] if k < b.L.Len() else U64(0)))
+    return out
+}
+
+type Rat struct(Top Num, D Num) {
+    Top
+    D
+}
+
+type Row struct() {
+    V Vec<I64> = Vec<I64>()
+    C Vec<Rat> = Vec<Rat>()
+}
+
+type Tab struct() {
+    rows Vec<Row> = Vec<Row>()
+}
+
+fn Row.Make(k I64) Row {
+    out := Row()
+    for j in range 8 {
+        out.V.Push(j)
+        out.C.Push(Rat(Num.Of(j + k), Num.Of(1)))
+    }
+    return out
+}
+
+fn scaled(t Row&, u Row&) Row {
+    out := Row()
+    for k in range t.V.Len() {
+        out.V.Push(t.V[k])
+        out.C.Push(Rat(t.C[k].Top.Plus(u.C[k].Top), t.C[k].D.Plus(u.C[k].D)))
+    }
+    return out
+}
+
+fn (s mut Tab&) step(r I64) {
+    nt := Row.Make(r)
+    s.rows[r] = nt
+    for q in range s.rows.Len() {
+        if q != r: s.rows[q] = scaled(s.rows[q], nt)
+    }
+}
+
+# the view of a parameter's element across the growth of a fresh local
+fn (s Tab&) look(r I64) I64 {
+    t :~ s.rows[r]
+    m := Vec<Rat>()
+    for k in range t.V.Len(): m.Push(t.C[k])
+    total I64 = 0
+    for x in m: total += I64(x.Top.L[0])
+    return total
+}
+
+fn main() {
+    t := Tab()
+    for q in range 40: t.rows.Push(Row.Make(q))
+    for k in range N: t.step(k % 40)
+    io.PutLn($t.look(3) + " " + $t.rows[3].V[7])!
+}

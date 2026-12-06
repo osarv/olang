@@ -2407,12 +2407,16 @@ type walker struct(F mut Free&, Id I64, Final Bool) {
     readAt Vec<I64>
     readBy Vec<I64>
     readArgOf Vec<I64>        # ...the call a read was lent writably to, as its span (spanCode), -1 for none
+    readVia Vec<I64>          # ...the local its place is reached through (viaOf), -1 for none
+    via I64 = -1              # the local the place viewRead is given is reached through
     argOf I64 = -1            # (the call the argument being walked is lent writably to)
     goPlace Vec<I64>          # let-goes: the place, the statement, the kind, where, the text
     goAt Vec<I64>
     goKind Vec<I64>
     goSp Vec<source.Span>
     goRecv Vec<source.Span>   # a call's receiver (empty for none)
+    ownedNames Map<I64, Vec<String>>  # instOwned: a contained root's names, and what each local is given as written
+    ownedGiven Vec<String>
     goCallee Vec<I64>         # a call's callee body (LCall), -1 for none
     goOwn Vec<Bool>           # ...one letting go only of storage it built itself (ownGoes): no view of this body's reaches it
     callOwn Bool = false      # (whether the call being walked is one)
@@ -2590,11 +2594,14 @@ fn (w mut walker&) reset() {
     w.readAt.Clear()
     w.readBy.Clear()
     w.readArgOf.Clear()
+    w.readVia.Clear()
     w.goPlace.Clear()
     w.goAt.Clear()
     w.goKind.Clear()
     w.goSp.Clear()
     w.goRecv.Clear()
+    w.ownedNames.Clear()
+    w.ownedGiven.Clear()
     w.goCallee.Clear()
     w.goOwn.Clear()
     w.goIdx.Clear()
@@ -5034,6 +5041,7 @@ fn (w mut walker&) viewRead(o Vec<I64>&, by I64 = -1) {
             w.readAt.Push(w.cur)
             w.readBy.Push(by)
             w.readArgOf.Push(w.argOf)
+            w.readVia.Push(w.via)
         }
     }
 }
@@ -5136,7 +5144,9 @@ fn (w mut walker&) readOf(p typed.Lvalue&, ty types.TypeId) Vec<I64> {
     }
     # (an array place's value holds no reference by type, but read where it stands - lent to a call, a piece rendered
     # after the statement's other operands - it is its storage: `show(G, growG())`, `$G + $growG()`)
+    w.via = viaOf(p)
     if (w.holds(ty) or k >= 0 and f.arr[k]) and not lent: w.viewRead(o)
+    w.via = -1
     return o
 }
 
@@ -5169,11 +5179,26 @@ fn (w mut walker&) borrowOf(p typed.Lvalue&) Vec<I64> {
         for y in o {
             if not (okind(y) == OPl and f.PartPlace(oval(y)) and has(own, oval(y))): rd.Push(y)
         }
+        w.via = viaOf(p)
         w.viewRead(rd)
+        w.via = -1
         return o
     }
+    w.via = viaOf(p)
     w.viewRead(o)
+    w.via = -1
     return o
+}
+
+# the local place p is reached through by fields, elements and payloads, -1 for none
+fn viaOf(p typed.Lvalue&) I64 {
+    return match p {
+        case typed.Lvalue.Local(_, _, id): I64(id)
+        case typed.Lvalue.Field(_, _, base, _): viaOf(base)
+        case typed.Lvalue.Elem(_, _, e): viaOf(e.Base)
+        case typed.Lvalue.Payload(_, _, pl): viaOf(pl.Base)
+        case _: -1
+    }
 }
 
 # what a field of a temporary, through fields only, names: the temporary's value's own - its fields no places' values
@@ -6882,6 +6907,8 @@ fn (w mut walker&) views() {
     }
     rootNames Map<I64, Vec<String>>
     roots := w.instRoots(viewers, rootNames)
+    # (by let-go: the contained root a call lets go of through its receiver alone, -1 for none - instOnly)
+    owned := w.instOwned(viewers)
     # the reads by statement: statement s's from readFrom[s] to readFrom[s + 1] in reads
     readFrom := Array<I64>(w.no + 2, 0)
     for r in range w.readPlace.Len(): readFrom[w.readAt[r] + 1]++
@@ -6889,12 +6916,14 @@ fn (w mut walker&) views() {
     reads := Array<I64>(w.readPlace.Len(), 0)
     readsBy := Array<I64>(w.readPlace.Len(), -1)
     readsArg := Array<I64>(w.readPlace.Len(), -1)
+    readsVia := Array<I64>(w.readPlace.Len(), -1)
     fill := Array<I64>(w.no + 1, 0)
     for r in range w.readPlace.Len() {
         a := w.readAt[r]
         reads[readFrom[a] + fill[a]] = w.readPlace[r]
         readsBy[readFrom[a] + fill[a]] = w.readBy[r]
         readsArg[readFrom[a] + fill[a]] = w.readArgOf[r]
+        readsVia[readFrom[a] + fill[a]] = w.readVia[r]
         fill[a]++
     }
     for g in range w.goPlace.Len() {
@@ -6918,6 +6947,8 @@ fn (w mut walker&) views() {
                 if kind == LCall and readsBy[i] == spanCode(w.goSp[g]): continue
                 # (nor the place lent writably to that call, through which it lets go)
                 if kind == LCall and readsArg[i] == spanCode(w.goSp[g]): continue
+                # (per instance: a read through a local that is not a name of the contained root the call lets go of alone)
+                if readsVia[i] >= 0 and w.instOnly(g, readsVia[i], owned): continue
                 f.keepView(q, body.File, w.goSp[g], $"a value of it read in this statement is in use when '" + $f.textOf(body.File, w.goSp[g]) + "' lets go of it; read what you need first", at)
             }
         }
@@ -6941,6 +6972,9 @@ fn (w mut walker&) views() {
             if not found and not byBuf: continue
             # (per instance: a view of a contained root's own storage, across a let-go that cannot reach that root)
             if roots[l] >= 0 and not w.instReaches(g, try rootNames.Get(roots[l]) catch default Vec<String>()): continue
+            # (and the other way: a let-go only through a call's receiver that is a contained root, of a viewer that is not
+            # one of its names - the root's storage is its own, which the viewer never reads)
+            if w.instOnly(g, l, owned): continue
             # (a local a Let declares with a call letting go of k is given its value after that let-go)
             if kind == LCall and w.goEnd[g] < 0 and w.declLet[l] and w.declAt[l] == s: continue
             u := w.usedAfter(l, s, usesOf[l])
@@ -7374,6 +7408,61 @@ fn (w mut walker&) instReaches(g I64, names Vec<String>&) Bool {
     if sp.Start >= sp.End: return true
     text := w.text(sp)
     return text == "" or wordsIn(text, names)
+}
+
+# per instance, the let-go's side (Eldprov's arithmetic engine, 2026-12-06: a read-only method's view of a parameter's
+# element, `t :~ s.rows[r]`, across `m.Push(t.C[k])` of a fresh local - every Vec<Rat>'s let-go in the program kept): a
+# call that may write through its receiver alone - no other slot written, no global, no code not followed, no task, no
+# store through a reference it was not given - lets go only of storage the receiver reaches. Where the receiver is a
+# contained root (instNames: reached by nothing but its names in the body's text, holding storage of its own), that
+# storage is the root's own; a viewer that is neither the root nor one of its names - its every value given by a text
+# naming none of them, and shown by text at all - never reads it. By let-go: that root, -1 for none
+fn (w mut walker&) instOwned(viewers Vec<I64>&) Array<I64> {
+    out := Array<I64>(w.goPlace.Len(), -1)
+    if viewers.Len() == 0 and w.readPlace.Len() == 0: return out
+    body :~ w.body()
+    byName Map<String, I64>
+    for m in range body.Locals.Len() {
+        if w.instCand(m) and body.Locals[m].Kind == typed.LocalKind.Var: byName.Put(w.localName(m), m)
+    }
+    if byName.Len() == 0: return out
+    # (the body's uses and what each local is given: found once a let-go asks)
+    uses Vec<typed.LocalUses>
+    known Map<I64, Bool>
+    for g in range w.goPlace.Len() {
+        if w.goKind[g] != LCall or w.goEnd[g] >= 0 or w.goRecv[g].Start >= w.goRecv[g].End: continue
+        r := try byName.Get(w.text(w.goRecv[g])) catch default -1
+        if r < 0 or not w.instWritesRecv(w.goCallee[g]): continue
+        if uses.Len() == 0 {
+            uses.Push(typed.LocalUses.Uses(w.T(), body))
+            w.ownedGiven = w.instGiven()
+        }
+        if not known.Has(r) {
+            nm := try w.instNames(uses[0], r, w.ownedGiven) catch default Vec<String>()
+            known.Put(r, nm.Len() > 0)
+            if nm.Len() > 0: w.ownedNames.Put(r, nm)
+        }
+        if try known.Get(r) catch default false: out[g] = r
+    }
+    return out
+}
+
+# whether callee c writes through its receiver alone and reaches nothing but what it is given
+fn (w mut walker&) instWritesRecv(c I64) Bool {
+    f :~ w.F
+    if c < 0: return false
+    if f.fx is null: f.fx ~ effects.Effects(f.P, f.Bodies)
+    fs := f.fx!.Of(c)
+    if fs.Unknown or fs.Back or fs.Through or fs.Unchecked or fs.Calls != 0 or fs.Spawns: return false
+    if fs.WritesGlobals or fs.WritesOut or fs.Impure or fs.RefGlobals: return false
+    return fs.Writes <= 1
+}
+
+# whether let-go g goes only through a contained root viewer l is not a name of (instOwned)
+fn (w mut walker&) instOnly(g I64, l I64, owned Array<I64>&) Bool {
+    r := owned[g]
+    if r < 0 or l == r or l >= w.ownedGiven.Len() or w.ownedGiven[l] == "": return false
+    return not wordsIn(w.ownedGiven[l], try w.ownedNames.Get(r) catch default Vec<String>())
 }
 
 # whether name stands in text as a word of its own
