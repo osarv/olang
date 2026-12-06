@@ -3335,6 +3335,14 @@
 | status 0
 === run opfallible.olang
 | status 0
+=== run ownerfieldsjoin.olang
+| status 0
+| 807 50 50
+=== run ownerfieldsjoin2.olang
+| status 0
+| 553820
+| 30275092893
+| flat
 === run p1gtargetscope.olang
 | status 0
 === run p1gtargetsnarrow.olang

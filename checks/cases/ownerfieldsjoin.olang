@@ -1,0 +1,46 @@
+# check: run
+# flags: -sanitize
+# O8d: an owner whose fields live in different regions - V.Of builds Open where its result goes and gives OpenP a
+# value of its own after (`out.OpenP = c.Open` copies into a region made inside the result's) - settled where main
+# builds v and released as v is given a second value as a whole: the region its anchors name together
+# (__olang_region_join), never the first anchor's alone. Settling by OpenP's region moved that one out and released
+# the region Open's rows were in before run read them (Eldprov olmem, found 2026-12-06: a segfault, -sanitize "use
+# after scope closed")
+import "std/os"
+
+type C struct() {
+    Open Vec<Vec<Bool>> = Vec<Vec<Bool>>()
+}
+
+type V struct() {
+    OpenP Vec<Vec<Bool>> = Vec<Vec<Bool>>()
+    Open Vec<Vec<Bool>> = Vec<Vec<Bool>>()
+}
+
+fn V.Of(n I64) V {
+    c := C()
+    for _ in range 50: c.Open.Push(Vec<Bool>())
+    out := V()
+    for i in range 50 {
+        row := Vec<Bool>()
+        for p in range 40: row.Push(n > 0 and (i * p) % 11 > 5)
+        out.Open.Push(row)
+    }
+    out.OpenP = c.Open
+    return out
+}
+
+fn run(o Vec<Vec<Bool>>&) I64 {
+    junk := Vec<String>()
+    for i in range 1000: junk.Push("abc" + $i)
+    c I64 = 0
+    for r in o { for b in r { if b: c += 1 } }
+    return c + junk.Len() - 1000
+}
+
+fn main() {
+    v := V.Of(os.Args().Len())
+    x := run(v.Open)
+    if x > 0: v = V.Of(3)
+    Print($x + " " + $v.Open.Len() + " " + $v.OpenP.Len() + "\n")
+}

@@ -44786,3 +44786,27 @@ held the copy, and the turn's close released its text. Early freeing hid it (its
 instance fresh, no copy made); `-free late`, and a module compiled alone, printed `r3x1 r3x15` for `r1x5 r2x10`, the
 scope sanitizer naming the use. A unique by-value argument is now never readHere's: its copy goes where the call's
 obligations put it. Checks' uniquepushlate holds it.
+
+## 2026-12-06: an owner's region is the one all its anchors name, not its first anchor's (O8d; a bug, found by Eldprov's memory part 17)
+
+An owner's value is settled where it was built and released on a let-go by its region, which the emitter
+(`anchorRegion`) and the evaluator found as the region of its FIRST anchor holding storage. That assumed every anchor
+lives in one region. It does not where a field is given a value of its own after the value was built: `out.OpenP =
+c.Open` in a builder copies into a region made inside the result's (so the field's old value can be let go of alone),
+while `out.Open`'s rows were pushed where the result goes. With OpenP first, `__olang_region_settle_in` saw OpenP's
+region inside the result's, moved it out and released the result's region, Open's rows with it - before the caller's
+next read (Eldprov's olmem, `typerules.Verdict.Of`'s Open table read as garbage by `ranges.RunRuled`, worked around
+there as D416; a segfault, -sanitize "use after scope closed"). It needed a second value given to the local later,
+since only then does the call build into a region of its own that is settled.
+
+Fixed in the runtime: `__olang_region_join(a, b)` names the region two anchors' regions share - the other where one
+is null, the outer where one is inside the other, else the nearest region both are inside, else the first (as one
+anchor alone named it) - and the emitter folds it over all anchors (one anchor: as before, no call). The evaluator's
+`anchorRegion` folds `regionJoin` the same way. So the value is kept while any anchor is in the region it was built
+in, and a let-go releases the region holding all of them, not the first field's alone (which also kept the rest until
+the scope closed). The sibling case (two fields each given a value of their own) was not reachable through the copies
+seen - those build in part regions, whose home is the value's region - but the join covers it. Checks:
+`ownerfieldsjoin` (the repro, under -sanitize), `ownerfieldsjoin2` (an empty first field before the late one, two late
+fields around one built in place, owners held in another's fields; reassigned 1,200 times, the peak flat), and the
+regions fixture's drive.c (the join's cases on the runtime alone). No language change, no new cost but a call per
+anchor where an owner has more than one, at settles and let-goes.

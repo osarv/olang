@@ -1111,7 +1111,10 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   value's region let go of empty while its anchors name a region made inside it (a builder's part built by a callee
   where the result goes, `Box(build(i), i)` returned) first has that kid moved out to its parent
   (`__olang_region_settle_in`; the evaluator's `settle` likewise), so the part is released with the value, not with
-  the empty region (checks' freeing `builtinside`). **C calling back, condition 3 narrowed (2026-11-24, mine; docs/freeing.md):** the export fns C may call (given to C, a
+  the empty region (checks' freeing `builtinside`). An owner's region is the one its anchors name together
+  (`__olang_region_join`: the outer where one is inside another, else the nearest region both are inside; the
+  evaluator's `regionJoin`), never its first anchor's alone - a field given a value of its own after the build lives
+  in a region made inside the value's, its other fields where the value was built (checks' `ownerfieldsjoin`). **C calling back, condition 3 narrowed (2026-11-24, mine; docs/freeing.md):** the export fns C may call (given to C, a
   library's, or with C of the program's own) run as tasks' code with no join - one reaching a global or code not known
   keeps every place, else what it lets go of on storage it did not build keeps; only a function value given C that is no
   export fn keeps everything; `os.RunOnStack`'s function is a call (`f()`). A lambda's call through what it captured (its
