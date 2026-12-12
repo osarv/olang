@@ -1797,3 +1797,4 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   reference manual (rules numbered `<prefix><n>`; EBNF grammar) - no narrative, no history, and no mention of
   CLAUDE.md, Claude, or the design process. A language change is made spec-first: write the rule in `SPEC.md`,
   implement so the code conforms, then record the *why* here (and in HISTORY.md).
+- **std/http keeps secrets out of curl's arguments (2026-12-12):** the header fields reach curl as a configuration on its standard input (`--config -`, values quoted for it) and a request body in a file made with `os.File.CreateNew` (owner-only 0600, O_EXCL so nothing at the path is followed or reused), removed when the request ends; arguments show in every user's process list. `File.CreateNew(path)` fails with `Error.Exists` when anything is at `path`.

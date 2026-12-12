@@ -721,6 +721,18 @@ fn File.Create(path String&) File ? Error {
     return File(fd)
 }
 
+# O_WRONLY | O_CREAT | O_EXCL, Linux's; B12f: Windows' (and O_BINARY); B12g: macOS's
+newFlags I32 = 0x8501 if TargetOs == "windows" else 0xA01 if TargetOs == "macos" else 0xC1
+
+# the file at "path", to write, made new and readable by its owner alone (0600): it fails with Error.Exists when
+# anything is at "path" already - a link included, which is not followed - so a secret written there cannot land in
+# a file someone else put in its place
+fn File.CreateNew(path String&) File ? Error {
+    fd := fcntl.open($path + "\0", newFlags, 0x180)
+    try check(fd, path)
+    return File(fd)
+}
+
 # O_WRONLY | O_CREAT | O_APPEND: Linux's; B12f: Windows' (O_APPEND is 8, and O_BINARY); B12g: macOS's (O_CREAT is 0x200)
 appendFlags I32 = 0x8109 if TargetOs == "windows" else 0x209 if TargetOs == "macos" else 0x441
 
@@ -1505,6 +1517,16 @@ if TestBuild {
     }
     stackBaked := stackSumOn(1000)
 
+    test "File.CreateNew makes a new file and refuses one that is there" {
+        path := "/tmp/olang-createnew-test"
+        try Remove(path) catch { }
+        f := try File.CreateNew(path)
+        try f.Write("x")
+        seen := false
+        try File.CreateNew(path) catch Error.Exists { seen = true }
+        assert seen
+        try Remove(path)
+    }
     test "RunOnStack runs a recursion deeper than a thread's own stack holds, and waits for it" {
         n I64 = 1000000
         if RaceBuild { n = 200000 }        # ThreadSanitizer records each call, and holds no more than ~260,000 at once

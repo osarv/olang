@@ -44849,3 +44849,13 @@ the Listener closes (the holder knows when to call RemoveUnix); `Local`, `Remote
 socket. Windows 10 has AF_UNIX but it is untried: both calls fail with Failed there. The interface and its vows were
 written blind by a separate thread (/mnt/project-files/votum/unixsock). The compile-time evaluator does not run the
 round-trip test, as with TCP's (Accept blocks in C for a task; evaldiff lists it).
+
+## std/http no longer puts headers in curl's arguments (2026-12-12)
+
+Votum's flow check on std/http (pair/olang-keysnet GAPS G4) listed that header fields, API keys included, were curl
+command-line arguments, readable in /proc/PID/cmdline. Curl cannot read its configuration and a `--data-binary @-` body
+from one standard input, and std/os had no way to make a private file, so `os.File.CreateNew` (O_EXCL, 0600) was added:
+the body goes to such a file under TMPDIR (or /tmp) and the headers to `--config -`. Observed on this machine: a request
+held open on a local listener showed `--data-binary @/tmp/olang-http-N-0 --config -` and neither secret in any process's
+arguments, the file was mode 600 and gone afterwards; a header with a quote, backslash and tab and a body with NUL bytes
+round-trip in the std/http test.
