@@ -20,3 +20,9 @@ G9. D307: under `reaches only`, olang's std is not counted as code the data reac
     would excuse everything, so these promises use `never ... reaches` and doors only.
 G10. Promises name std modules by their last name (`function sha256.Hmac`); whether the claim checker resolves that to
     std/sha256 from a library root is for the code side's first run to show.
+
+Decision (2026-12-12, option 1): promises name std modules as the program imports them (`std/sha256.Hmac`, `module
+std/tls`), since the claim checker resolves only that. interface.eldprov still says `module sha256` until the pair
+reader accepts `/` in a module name and `pair rows` keys std items by their import path (an Eldprov change, asked of the
+Votum rename/MCP threads); until then `pair check` shows ORPHAN for every promise header. That change also closes G6's
+collision of std/x with app/x.
