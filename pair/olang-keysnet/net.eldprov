@@ -1,0 +1,230 @@
+eldprov 1
+
+# ---------------------------------------------------------------- network modules (N1)
+
+module tls
+  never:
+      starts programs -- N1
+      writes files -- N1
+      deletes files -- N1
+      writes to terminal -- N1
+      loads code -- N1: no TLS library modules loaded from a configuration the environment names
+
+module https
+  never:
+      starts programs -- N1
+      writes files -- N1
+      deletes files -- N1
+      writes to terminal -- N1
+      loads code -- N1
+
+module http1
+  never:
+      starts programs -- N1
+      writes files -- N1
+      deletes files -- N1
+      writes to terminal -- N1
+
+# ---------------------------------------------------------------- tls
+
+function tls.Conn.Fingerprint
+  guarantees length of result equals 64 or length of result equals 0 -- documented: 64 hex digits, "" with no certificate
+
+function tls.Conn.Fd
+  never fails -- N6
+
+function tls.Conn.Read
+  guarantees length of result is at most length of params.buf -- documented: the front of buf
+
+function tls.Conn.SetTimeout
+  never fails -- N6
+
+# ---------------------------------------------------------------- http (curl)
+
+function http.Response.Header
+  never fails -- N6: Missing is an error value, not a crash
+
+# ---------------------------------------------------------------- http1 message layer (N2-N6)
+
+function http1.Request.ParseHead
+  never:
+      uses network -- N2
+      reads files -- N2
+      starts programs -- N2
+      loads code -- N2
+
+function http1.Request.Parse
+  never:
+      uses network -- N2
+      reads files -- N2
+      starts programs -- N2
+      loads code -- N2
+
+function http1.Request.To
+  never fails -- N6
+  never:
+      uses network -- N2
+      reads files -- N2
+      starts programs -- N2
+      loads code -- N2
+
+function http1.Request.Header
+  never:
+      uses network -- N2
+      reads files -- N2
+
+function http1.Request.Set
+  never fails -- N6
+  never:
+      uses network -- N2
+      reads files -- N2
+
+function http1.Request.Format
+  never fails -- N6
+  never:
+      uses network -- N2
+      reads files -- N2
+
+function http1.Response.Of
+  never fails -- N6
+  guarantees:
+      result.Status equals params.status -- N5
+      result.Body equals params.body -- N5
+
+function http1.Response.ParseHead
+  never:
+      uses network -- N2
+      reads files -- N2
+      starts programs -- N2
+      loads code -- N2
+
+function http1.Response.Parse
+  never:
+      uses network -- N2
+      reads files -- N2
+      starts programs -- N2
+      loads code -- N2
+
+function http1.Response.Header
+  never:
+      uses network -- N2
+      reads files -- N2
+
+function http1.Response.Set
+  never fails -- N6
+  never:
+      uses network -- N2
+      reads files -- N2
+
+function http1.Response.FormatHead
+  never fails -- N6
+  never:
+      uses network -- N2
+      reads files -- N2
+
+function http1.Response.Format
+  never fails -- N6
+  never:
+      uses network -- N2
+      reads files -- N2
+
+function http1.Dechunk
+  never:
+      uses network -- N2
+      reads files -- N2
+
+function http1.Chunked
+  requires params.size is above 0 -- N2
+  never fails -- N6
+  never:
+      uses network -- N2
+      reads files -- N2
+
+function http1.StandardReason
+  never fails -- N6
+  guarantees params.status equals 200 implies result equals "OK" -- N5
+
+function http1.Dialed
+  never:
+      uses network -- N2
+      reads files -- N2
+
+function http1.Redirects
+  never fails -- N6
+  guarantees result equals true exactly when (params.status equals 301 or params.status equals 302 or params.status equals 303 or params.status equals 307 or params.status equals 308) -- N3
+
+function http1.Redirected
+  never:
+      uses network -- N2
+      reads files -- N2
+  guarantees:
+      not (result.Host equals params.at.Host) implies (no h in params.req.Headers: h.Name equals "Authorization") -- N4
+      not (result.Host equals params.at.Host) implies (no h in params.req.Headers: h.Name equals "authorization") -- N4: names compare without case
+
+# ---------------------------------------------------------------- https
+
+# ---------------------------------------------------------------- effects of the network entry points (N1, S5)
+
+function tls.Conn.Dial
+  never starts programs -- N1
+  never writes files -- N1
+  never writes to terminal -- N1
+
+function tls.Conn.DialToLearn
+  never starts programs -- N1
+  never writes files -- N1
+  never writes to terminal -- N1
+
+function tls.Conn.Write
+  never starts programs -- N1
+  never writes files -- N1
+  never writes to terminal -- N1
+
+function http.Response.Get
+  never writes to terminal -- S5: curl's own output never shown
+
+function http.Response.Post
+  never writes to terminal -- S5
+
+function http.Response.Send
+  never writes to terminal -- S5
+
+function http1.Response.Exchange
+  never starts programs -- N1
+  never writes files -- N1
+
+function http1.Response.Once
+  never starts programs -- N1
+  never writes files -- N1
+  never writes to terminal -- N1
+
+function http1.Response.Send
+  never starts programs -- N1
+  never writes files -- N1
+  never writes to terminal -- N1
+
+function http1.Response.Get
+  never starts programs -- N1
+  never writes files -- N1
+
+function http1.Response.Post
+  never starts programs -- N1
+  never writes files -- N1
+
+function https.Once
+  never starts programs -- N1
+  never writes files -- N1
+  never writes to terminal -- N1
+
+function https.Send
+  never starts programs -- N1
+  never writes files -- N1
+  never writes to terminal -- N1
+
+function https.Get
+  never starts programs -- N1
+  never writes files -- N1
+
+function https.Post
+  never starts programs -- N1
+  never writes files -- N1

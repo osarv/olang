@@ -1,5 +1,5 @@
 eldprov 1
-interface 1
+interface 2
 language olang
 
 # The public items of std/sha256, chacha, x25519, ed25519, tls, http, http1 and https, written from their documentation
@@ -153,3 +153,6 @@ fn Once(u url.Url&, req http1.Request&, timeout time.Duration, maxBody I64, ca S
 fn Send(method String&, target String&, headers Array<http1.Header>&, body Array<U8>&, timeout time.Duration = time.Duration.Seconds(30), redirects I64 = 10, maxBody I64 = http1.MaxBody, ca String& = "") http1.Response ? http1.Error, url.Error, net.Error, tls.Error
 fn Get(target String&, headers Array<http1.Header>& = Array<http1.Header>(0), timeout time.Duration = time.Duration.Seconds(30), ca String& = "") http1.Response ? http1.Error, url.Error, net.Error, tls.Error
 fn Post(target String&, contentType String&, body Array<U8>&, headers Array<http1.Header>& = Array<http1.Header>(0), timeout time.Duration = time.Duration.Seconds(30), ca String& = "") http1.Response ? http1.Error, url.Error, net.Error, tls.Error
+
+module main
+unclaimed fn Main() -- the code side's harness: a root that calls into the modules above so the checkers reach them; it is no part of std
