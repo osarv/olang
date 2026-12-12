@@ -1,0 +1,62 @@
+eldprov 1
+
+# ---------------------------------------------------------------- secrets (S1-S4)
+
+# S1: keys and seeds handed to the crypto functions
+data cryptokey: parameter 1 of sha256.Hmac, chacha.HChaCha, chacha.Block, chacha.XorStream, chacha.Mac, chacha.Seal, chacha.Open, chacha.XSeal, chacha.XOpen, x25519.X25519, x25519.Public, x25519.Shared, ed25519.Public, ed25519.Sign
+# S1: secrets the crypto functions make
+data madesecret: result of x25519.X25519, x25519.Shared, chacha.HChaCha, chacha.Block
+# S1: messages opened
+data opened: result of chacha.Open, chacha.XOpen
+# S2: what a caller hands https to send (API keys and tokens travel in headers)
+data httpshead: parameter 3 of https.Send, https.Once
+data httpsbody: parameter 4 of https.Send
+# S3: what is written to a TLS connection
+data tlsout: parameter 2 of tls.Conn.Write
+# S4: what a TLS connection reads
+data tlsin: result of tls.Conn.Read
+# S5: what a caller hands curl
+data curlhead: parameter 3 of http.Response.Send
+
+program
+  never:
+      cryptokey reaches network -- S1
+      cryptokey reaches files -- S1
+      cryptokey reaches terminal -- S1
+      cryptokey reaches system log -- S1
+      cryptokey reaches other programs -- S1
+      madesecret reaches network -- S1
+      madesecret reaches files -- S1
+      madesecret reaches terminal -- S1
+      madesecret reaches system log -- S1
+      madesecret reaches other programs -- S1
+      opened reaches network -- S1
+      opened reaches files -- S1
+      opened reaches terminal -- S1
+      opened reaches system log -- S1
+      opened reaches other programs -- S1
+      httpshead reaches files -- S2
+      httpshead reaches terminal -- S2
+      httpshead reaches system log -- S2
+      httpshead reaches other programs -- S2
+      httpsbody reaches files -- S2
+      httpsbody reaches terminal -- S2
+      httpsbody reaches system log -- S2
+      httpsbody reaches other programs -- S2
+      tlsout reaches files -- S3
+      tlsout reaches terminal -- S3
+      tlsout reaches system log -- S3
+      tlsout reaches other programs -- S3
+      tlsin reaches files -- S4
+      tlsin reaches terminal -- S4
+      tlsin reaches system log -- S4
+      tlsin reaches other programs -- S4
+      curlhead reaches files -- S5
+      curlhead reaches terminal -- S5
+      curlhead reaches system log -- S5
+
+# S2, S3: plaintext reaches the socket only through TLS's own write (OpenSSL on Linux and Android targets), or for
+# http URLs through http1's documented plain transfer
+  httpshead reaches network only through function SSL_write and module http1 -- S2
+  httpsbody reaches network only through function SSL_write and module http1 -- S2
+  tlsout reaches network only through function SSL_write -- S3

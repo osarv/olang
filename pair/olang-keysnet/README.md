@@ -7,8 +7,7 @@ std/x25519, std/ed25519, std/tls, std/http, std/http1 and std/https.
   `.eldprov/requirements.md` when the record is made (`eldprov pair init`).
 - `interface.eldprov`: the modules' public items, as `proof pair rows` prints them. Modules are named by their file's
   last name (sha256, chacha, ...), as the pair check keys them.
-- `guarantees.eldprov`: the promises. `proof spec guarantees.eldprov` reads 246 promises, none refused: 209 decided
-  now, 37 data-flow promises the Flow check decides with eldcheck.
+- `guarantees.eldprov`: the promises, imported from crypto.eldprov (97), net.eldprov (112) and flows.eldprov (37, data flow); each file can be checked on its own. None refused.
 - `GAPS.md`: what could not be promised, and what the writing turned up.
 
 Both files were written from the documentation and the public declarations only; their writer read no function body.
