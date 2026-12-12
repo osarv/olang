@@ -55,7 +55,7 @@ Still open from that trace:
 - json.Parse from a field (core/main.olang:3395, chat.olang Shown): in a final walk the text's field place keeps
   ("stored here") because the reader instance holding `src` is not known to die with the body's frame.
 - Done 2026-11-29 (the user's decision; HISTORY "x[i] of a Vec is the element in place"): `v[i]` names the element,
-  lent through Ref where a reference is wanted (Eldprov's 100 s -> 0.03 s). Open from it: (1) M19g counts a reference
+  lent through Ref where a reference is wanted (Votum's 100 s -> 0.03 s). Open from it: (1) M19g counts a reference
   read out of a view's field (`p.fns[f].F`, F a reference field) as a view of the collection - a false positive; the
   compiler's FnDecl/MemberOwnerRef/InstanceName read the row with At meanwhile. (2) A view of an element's part held
   while the element is replaced (`r :~ v[i].a.View()` then `v[i] = p`, checks' viewlocals, now written with At) keeps

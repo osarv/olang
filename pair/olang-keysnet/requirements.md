@@ -2,7 +2,7 @@
 
 What std/sha256, std/chacha, std/x25519, std/ed25519, std/tls, std/http, std/http1 and std/https must and must not
 do. Written from the owner's request and the modules' documented behaviour (`olang doc std/M.olang`, SPEC.md) only;
-the writer of these requirements, of `interface.eldprov` and of `guarantees.eldprov` has not read the modules' code.
+the writer of these requirements, of `interface.votum` and of `vows.votum` has not read the modules' code.
 
 Owner's request (2026-12-12): "backtrack everything you built with the library checker and analyzer ... all code
 should be Votum checked"; the spec agents do not see the code. Coordinator's brief: the crypto functions never touch
@@ -22,7 +22,7 @@ K4. Inputs have the documented sizes (keys 32 bytes, ChaCha nonces 12, XChaCha n
     public keys 32, Ed25519 seeds 32). These are stated as the callers' duty (requires), not checked by the functions.
 K5. Verify refuses a signature that is not 64 bytes long.
 K6. X25519's shared secret through Shared is never all zero (Shared refuses a small-order public key).
-K7. Constant time on secrets (documented for chacha, x25519, ed25519) - WANTED but not stated: Eldprov's `consttime`
+K7. Constant time on secrets (documented for chacha, x25519, ed25519) - WANTED but not stated: Votum's `consttime`
     row is planned, not built (gap G1).
 
 ## S. Secrets never leave through the side doors

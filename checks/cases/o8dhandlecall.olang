@@ -1,7 +1,7 @@
 # check: run
 # a handle (a struct of one reference) a function builds from its parameter - `Box.box(t)` returning `Box(s)` - names
 # storage it never owned: a Map's value place given it keeps, as for a constructor's (free.handleViews). The text a Vec
-# of Boxes held was released by Put's let-go of the old Box (Eldprov's olfree bad6: a crash under -sanitize, valgrind's
+# of Boxes held was released by Put's let-go of the old Box (Votum's olfree bad6: a crash under -sanitize, valgrind's
 # read in __olang_region_drop)
 import "std/os"
 
