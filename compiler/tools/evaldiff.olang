@@ -74,6 +74,7 @@ Skipped Array<String&> = Array<String&>[
     "std/chan.olang: Ready.Select: sends through SendOf, a rendezvous handing its value to a waiting receiver - Select polls for a task (B3e)"
     "checks/cases/c6selectjoin.olang - Select polls for a task its join runs only after it (B3e)"
     "std/net.olang: a TCP connection over loopback carries bytes both ways - Accept blocks in C for a task (B3e)"
+    "std/net.olang: a unix socket carries bytes both ways, is owner-only, and a stale file is replaced - Accept blocks in C for a task (B3e)"
     "std/http1.olang: the server on loopback answers the client - Accept blocks in C for a task (B3e)"
     # a million frames deep: the interpreter's frames take ~3.7 KB each, so ~4 GB, beside the suite's other processes
     "std/os.olang: RunOnStack runs a recursion deeper than a thread's own stack holds, and waits for it - a million frames, ~4 GB interpreted"
