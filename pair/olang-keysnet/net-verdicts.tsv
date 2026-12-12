@@ -1,0 +1,113 @@
+UNKNOWN	== line 7  NOW  module std/tls: never starts programs	=> UNKNOWN: a possible path is shown in the certificate above
+UNKNOWN	== line 8  NOW  module std/tls: never writes files	=> UNKNOWN: a possible path is shown in the certificate above (a promise about effects also covers the programs it starts and the code it loads)
+UNKNOWN	== line 9  NOW  module std/tls: never deletes files	=> UNKNOWN: a possible path is shown in the certificate above (a promise about effects also covers the programs it starts and the code it loads)
+UNKNOWN	== line 10  NOW  module std/tls: never writes to terminal	=> UNKNOWN: a possible path is shown in the certificate above (a promise about effects also covers the programs it starts and the code it loads)
+UNKNOWN	== line 11  NOW  module std/tls: never loads code	=> UNKNOWN: a possible path is shown in the certificate above
+UNKNOWN	== line 15  NOW  module std/https: never starts programs	=> UNKNOWN: the Effects check could not decide (see its certificate)
+UNKNOWN	== line 16  NOW  module std/https: never writes files	=> UNKNOWN: the Effects check could not decide (see its certificate)
+UNKNOWN	== line 17  NOW  module std/https: never deletes files	=> UNKNOWN: the Effects check could not decide (see its certificate)
+UNKNOWN	== line 18  NOW  module std/https: never writes to terminal	=> UNKNOWN: the Effects check could not decide (see its certificate)
+UNKNOWN	== line 19  NOW  module std/https: never loads code	=> UNKNOWN: a possible path is shown in the certificate above
+UNKNOWN	== line 23  NOW  module std/http1: never starts programs	=> UNKNOWN: the Effects check could not decide (see its certificate)
+UNKNOWN	== line 24  NOW  module std/http1: never writes files	=> UNKNOWN: the Effects check could not decide (see its certificate)
+UNKNOWN	== line 25  NOW  module std/http1: never deletes files	=> UNKNOWN: the Effects check could not decide (see its certificate)
+UNKNOWN	== line 26  NOW  module std/http1: never writes to terminal	=> UNKNOWN: the Effects check could not decide (see its certificate)
+UNKNOWN	== line 31  NOW  function std/tls.Conn.Fingerprint: guarantees length of result equals 64 or length of result equals 0	=> UNKNOWN: parameter c is Conn&; promises about results are read for integer and Bool parameters and arrays of them so far
+UNKNOWN	== line 34  NOW  function std/tls.Conn.Fd: never fails	=> UNKNOWN: Bounded could not decide (see its certificate)
+UNKNOWN	== line 37  NOW  function std/tls.Conn.Read: guarantees length of result is at most length of params.buf	=> UNKNOWN: parameter c is Conn&; promises about results are read for integer and Bool parameters and arrays of them so far
+UNKNOWN	== line 40  NOW  function std/tls.Conn.SetTimeout: never fails	=> UNKNOWN: Bounded could not decide (see its certificate)
+UNKNOWN	== line 45  NOW  function std/http.Response.Header: never fails	=> UNKNOWN: Bounded could not decide (see its certificate)
+PROVED	== line 51  NOW  function std/http1.Request.ParseHead: never uses network	=> PROVED: the Effects check proved it and votumcheck agrees
+PROVED	== line 52  NOW  function std/http1.Request.ParseHead: never reads files	=> PROVED: the Effects check proved it and votumcheck agrees
+PROVED	== line 53  NOW  function std/http1.Request.ParseHead: never starts programs	=> PROVED: the Effects check proved it and votumcheck agrees
+PROVED	== line 54  NOW  function std/http1.Request.ParseHead: never loads code	=> PROVED: the Effects check proved it and votumcheck agrees
+PROVED	== line 58  NOW  function std/http1.Request.Parse: never uses network	=> PROVED: the Effects check proved it and votumcheck agrees
+PROVED	== line 59  NOW  function std/http1.Request.Parse: never reads files	=> PROVED: the Effects check proved it and votumcheck agrees
+PROVED	== line 60  NOW  function std/http1.Request.Parse: never starts programs	=> PROVED: the Effects check proved it and votumcheck agrees
+PROVED	== line 61  NOW  function std/http1.Request.Parse: never loads code	=> PROVED: the Effects check proved it and votumcheck agrees
+UNKNOWN	== line 64  NOW  function std/http1.Request.To: never fails	=> UNKNOWN: Bounded could not decide (see its certificate)
+PROVED	== line 66  NOW  function std/http1.Request.To: never uses network	=> PROVED: the Effects check proved it and votumcheck agrees
+PROVED	== line 67  NOW  function std/http1.Request.To: never reads files	=> PROVED: the Effects check proved it and votumcheck agrees
+PROVED	== line 68  NOW  function std/http1.Request.To: never starts programs	=> PROVED: the Effects check proved it and votumcheck agrees
+PROVED	== line 69  NOW  function std/http1.Request.To: never loads code	=> PROVED: the Effects check proved it and votumcheck agrees
+PROVED	== line 73  NOW  function std/http1.Request.Header: never uses network	=> PROVED: the Effects check proved it and votumcheck agrees
+PROVED	== line 74  NOW  function std/http1.Request.Header: never reads files	=> PROVED: the Effects check proved it and votumcheck agrees
+UNKNOWN	== line 77  NOW  function std/http1.Request.Set: never fails	=> UNKNOWN: Bounded could not decide (see its certificate)
+PROVED	== line 79  NOW  function std/http1.Request.Set: never uses network	=> PROVED: the Effects check proved it and votumcheck agrees
+PROVED	== line 80  NOW  function std/http1.Request.Set: never reads files	=> PROVED: the Effects check proved it and votumcheck agrees
+UNKNOWN	== line 83  NOW  function std/http1.Request.Format: never fails	=> UNKNOWN: Bounded could not decide (see its certificate)
+PROVED	== line 85  NOW  function std/http1.Request.Format: never uses network	=> PROVED: the Effects check proved it and votumcheck agrees
+PROVED	== line 86  NOW  function std/http1.Request.Format: never reads files	=> PROVED: the Effects check proved it and votumcheck agrees
+UNKNOWN	== line 89  NOW  function std/http1.Response.Of: never fails	=> UNKNOWN: Bounded could not decide (see its certificate)
+PROVED	== line 91  NOW  function std/http1.Response.Of: guarantees result.Status equals params.status	=> PROVED: Bounded proved it for every input with texts and lists of up to 3 items each (a bound: longer ones are not covered) and votumcheck agrees
+PROVED	== line 92  NOW  function std/http1.Response.Of: guarantees result.Body equals params.body	=> PROVED: Bounded proved it for every input with texts and lists of up to 3 items each (a bound: longer ones are not covered) and votumcheck agrees
+PROVED	== line 96  NOW  function std/http1.Response.ParseHead: never uses network	=> PROVED: the Effects check proved it and votumcheck agrees
+PROVED	== line 97  NOW  function std/http1.Response.ParseHead: never reads files	=> PROVED: the Effects check proved it and votumcheck agrees
+PROVED	== line 98  NOW  function std/http1.Response.ParseHead: never starts programs	=> PROVED: the Effects check proved it and votumcheck agrees
+PROVED	== line 99  NOW  function std/http1.Response.ParseHead: never loads code	=> PROVED: the Effects check proved it and votumcheck agrees
+PROVED	== line 103  NOW  function std/http1.Response.Parse: never uses network	=> PROVED: the Effects check proved it and votumcheck agrees
+PROVED	== line 104  NOW  function std/http1.Response.Parse: never reads files	=> PROVED: the Effects check proved it and votumcheck agrees
+PROVED	== line 105  NOW  function std/http1.Response.Parse: never starts programs	=> PROVED: the Effects check proved it and votumcheck agrees
+PROVED	== line 106  NOW  function std/http1.Response.Parse: never loads code	=> PROVED: the Effects check proved it and votumcheck agrees
+PROVED	== line 110  NOW  function std/http1.Response.Header: never uses network	=> PROVED: the Effects check proved it and votumcheck agrees
+PROVED	== line 111  NOW  function std/http1.Response.Header: never reads files	=> PROVED: the Effects check proved it and votumcheck agrees
+UNKNOWN	== line 114  NOW  function std/http1.Response.Set: never fails	=> UNKNOWN: Bounded could not decide (see its certificate)
+PROVED	== line 116  NOW  function std/http1.Response.Set: never uses network	=> PROVED: the Effects check proved it and votumcheck agrees
+PROVED	== line 117  NOW  function std/http1.Response.Set: never reads files	=> PROVED: the Effects check proved it and votumcheck agrees
+UNKNOWN	== line 120  NOW  function std/http1.Response.FormatHead: never fails	=> UNKNOWN: Bounded could not decide (see its certificate)
+PROVED	== line 122  NOW  function std/http1.Response.FormatHead: never uses network	=> PROVED: the Effects check proved it and votumcheck agrees
+PROVED	== line 123  NOW  function std/http1.Response.FormatHead: never reads files	=> PROVED: the Effects check proved it and votumcheck agrees
+UNKNOWN	== line 126  NOW  function std/http1.Response.Format: never fails	=> UNKNOWN: Bounded could not decide (see its certificate)
+PROVED	== line 128  NOW  function std/http1.Response.Format: never uses network	=> PROVED: the Effects check proved it and votumcheck agrees
+PROVED	== line 129  NOW  function std/http1.Response.Format: never reads files	=> PROVED: the Effects check proved it and votumcheck agrees
+PROVED	== line 133  NOW  function std/http1.Dechunk: never uses network	=> PROVED: the Effects check proved it and votumcheck agrees
+PROVED	== line 134  NOW  function std/http1.Dechunk: never reads files	=> PROVED: the Effects check proved it and votumcheck agrees
+PROVED	== line 137  NOW  function std/http1.Chunked: requires params.size is above 0	=> PROVED: no call inside the program reaches std/http1.Chunked (every call's target is known), and votumcheck agrees; calls from outside the program take it as
+UNKNOWN	== line 138  NOW  function std/http1.Chunked: never fails	=> UNKNOWN: std/http1.Chunked returns Array<U8>; promises about results are read for integers, Bools, floats, enums, texts, lists and structs of them so far
+UNKNOWN	== line 140  NOW  function std/http1.Chunked: never uses network	=> UNKNOWN: preconditions (requires, or C implies ...) are not wired to this check yet
+UNKNOWN	== line 141  NOW  function std/http1.Chunked: never reads files	=> UNKNOWN: preconditions (requires, or C implies ...) are not wired to this check yet
+PROVED	== line 144  NOW  function std/http1.StandardReason: never fails	=> PROVED: Bounded proved it and votumcheck agrees, every run covered
+UNKNOWN	== line 145  NOW  function std/http1.StandardReason: guarantees params.status equals 200 implies result equals "OK"	=> UNKNOWN: std/http1.StandardReason returns String&; promises about results are read for integers, Bools, floats, enums, texts, lists and structs of them so fa
+PROVED	== line 149  NOW  function std/http1.Dialed: never uses network	=> PROVED: the Effects check proved it and votumcheck agrees
+PROVED	== line 150  NOW  function std/http1.Dialed: never reads files	=> PROVED: the Effects check proved it and votumcheck agrees
+PROVED	== line 153  NOW  function std/http1.Redirects: never fails	=> PROVED: Bounded proved it and votumcheck agrees, every run covered
+PROVED	== line 154  NOW  function std/http1.Redirects: guarantees result equals true exactly when (params.status equals 301 or params.status equals 302 or params.status equals 303 or params.status equals 307 or params.status equals 308)	=> PROVED: Bounded proved it for every input and votumcheck agrees
+PROVED	== line 158  NOW  function std/http1.Redirected: never uses network	=> PROVED: the Effects check proved it and votumcheck agrees
+PROVED	== line 159  NOW  function std/http1.Redirected: never reads files	=> PROVED: the Effects check proved it and votumcheck agrees
+UNKNOWN	== line 161  NOW  function std/http1.Redirected: guarantees not (result.Host equals params.at.Host) implies (no h in params.req.Headers: h.Name equals "Authorization")	=> UNKNOWN: the checking function does not build (is the promise an olang expression over the parameters and result?): prog.Failed.Errors("eldprov_check_Redirec
+UNKNOWN	== line 162  NOW  function std/http1.Redirected: guarantees not (result.Host equals params.at.Host) implies (no h in params.req.Headers: h.Name equals "authorization")	=> UNKNOWN: the checking function does not build (is the promise an olang expression over the parameters and result?): prog.Failed.Errors("eldprov_check_Redirec
+UNKNOWN	== line 169  NOW  function std/tls.Conn.Dial: never starts programs	=> UNKNOWN: the Effects check could not decide (see its certificate)
+UNKNOWN	== line 170  NOW  function std/tls.Conn.Dial: never writes files	=> UNKNOWN: the Effects check could not decide (see its certificate)
+UNKNOWN	== line 171  NOW  function std/tls.Conn.Dial: never writes to terminal	=> UNKNOWN: the Effects check could not decide (see its certificate)
+UNKNOWN	== line 174  NOW  function std/tls.Conn.DialToLearn: never starts programs	=> UNKNOWN: the Effects check could not decide (see its certificate)
+UNKNOWN	== line 175  NOW  function std/tls.Conn.DialToLearn: never writes files	=> UNKNOWN: the Effects check could not decide (see its certificate)
+UNKNOWN	== line 176  NOW  function std/tls.Conn.DialToLearn: never writes to terminal	=> UNKNOWN: the Effects check could not decide (see its certificate)
+UNKNOWN	== line 179  NOW  function std/tls.Conn.Write: never starts programs	=> UNKNOWN: the Effects check could not decide (see its certificate)
+UNKNOWN	== line 180  NOW  function std/tls.Conn.Write: never writes files	=> UNKNOWN: the Effects check could not decide (see its certificate)
+UNKNOWN	== line 181  NOW  function std/tls.Conn.Write: never writes to terminal	=> UNKNOWN: the Effects check could not decide (see its certificate)
+UNKNOWN	== line 184  NOW  function std/http.Response.Get: never writes to terminal	=> UNKNOWN: a possible path is shown in the certificate above (a promise about effects also covers the programs it starts and the code it loads)
+UNKNOWN	== line 187  NOW  function std/http.Response.Post: never writes to terminal	=> UNKNOWN: a possible path is shown in the certificate above (a promise about effects also covers the programs it starts and the code it loads)
+UNKNOWN	== line 190  NOW  function std/http.Response.Send: never writes to terminal	=> UNKNOWN: a possible path is shown in the certificate above (a promise about effects also covers the programs it starts and the code it loads)
+UNKNOWN	== line 193  NOW  function std/http1.Response.Exchange: never starts programs	=> UNKNOWN: the Effects check could not decide (see its certificate)
+UNKNOWN	== line 194  NOW  function std/http1.Response.Exchange: never writes files	=> UNKNOWN: the Effects check could not decide (see its certificate)
+UNKNOWN	== line 197  NOW  function std/http1.Response.Once: never starts programs	=> UNKNOWN: the Effects check could not decide (see its certificate)
+UNKNOWN	== line 198  NOW  function std/http1.Response.Once: never writes files	=> UNKNOWN: the Effects check could not decide (see its certificate)
+UNKNOWN	== line 199  NOW  function std/http1.Response.Once: never writes to terminal	=> UNKNOWN: the Effects check could not decide (see its certificate)
+UNKNOWN	== line 202  NOW  function std/http1.Response.Send: never starts programs	=> UNKNOWN: the Effects check could not decide (see its certificate)
+UNKNOWN	== line 203  NOW  function std/http1.Response.Send: never writes files	=> UNKNOWN: the Effects check could not decide (see its certificate)
+UNKNOWN	== line 204  NOW  function std/http1.Response.Send: never writes to terminal	=> UNKNOWN: the Effects check could not decide (see its certificate)
+UNKNOWN	== line 207  NOW  function std/http1.Response.Get: never starts programs	=> UNKNOWN: the Effects check could not decide (see its certificate)
+UNKNOWN	== line 208  NOW  function std/http1.Response.Get: never writes files	=> UNKNOWN: the Effects check could not decide (see its certificate)
+UNKNOWN	== line 211  NOW  function std/http1.Response.Post: never starts programs	=> UNKNOWN: the Effects check could not decide (see its certificate)
+UNKNOWN	== line 212  NOW  function std/http1.Response.Post: never writes files	=> UNKNOWN: the Effects check could not decide (see its certificate)
+UNKNOWN	== line 215  NOW  function std/https.Once: never starts programs	=> UNKNOWN: the Effects check could not decide (see its certificate)
+UNKNOWN	== line 216  NOW  function std/https.Once: never writes files	=> UNKNOWN: the Effects check could not decide (see its certificate)
+UNKNOWN	== line 217  NOW  function std/https.Once: never writes to terminal	=> UNKNOWN: the Effects check could not decide (see its certificate)
+UNKNOWN	== line 220  NOW  function std/https.Send: never starts programs	=> UNKNOWN: the Effects check could not decide (see its certificate)
+UNKNOWN	== line 221  NOW  function std/https.Send: never writes files	=> UNKNOWN: the Effects check could not decide (see its certificate)
+UNKNOWN	== line 222  NOW  function std/https.Send: never writes to terminal	=> UNKNOWN: the Effects check could not decide (see its certificate)
+UNKNOWN	== line 225  NOW  function std/https.Get: never starts programs	=> UNKNOWN: the Effects check could not decide (see its certificate)
+UNKNOWN	== line 226  NOW  function std/https.Get: never writes files	=> UNKNOWN: the Effects check could not decide (see its certificate)
+UNKNOWN	== line 229  NOW  function std/https.Post: never starts programs	=> UNKNOWN: the Effects check could not decide (see its certificate)
+UNKNOWN	== line 230  NOW  function std/https.Post: never writes files	=> UNKNOWN: the Effects check could not decide (see its certificate)
+PROVED	== line 233  NOW  function std/http1.Serve: requires params.maxRequest is above 0	=> PROVED: no call inside the program reaches std/http1.Serve (every call's target is known), and votumcheck agrees; calls from outside the program take it as a
