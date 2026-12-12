@@ -171,8 +171,14 @@ if TargetOs == "windows" {
         if cstat.lstat(path.ToC(), st) != 0: return 0
         return U32(st.st_mode) & 0x1FF
     }
-    fn sysUmask(mask U32) U32 { return U32(cstat.umask(mask)) }
-    fn sysRestoreUmask(mask U32) { cstat.umask(mask) }
+    # mode_t is 16 bits on macOS, 32 elsewhere
+    if TargetOs == "macos" {
+        fn sysUmask(mask U32) U32 { return U32(cstat.umask(U16(mask))) }
+        fn sysRestoreUmask(mask U32) { cstat.umask(U16(mask)) }
+    } else {
+        fn sysUmask(mask U32) U32 { return U32(cstat.umask(mask)) }
+        fn sysRestoreUmask(mask U32) { cstat.umask(mask) }
+    }
 
 
     fn closeSock(fd I32) { unistd.close(fd) }
