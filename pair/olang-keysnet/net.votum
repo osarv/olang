@@ -228,3 +228,6 @@ function std/https.Get
 function std/https.Post
   never starts programs -- N1
   never writes files -- N1
+
+function std/http1.Serve
+  requires params.maxRequest is above 0 -- N2: a request larger than maxRequest gets 413, so the limit must admit one
