@@ -1,11 +1,11 @@
 votum 1
-interface 2
+interface 3
 language olang
 
 # The public items of std/sha256, chacha, x25519, ed25519, tls, http, http1 and https, written from their documentation
 # and public declarations only (no bodies read). Owned by the spec side: the code side asks for changes by request.
 
-module sha256
+module std/sha256
 type Hasher struct()
     fn (h mut Hasher&) Push(data Array<U8>&)
     fn (h Hasher&) Sum() Array<U8>
@@ -13,7 +13,7 @@ fn Sum(data Array<U8>&) Array<U8>
 fn Hex(data Array<U8>&) String
 fn Hmac(key Array<U8>&, data ...Array<U8>&) Array<U8>
 
-module chacha
+module std/chacha
 type Bad error
     Forged
 fn HChaCha(key Array<U8>&, nonce Array<U8>&) Array<U8>
@@ -27,14 +27,14 @@ fn Open(key Array<U8>&, nonce Array<U8>&, aad Array<U8>&, sealed Array<U8>&) Arr
 fn XSeal(key Array<U8>&, nonce Array<U8>&, aad Array<U8>&, plain Array<U8>&) Array<U8>
 fn XOpen(key Array<U8>&, nonce Array<U8>&, aad Array<U8>&, sealed Array<U8>&) Array<U8> ? Bad
 
-module x25519
+module std/x25519
 type Bad error
     SmallOrder
 fn X25519(k Array<U8>&, u Array<U8>&) Array<U8>
 fn Public(k Array<U8>&) Array<U8>
 fn Shared(k Array<U8>&, u Array<U8>&) Array<U8> ? Bad
 
-module ed25519
+module std/ed25519
 type BadPoint error
     Off
 type Pt struct(x fld.Fe, y fld.Fe, z fld.Fe, t fld.Fe)
@@ -50,7 +50,7 @@ fn Public(seed Array<U8>&) Array<U8>
 fn Sign(seed Array<U8>&, msg Array<U8>&) Array<U8>
 fn Verify(pub Array<U8>&, msg Array<U8>&, sig Array<U8>&) Bool
 
-module tls
+module std/tls
 type Error error
     Verify(why String)
     Pin
@@ -68,7 +68,7 @@ type Conn unique struct(fd I32, session ssl.SSL&, ctx ssl.SSL_CTX&)
     fn (c mut Conn&) Write(data Array<U8>&) ? Error
     fn (c Conn&) SetTimeout(d time.Duration)
 
-module http
+module std/http
 type Error error
     NoCurl
     BadUrl
@@ -94,7 +94,7 @@ type Response struct(Status I32, Headers Array<Header>&, Body String&)
 type HeaderError error
     Missing
 
-module http1
+module std/http1
 type Error error
     Head(why String)
     TooLarge
@@ -146,13 +146,10 @@ fn StandardReason(status I64) String&
 fn Dialed(u url.Url&) String ? url.Error.NoPort
 fn Redirects(status I64) Bool
 fn Redirected(r Response&, at url.Url&, req mut Request&) url.Url ? Error.Head, url.Error
-unclaimed fn Serve(l mut net.Listener&, handler fn&(r Request&) Response, maxRequest I64 = MaxRequest, timeout time.Duration = time.Duration.Seconds(30), connections I64 = -1) ? net.Error -- runs the handler the caller supplies in tasks; what it does is the handler's, promised by the program that supplies it
+fn Serve(l mut net.Listener&, handler fn&(r Request&) Response, maxRequest I64 = MaxRequest, timeout time.Duration = time.Duration.Seconds(30), connections I64 = -1) ? net.Error
 
-module https
+module std/https
 fn Once(u url.Url&, req http1.Request&, timeout time.Duration, maxBody I64, ca String&) http1.Response ? http1.Error, url.Error, net.Error, tls.Error
 fn Send(method String&, target String&, headers Array<http1.Header>&, body Array<U8>&, timeout time.Duration = time.Duration.Seconds(30), redirects I64 = 10, maxBody I64 = http1.MaxBody, ca String& = "") http1.Response ? http1.Error, url.Error, net.Error, tls.Error
 fn Get(target String&, headers Array<http1.Header>& = Array<http1.Header>(0), timeout time.Duration = time.Duration.Seconds(30), ca String& = "") http1.Response ? http1.Error, url.Error, net.Error, tls.Error
 fn Post(target String&, contentType String&, body Array<U8>&, headers Array<http1.Header>& = Array<http1.Header>(0), timeout time.Duration = time.Duration.Seconds(30), ca String& = "") http1.Response ? http1.Error, url.Error, net.Error, tls.Error
-
-module main
-unclaimed fn Main() -- the code side's harness: a root that calls into the modules above so the checkers reach them; it is no part of std
