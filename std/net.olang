@@ -866,8 +866,8 @@ fn Conn.DialUnix(path String&) Conn ? Error {
     if sysConnect(fd, sa) < 0 {
         why := sockErr()
         closeSock(fd)
-        if not sysIsSocket(path): error Error.Refused       # no file: nothing listens there either
-        try raise(why, path)
+        # a missing file (ENOENT) is no class of X6's: nothing listens there, as with a refusal
+        try raise(why, path) catch Error.Failed { error Error.Refused }
     }
     return Conn(fd)
 }
