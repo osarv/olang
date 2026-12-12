@@ -2,7 +2,7 @@ eldprov 1
 
 # ---------------------------------------------------------------- network modules (N1)
 
-module tls
+module std/tls
   never:
       starts programs -- N1
       writes files -- N1
@@ -10,7 +10,7 @@ module tls
       writes to terminal -- N1
       loads code -- N1: no TLS library modules loaded from a configuration the environment names
 
-module https
+module std/https
   never:
       starts programs -- N1
       writes files -- N1
@@ -18,7 +18,7 @@ module https
       writes to terminal -- N1
       loads code -- N1
 
-module http1
+module std/http1
   never:
       starts programs -- N1
       writes files -- N1
@@ -27,40 +27,40 @@ module http1
 
 # ---------------------------------------------------------------- tls
 
-function tls.Conn.Fingerprint
+function std/tls.Conn.Fingerprint
   guarantees length of result equals 64 or length of result equals 0 -- documented: 64 hex digits, "" with no certificate
 
-function tls.Conn.Fd
+function std/tls.Conn.Fd
   never fails -- N6
 
-function tls.Conn.Read
+function std/tls.Conn.Read
   guarantees length of result is at most length of params.buf -- documented: the front of buf
 
-function tls.Conn.SetTimeout
+function std/tls.Conn.SetTimeout
   never fails -- N6
 
 # ---------------------------------------------------------------- http (curl)
 
-function http.Response.Header
+function std/http.Response.Header
   never fails -- N6: Missing is an error value, not a crash
 
 # ---------------------------------------------------------------- http1 message layer (N2-N6)
 
-function http1.Request.ParseHead
+function std/http1.Request.ParseHead
   never:
       uses network -- N2
       reads files -- N2
       starts programs -- N2
       loads code -- N2
 
-function http1.Request.Parse
+function std/http1.Request.Parse
   never:
       uses network -- N2
       reads files -- N2
       starts programs -- N2
       loads code -- N2
 
-function http1.Request.To
+function std/http1.Request.To
   never fails -- N6
   never:
       uses network -- N2
@@ -68,92 +68,92 @@ function http1.Request.To
       starts programs -- N2
       loads code -- N2
 
-function http1.Request.Header
+function std/http1.Request.Header
   never:
       uses network -- N2
       reads files -- N2
 
-function http1.Request.Set
+function std/http1.Request.Set
   never fails -- N6
   never:
       uses network -- N2
       reads files -- N2
 
-function http1.Request.Format
+function std/http1.Request.Format
   never fails -- N6
   never:
       uses network -- N2
       reads files -- N2
 
-function http1.Response.Of
+function std/http1.Response.Of
   never fails -- N6
   guarantees:
       result.Status equals params.status -- N5
       result.Body equals params.body -- N5
 
-function http1.Response.ParseHead
+function std/http1.Response.ParseHead
   never:
       uses network -- N2
       reads files -- N2
       starts programs -- N2
       loads code -- N2
 
-function http1.Response.Parse
+function std/http1.Response.Parse
   never:
       uses network -- N2
       reads files -- N2
       starts programs -- N2
       loads code -- N2
 
-function http1.Response.Header
+function std/http1.Response.Header
   never:
       uses network -- N2
       reads files -- N2
 
-function http1.Response.Set
+function std/http1.Response.Set
   never fails -- N6
   never:
       uses network -- N2
       reads files -- N2
 
-function http1.Response.FormatHead
+function std/http1.Response.FormatHead
   never fails -- N6
   never:
       uses network -- N2
       reads files -- N2
 
-function http1.Response.Format
+function std/http1.Response.Format
   never fails -- N6
   never:
       uses network -- N2
       reads files -- N2
 
-function http1.Dechunk
+function std/http1.Dechunk
   never:
       uses network -- N2
       reads files -- N2
 
-function http1.Chunked
+function std/http1.Chunked
   requires params.size is above 0 -- N2
   never fails -- N6
   never:
       uses network -- N2
       reads files -- N2
 
-function http1.StandardReason
+function std/http1.StandardReason
   never fails -- N6
   guarantees params.status equals 200 implies result equals "OK" -- N5
 
-function http1.Dialed
+function std/http1.Dialed
   never:
       uses network -- N2
       reads files -- N2
 
-function http1.Redirects
+function std/http1.Redirects
   never fails -- N6
   guarantees result equals true exactly when (params.status equals 301 or params.status equals 302 or params.status equals 303 or params.status equals 307 or params.status equals 308) -- N3
 
-function http1.Redirected
+function std/http1.Redirected
   never:
       uses network -- N2
       reads files -- N2
@@ -165,66 +165,66 @@ function http1.Redirected
 
 # ---------------------------------------------------------------- effects of the network entry points (N1, S5)
 
-function tls.Conn.Dial
+function std/tls.Conn.Dial
   never starts programs -- N1
   never writes files -- N1
   never writes to terminal -- N1
 
-function tls.Conn.DialToLearn
+function std/tls.Conn.DialToLearn
   never starts programs -- N1
   never writes files -- N1
   never writes to terminal -- N1
 
-function tls.Conn.Write
+function std/tls.Conn.Write
   never starts programs -- N1
   never writes files -- N1
   never writes to terminal -- N1
 
-function http.Response.Get
+function std/http.Response.Get
   never writes to terminal -- S5: curl's own output never shown
 
-function http.Response.Post
+function std/http.Response.Post
   never writes to terminal -- S5
 
-function http.Response.Send
+function std/http.Response.Send
   never writes to terminal -- S5
 
-function http1.Response.Exchange
+function std/http1.Response.Exchange
   never starts programs -- N1
   never writes files -- N1
 
-function http1.Response.Once
-  never starts programs -- N1
-  never writes files -- N1
-  never writes to terminal -- N1
-
-function http1.Response.Send
+function std/http1.Response.Once
   never starts programs -- N1
   never writes files -- N1
   never writes to terminal -- N1
 
-function http1.Response.Get
-  never starts programs -- N1
-  never writes files -- N1
-
-function http1.Response.Post
-  never starts programs -- N1
-  never writes files -- N1
-
-function https.Once
+function std/http1.Response.Send
   never starts programs -- N1
   never writes files -- N1
   never writes to terminal -- N1
 
-function https.Send
+function std/http1.Response.Get
+  never starts programs -- N1
+  never writes files -- N1
+
+function std/http1.Response.Post
+  never starts programs -- N1
+  never writes files -- N1
+
+function std/https.Once
   never starts programs -- N1
   never writes files -- N1
   never writes to terminal -- N1
 
-function https.Get
+function std/https.Send
+  never starts programs -- N1
+  never writes files -- N1
+  never writes to terminal -- N1
+
+function std/https.Get
   never starts programs -- N1
   never writes files -- N1
 
-function https.Post
+function std/https.Post
   never starts programs -- N1
   never writes files -- N1

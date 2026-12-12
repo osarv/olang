@@ -3,20 +3,20 @@ eldprov 1
 # ---------------------------------------------------------------- secrets (S1-S4)
 
 # S1: keys and seeds handed to the crypto functions
-data cryptokey: parameter 1 of sha256.Hmac, chacha.HChaCha, chacha.Block, chacha.XorStream, chacha.Mac, chacha.Seal, chacha.Open, chacha.XSeal, chacha.XOpen, x25519.X25519, x25519.Public, x25519.Shared, ed25519.Public, ed25519.Sign
+data cryptokey: parameter 1 of std/sha256.Hmac, std/chacha.HChaCha, std/chacha.Block, std/chacha.XorStream, std/chacha.Mac, std/chacha.Seal, std/chacha.Open, std/chacha.XSeal, std/chacha.XOpen, std/x25519.X25519, std/x25519.Public, std/x25519.Shared, std/ed25519.Public, std/ed25519.Sign
 # S1: secrets the crypto functions make
-data madesecret: result of x25519.X25519, x25519.Shared, chacha.HChaCha, chacha.Block
+data madesecret: result of std/x25519.X25519, std/x25519.Shared, std/chacha.HChaCha, std/chacha.Block
 # S1: messages opened
-data opened: result of chacha.Open, chacha.XOpen
+data opened: result of std/chacha.Open, std/chacha.XOpen
 # S2: what a caller hands https to send (API keys and tokens travel in headers)
-data httpshead: parameter 3 of https.Send, https.Once
-data httpsbody: parameter 4 of https.Send
+data httpshead: parameter 3 of std/https.Send, std/https.Once
+data httpsbody: parameter 4 of std/https.Send
 # S3: what is written to a TLS connection
-data tlsout: parameter 2 of tls.Conn.Write
+data tlsout: parameter 2 of std/tls.Conn.Write
 # S4: what a TLS connection reads
-data tlsin: result of tls.Conn.Read
+data tlsin: result of std/tls.Conn.Read
 # S5: what a caller hands curl
-data curlhead: parameter 3 of http.Response.Send
+data curlhead: parameter 3 of std/http.Response.Send
 
 program
   never:
@@ -57,6 +57,6 @@ program
 
 # S2, S3: plaintext reaches the socket only through TLS's own write (OpenSSL on Linux and Android targets), or for
 # http URLs through http1's documented plain transfer
-  httpshead reaches network only through function SSL_write and module http1 -- S2
-  httpsbody reaches network only through function SSL_write and module http1 -- S2
+  httpshead reaches network only through function SSL_write and module std/http1 -- S2
+  httpsbody reaches network only through function SSL_write and module std/http1 -- S2
   tlsout reaches network only through function SSL_write -- S3

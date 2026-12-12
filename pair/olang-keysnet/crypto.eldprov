@@ -2,7 +2,7 @@ eldprov 1
 
 # ---------------------------------------------------------------- crypto modules compute only (K1)
 
-module sha256
+module std/sha256
   never:
       uses network -- K1
       reads files -- K1
@@ -13,7 +13,7 @@ module sha256
       writes to terminal -- K1
       reads the clock -- K1
 
-module chacha
+module std/chacha
   never:
       uses network -- K1
       reads files -- K1
@@ -24,7 +24,7 @@ module chacha
       writes to terminal -- K1
       reads the clock -- K1
 
-module x25519
+module std/x25519
   never:
       uses network -- K1
       reads files -- K1
@@ -35,7 +35,7 @@ module x25519
       writes to terminal -- K1
       reads the clock -- K1
 
-module ed25519
+module std/ed25519
   never:
       uses network -- K1
       reads files -- K1
@@ -48,80 +48,80 @@ module ed25519
 
 # ---------------------------------------------------------------- sha256 (K2, K3)
 
-function sha256.Hasher.Push
+function std/sha256.Hasher.Push
   never fails -- K2
 
-function sha256.Hasher.Sum
-  never fails -- K2
-  guarantees length of result equals 32 -- K3
-
-function sha256.Sum
+function std/sha256.Hasher.Sum
   never fails -- K2
   guarantees length of result equals 32 -- K3
 
-function sha256.Hex
+function std/sha256.Sum
+  never fails -- K2
+  guarantees length of result equals 32 -- K3
+
+function std/sha256.Hex
   never fails -- K2
   guarantees:
       length of result equals 64 -- K3
       every ch in result: ch in "0123456789abcdef" -- K3: lowercase hex, as sha256sum writes it
 
-function sha256.Hmac
+function std/sha256.Hmac
   never fails -- K2
   guarantees length of result equals 32 -- K3
 
 # ---------------------------------------------------------------- chacha (K2-K4)
 
-function chacha.HChaCha
+function std/chacha.HChaCha
   requires:
       length of params.key equals 32 -- K4
       length of params.nonce equals 16 -- K4
   never fails -- K2
   guarantees length of result equals 32 -- K3
 
-function chacha.Block
+function std/chacha.Block
   requires:
       length of params.key equals 32 -- K4
       length of params.nonce equals 12 -- K4
   never fails -- K2
   guarantees length of result equals 64 -- K3
 
-function chacha.XorStream
+function std/chacha.XorStream
   requires:
       length of params.key equals 32 -- K4
       length of params.nonce equals 12 -- K4
   never fails -- K2
   guarantees length of result equals length of params.data -- K3: a stream cipher keeps the length
 
-function chacha.Poly.Tag
+function std/chacha.Poly.Tag
   never fails -- K2
   guarantees length of result equals 16 -- K3
 
-function chacha.Mac
+function std/chacha.Mac
   requires length of params.key equals 32 -- K4
   never fails -- K2
   guarantees length of result equals 16 -- K3
 
-function chacha.Seal
+function std/chacha.Seal
   requires:
       length of params.key equals 32 -- K4
       length of params.nonce equals 12 -- K4
   never fails -- K2
   guarantees length of result equals length of params.plain + 16 -- K3
 
-function chacha.Open
+function std/chacha.Open
   requires:
       length of params.key equals 32 -- K4
       length of params.nonce equals 12 -- K4
   guarantees length of result equals length of params.sealed - 16 -- K3
 
-function chacha.XSeal
+function std/chacha.XSeal
   requires:
       length of params.key equals 32 -- K4
       length of params.nonce equals 24 -- K4
   never fails -- K2
   guarantees length of result equals length of params.plain + 16 -- K3
 
-function chacha.XOpen
+function std/chacha.XOpen
   requires:
       length of params.key equals 32 -- K4
       length of params.nonce equals 24 -- K4
@@ -129,19 +129,19 @@ function chacha.XOpen
 
 # ---------------------------------------------------------------- x25519 (K2-K4, K6)
 
-function x25519.X25519
+function std/x25519.X25519
   requires:
       length of params.k equals 32 -- K4
       length of params.u equals 32 -- K4
   never fails -- K2
   guarantees length of result equals 32 -- K3
 
-function x25519.Public
+function std/x25519.Public
   requires length of params.k equals 32 -- K4
   never fails -- K2
   guarantees length of result equals 32 -- K3
 
-function x25519.Shared
+function std/x25519.Shared
   requires:
       length of params.k equals 32 -- K4
       length of params.u equals 32 -- K4
@@ -151,27 +151,27 @@ function x25519.Shared
 
 # ---------------------------------------------------------------- ed25519 (K2-K5)
 
-function ed25519.Public
+function std/ed25519.Public
   requires length of params.seed equals 32 -- K4
   never fails -- K2
   guarantees length of result equals 32 -- K3
 
-function ed25519.Sign
+function std/ed25519.Sign
   requires length of params.seed equals 32 -- K4
   never fails -- K2
   guarantees length of result equals 64 -- K3
 
-function ed25519.Verify
+function std/ed25519.Verify
   never fails -- K2: any bytes at all, public data only
   guarantees not (length of params.sig equals 64) implies result equals false -- K5
 
-function ed25519.Pt.Gen
+function std/ed25519.Pt.Gen
   never fails -- K2
 
-function ed25519.Pt.Identity
+function std/ed25519.Pt.Identity
   never fails -- K2
 
-function ed25519.Pt.Decode
+function std/ed25519.Pt.Decode
   requires length of params.s equals 32 -- K4
   never uses network -- K1
   never reads files -- K1
