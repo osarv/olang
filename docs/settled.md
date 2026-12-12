@@ -38,7 +38,8 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
 - **The command line is words (B1, the user's call 2026-10-17, reversing one-character flags).** Modes `build compile
   test run format explain help doc lsp mcp fix bindgen profile`; options `-output -debug -race -sanitize -target
   -define -update -check -quick -checked -html -library -memory -fuzz -fuzztime -caps -asm -ir -bench`, each checked against
-  the modes it applies to; old flags are gone.
+  the modes it applies to; old flags are gone. A word that is no mode is answered with the mode it misspells or
+  shortens (`'fmt' is not a mode - did you mean 'format'?`), never taken as a second spelling of it.
 - **`-quick` (B2g, the user's call 2026-10-24).** `-O2` without link-time optimization; an error beside `-debug` or
   `-race`. The default stays `-O3` + LTO (B2c).
 - **`explain FILE NAME` (B11b, the user's call 2026-10-24).** Prints one top-level item of FILE as the compiler sees it
@@ -106,8 +107,11 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   2026-11-05, QCT, word forms declined).
 - **One loop keyword, `for` (S9, S9a, the user's direction).** `for { }`, `for cond { }`, three clauses, `for x in e`,
   `for i, x in e`, `do { } for cond`. `for ... in` walks an array, a type with `RunFrom`, a type's own `Iter()`/`Next()`,
-  else `At`+`Len` (S9d), in that order; elements are copies. `range end` / `range s, e` / `range s, e, step` counts
+  else `At`+`Len` (S9d), in that order. **A loop's name is the element's value (S9a, S9g; the user's call, 2026-11-23, reversing 2026-11-21's references: "what we get from iterating over an array is exactly what that array contains ... like in C, an array of pointers, you get the pointer as a value ... if you want to update the entire array slot, you need to index the array")**: a struct or row element held by value is a copy - a snapshot taken when the turn begins, even where a reference the element holds writes the very slot - over any array, `ViewMut()` and `mut` parameters included; the slot or its fields are written as `a[i] = ...`, `a[i].f = ...`. A reference element is the reference, and a reference inside a by-value element keeps its meaning (`x.ref.f = 7` writes the referent). A unique element is a read-only reference where the array holds it (T13b; mine, 2026-11-23). Reading in place is the optimizer's, never a meaning. A store to a loop name, or into what it holds by value, that no later mention in the turn reads (in written order; any mention inside a loop around it, or in deferred code, a task, join clauses or a lambda counts) is an error (S9g, `LostLoopWrite`), whose help names `a[i]`/`a[i].f`. `range end` / `range s, e` / `range s, e, step` counts
   upward only (S9b; the user's call, confirmed 2026-11-16: "keep it upward only"). `for x in try c { } catch ...` covers the loop's own calls (S9e). A for-in's names are new (D3a).
+  **An iterable whose values hold writable references (S9c, T25c; mine, 2026-11-23, wt-mapiter)** is walked as an
+  array of them: by its `IterMut()` where reached writably (writable copies), by its `IterRef()` otherwise (a read-only
+  reference to each, `x` its value as a read-only copy, writes through it refused); `Map` has both, and `ValuesMut()`.
   No labeled `break`/`continue` (the user's call, 2026-10-08).
 - **An expression statement must do something (S3):** a call or an increment. `++`/`--` are statements only (S3a, the
   user's call). A bare `{ }` is a scope (S1a). **A call statement giving a value that does nothing else is an error
@@ -119,9 +123,37 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   Said only of a program with no other error. **Running a file, both are warnings (`warning[D3b]: ...` on the
   standard error) and the program runs (B3e, 2026-11-13, the user's ease items)**; the evaluator's `test` keeps them errors.
 - **Assignment (S4, S4a, S4c, S4d).** Left to right: the target's place, then the value; a compound place is evaluated
-  once. Assignment to a reference repoints (S4a). Parallel assignment `a, b = b, a` evaluates every value first;
+  once. Assignment to a reference writes what it names (S4a); `~` links it (S4f). Parallel assignment `a, b = b, a`
+  (and `a, b ~ x, y`, links) evaluates every value first;
   `a, b := 1, 2` and `x, y I32` declare several names (S4c/D12b, the user's call); `x[i] = v` on a type declaring
-  `SetAt` stores through it. An assigned value borrowing storage within the place takes its old value as a copy (S4d).
+  `SetAt` stores through it. An assigned value borrowing storage within the place takes its old value as a copy (S4d). A store to a parameter or receiver - linking a reference one, or into a value one's copy - that
+  nothing in the body reads after it is an error (S4e, `LostParamWrite`, S9g's walk over the body): `out ~ Box.Make(3)` on
+  a `mut Box&` never wrote the caller's value; write through it (`out = ...`, its fields), or return the new value. Once a reference parameter is
+  linked to storage the callee gives a value (`p ~ P()`) on every path, a write through it (`p.A = 5`, `p.A.B = 1`)
+  is a store too, lost unless `p` is read after it; `p ~ q`, a conditional link, or a loop linking elsewhere keep it.
+  A reference parameter or receiver linked to storage the callee gives a value (E12c: a constructor call, a literal,
+  a call returning a value) is an error whatever reads follow (S4e, `FreshParamRepoint`): `if not ok: p ~ S(..)` then
+  a read left the caller with the old value. A link to existing storage (`p ~ q`, `p ~ p.next!`, a call returning a
+  reference) is a cursor and stays; loop names (S9g) keep the read-after rule.
+- **Links and contents: `~`, `:~`, `is` (S4a, S4f, E10, E10c, E10d, the user's decision 2026-11-26: "Let's do the
+  tilde"; supersedes the ledger's `p.Replace`).** Values: `a = b` assigns contents - through a reference too, writing the
+  whole referent and ending the old value as a store does (a `?&` only where a test says it is not null, else
+  `WriteThroughNull`) - and `a := b` defines a value (of a reference to existing storage, a copy of what it names; a
+  unique or generational one stays a reference, T13b/T13d). References: `r ~ x` links `r` to `x` (a variable, a field,
+  what a reference names; never to a reference itself; a new value is built where `r` is held - the user's call
+  2026-11-26, "both r ~ and r :~ should be fine"), `r :~ x` declares a reference local (writable where `x` may be
+  written; a new value is held by the declaring block as `r := x` would hold it, `r` a writable reference to it - the
+  same call), `r ~ null` unlinks a `?&`. `==`/`!=` compare contents, through references too (a null equal only
+  to a null; a reference held inside a value, to a type with no `Eq`, by identity - so back links and cycles end the
+  walk, mine); `==` on two `any` is refused naming `is`; function values compare by identity. `a is b` / `a is not b`
+  test one object, never calling `Eq`; `x is null` / `x is not null` the null test, `x is null` refused naming it. `is`
+  binds as `==`. In a generic body, what a type argument stands for is a value of the body: `=` and `~` both store it,
+  `:=` and `:~` both declare it, `==` compares a reference argument by identity (mine: one body, one meaning for every
+  `T`). Parallel and destructuring `=` write through reference targets as `=` does; `a, b := ...` takes each part as it
+  is. **Migrating old code:** `olang fix` rewrites `x is null` (an error now) as `x is null`; the links, the reference
+  locals and the identity tests need the checker's types under the old meanings - run `tools/assign_migrate` built from
+  olang 2f797cb98..a6d97410b (wt-assign's stage 1) over the repository, as stage 2 did here (HISTORY "links and
+  contents").
 - **Every path of a function with a result must return (D10a)** - structural, loops never count, `for { }` with no
   `break` of its own leaves, a leaving `join` and a `noreturn` call count. `unreachable` is checked, never assumed
   (S16d), and behaves as a failed assert. `os.Exit(code)` for any status (B5b).
@@ -185,11 +217,14 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
 - **Expressions read as words (E28-E30, E32, the user's designs).** `a if c else b`; `x in c`/`x not in c` call
   `Has`/`Contains`; comparison chains for `< <= > >=` only; `x as E.Case` gives the payload (fails with
   `CaseError.WrongCase`, so `try e as C` or `(e as C)!`).
-- **The null test is `==` (E10c, the user's decision 2026-11-15: "I will just remove the is check. It should just be a
-  normal equals if that doesn't collide with some semantic meaning", reversing the `is null` of 2026-10-24).** A
-  comparison with the `null` literal, `x == null` / `x != null` (either side), is whether a `?&` reference, a function
-  value or an error value holds none; it never calls `Eq` (mine). On an operand that cannot be null, and `null == null`,
-  it is an error; narrowing keys on it as on any test. `is` is no keyword; `tools/nulltest_migrate` rewrites old code.
+- **The null test is `is null` (E10c, the user's decision 2026-11-26, 12:40 CET: an existence check is about whether
+  there is something to reference, so it belongs with `is`; reversing the `is null` of 2026-11-15, which had reversed
+  the `is null` of 2026-10-24).** `x is null` / `x is not null` (the literal on either side) is whether a `?&`
+  reference, a function value or an error value holds none; it never calls `Eq` (mine). On an operand that cannot be
+  null, and `null is null`, it is an error; narrowing keys on it as on any test (the parser makes it the same tree as a
+  comparison with the null literal, mine). `is` is a keyword again. Until stage 2 `x is null` is the same test; then it
+  is refused with a hint. `tools/nulltest_migrate` is out of `olang fix`'s table (it would undo today's form);
+  `tools/assign_migrate` rewrites `is null`.
 - **Case tests and narrowing (E32, S8d, the user's decision 2026-10-24: "I want == always. It generalizes better into
   the payload case").** `e == Shape.Circle` tests the case, `e == Shape.Circle(3.0)` compares its payload, `_` matches
   any part. After a case test a local or parameter is narrowed so `e.r` reads the payload field; a field read where
@@ -207,7 +242,8 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   QBW, the user's decisions 2026-10-27: "type in front for sure", "do only fromIter"; built 2026-11-07).**
   `Array<I64>[1, 2]`, `Vec<I64>[1, 2]`, `set.Set<I64>[1, 2]`, `Map<String, I64>["a": 1]`, `C[]` empty; a comprehension
   alike. An `Array<T>` is laid out as before; any other type is `C.FromIter(walk)`, the one protocol (D19), its errors
-  the literal's. The prelude and std collections declare one. **`$` renders the literal making it (E11a)**. No trait
+  the literal's; the walk is the literal's array's `Iter()`, or `IterMut()` (an `ArrayIterMut`, 2026-11-23, mine) where
+  the element holds a writable reference (T25c). The prelude and std collections declare one. **`$` renders the literal making it (E11a)**. No trait
   requires FromIter. A primitive, reference or struct with no FromIter in front is an error naming `Array<T>[...]`.
 - **Literals without the type in front (E19, E20, E20a, the user, 2026-11-13, partly reversing QBU's "type in front";
   constructors keep their names).** One rule for every literal form, as a number literal adapts (T6/T6a): `[a, b]`,
@@ -234,6 +270,12 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
 - **Numeric literals (L10-L12b).** `_` only between digits; a decimal above `I64`'s max is `U64`, beyond 128 bits an
   error; a hex/binary pattern adapting to an unsigned type is its bits (L10a); a float literal beyond its target's
   range is an error (L12b). Escapes include `\0` and `\r`; a literal never crosses its line (L13).
+- **UTF-8 in comments and literals (L1, L13, B11; mine, 2026-11-23, for natural language).** Source is UTF-8 text:
+  a comment, a string literal and raw text may hold any character (`"hej på dig"`), a literal being its UTF-8 bytes
+  (`Len` counts bytes); the scanner checks it is well-formed (no lone or overlong bytes, no surrogate, nothing past
+  `10FFFF`) and reports one L1 error per comment or literal otherwise. Names and code stay ASCII. A `Char` is one byte,
+  so `'å'` is an L13 error naming `"å"`. A diagnostic's column counts bytes (as editors' error lists do), its caret
+  characters; `fmt` aligns trailing comments by characters; the language server counts UTF-16 units or UTF-8 bytes.
 - **Text literals by number, and raw text (L13-L15, L14a, the user's decision 2026-10-24: "add all if they are
   standard").** `\x41` (a byte), `\u{1F600}` (a code point, UTF-8). `"""` is the one raw form: no escapes, one line or
   several; across lines the opening `"""` ends its line, the closing one stands alone and its indentation is removed
@@ -252,7 +294,7 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
 - **Removed spellings, for anyone tempted to bring them back:** struct literals `T{...}` and field-list structs (T13);
   `T[]`/`T[N]`/`T[expr]` arrays and 2-D arrays (`Array<T>`); `len(a)` (`a.Len()`); scope names `&s` and scope
   declarations; UFCS method calls (M19); `same(a, b)` and the `atomicLoad`-style builtins; `compif` (B9); `while`
-  (S9); `is` (`a is b` identity, `x is E.Case`, and `x is null` - the null test is `x == null` again); the helpers `Any`/`All` (`Some`/`Every`); a `size()` builtin;
+  (S9); `is` as `x is E.Case` (`a is b` identity and `x is null` came back 2026-11-26, "links and contents"); the helpers `Any`/`All` (`Some`/`Every`); a `size()` builtin;
   an `Iterable` interface (T35b: `xs.Iter()`); labeled break; interface switch dispatch (dropped by the user, "it gains
   very little and causes a lot of problems"); Str purity (E11c); `done`, `fail`, `abort` (QU); `own` and `take`
   (`docs/memory.md` round 3); `Array<T, N>`, constant type parameters `<N I64>` and `x as Array<T, N>&` views (QP1-
@@ -291,6 +333,24 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   may be a field, element, payload or type argument by value (T7a relaxed): the container's own, a store copying into
   it; `Map<String, V>` holds its own key text, `Map<String&, V>` shares. A by-value array of any size is copied at the
   call where something could tell (D9h, an optimization with no meaning).
+  A value local made from what a reference names (`d := f.data`) is held as a view of it where nothing in its block
+  can write it; a mutable global that may be that storage makes only a call that may store into a global (its
+  whole-program fact, `D9h NAME`), a destructor run or an atomic store unquiet - no longer every call (2026-11-24,
+  wt-fieldborrow: an 8 MB array copied per method call when the program had a `mut` global of the type).
+  A view call's copy inside a temporary (`f(l.Ops[0].V)`, the element's copy that `At` hands back) is made where the
+  scope pass built the temporary, never where the callee's result would live - the viewed collection's (2026-11-28).
+  So too a conditional each of whose arms would be held alone (`src := a if c else b`, of locals or reference
+  parameters), and what a body's read-only reference result names where its arguments are held (`a.Bytes()` of a
+  reference parameter; lower.heldSrc, heldRefCall) - not copied per loop turn (2026-11-27, wt-condcopy, condviewloop).
+  A value result is never handed back as a view of what a `mut` reference names (2026-11-24, wt-vecclear: `taken := a.Outs`
+  then `a.Outs.Clear()` returned a view whose elements Clear had ended - typed.ViewWalk.refRoots).
+  A view is handed back only where nothing changes it before the caller copies: a body with deferred code or a
+  destructor to run hands back none (`typed.NothingAfter`, check's settleViews), and a local handed back holding views
+  (a constructor's field too) views only by-value parameters holding no reference that the body never writes
+  (`typed.StillParams`, Settle's mask, the same for check and lowering); d9hstillret (wt-joinreach).
+  A return's view call is handed back as it is whether or not its statement is quiet (lower.retReads): its callers pass
+  the viewed argument's scope for the result, so a copy made there lived in the Vec's own region (2026-11-27,
+  checks' viewreturns: `for o in v.Iter()` over structs of text grew v's region every pass).
 - **Permission is part of a reference's type (T25b/T25c, the user's design; kept 2026-10-31: "knowing whether or not a
   function you pass things into mutates what you passed is valuable", and "globals shouldn't be mut unless you say
   so").** `mut T&` writable, `T&` read-only, at every level, shallow. Locals and parameters are always assignable
@@ -307,7 +367,12 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   2026-10-17).** Storage is fixed, laid out in place wherever its length is known where it is made (T7c); inferred,
   never written. Arrays may be passed by value (D9a): a function is compiled once per argument length (G29) only where
   its body decides on the length. A run-time array stored into fixed storage is an error naming a slice (T7d). No 2-D
-  arrays (the user's call). `x.Len()` is an `I64` (E23/T10).
+  arrays (the user's call). `x.Len()` is an `I64` (E23/T10). Rows held in place (T7c, 2026-11-21): a reference
+  local `Array<Array<T>>&` given an array of known-length rows (a name, field or slice, not assigned again) takes
+  their length, as an instance's parameter does; any other such reference is an error naming T7c (it had read the
+  rows as pairs). Rows held in place stored where rows of a run-time length are held (a field, a `Vec` element, a
+  mutable global, a local assigned again, which holds its rows' lengths at run time too) are copied in at the store,
+  never refused (T7d, 2026-11-22, review8 F2).
 - **Indexing is unchecked, slicing checked once per slice (E16, E16a-E16e).** `a[lo:hi]` is a borrow tagged with the
   base's scope and permission; `try a.Get(i)`, `try a.Set(i, v)`, `try a.SliceOf(lo, hi)` fail with
   `ArrayError.OutOfRange`. An out-of-range index, a wrong `extern` prototype and a data race are the three unchecked
@@ -351,13 +416,20 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   compiling or once per operation. `x op= v` is in place. Not for text; `a < b` on arrays is an error naming
   `LanesLess`. `Sum<A>` (the user's call, 2026-11-16) computes every lane in `A`, the operands widened first, and adds
   in `A`: `(x * w).Sum<I32>()` is the byte dot product (vpdpbusd), `(a * b).Sum<F32>()` over BF16/F16; `A` must be a
-  number every element type widens to. An integer total in any order; a float one in order (no vdpbf16ps). `Sum()`
+  number every element type widens to. An integer total in any order; a float one in order (no vdpbf16ps). `x += (a * w).Sum<F32>(2)` over BF16 into
+  F32 lanes is the BF16 pair dot (mine, 2026-11-23): the second product then the first added into the lane, each exactly and rounded
+  once, subnormals as zeros of their sign - vdpbf16ps's arithmetic, on every target. **The tile product (E39a, mine,
+  2026-11-23):** `std/tile`'s `tile.AddDot(c, cld, rows, cols, a, ald, depth, b)` adds BF16 `A . B` (B in the pair
+  layout) into F32 `C`, rows and columns multiples of 16 and depth of 32 (`tile.Error.Shape`, once a call); its meaning
+  is tdpbf16ps's arithmetic everywhere (per 32-deep step: even and odd lanes in two fma chains from +0, summed, then C,
+  each result flushed) - AMX where the target has amx-bf16 (runtime `__olang_tile_bf16`), std/tile's own steps elsewhere
+  and while compiling. `Sum()`
   is `Sum<A Number = T.Accumulator>()` (G4a, G4b, the user's call 2026-11-16): the type the call is wanted as, else
   `T.Accumulator` - an `Array<U8>` sums to a `U64`, an `Array<I32>` to an `I64`; wrapping in the elements' type is
   `Sum<U8>()`.
-- **Equality (E10, E10a, E10b, the user's decision 2026-10-24).** `==` compares what is stored, never following a
-  reference: values structurally, a reference by identity - unless its type declares `Eq`, which `==` calls at every
-  depth. The prelude declares `Eq`/`Hash` by contents on arrays, `String`, `List`, `Map`, `Vec`. A type declaring `Eq`
+- **Equality (E10, E10a, E10b, the user's decisions 2026-10-24 and 2026-11-26).** `==` compares contents: values
+  structurally, two references written as operands by what they name; a reference held inside a value by identity -
+  unless its type declares `Eq`, which `==` calls at every depth. The prelude declares `Eq`/`Hash` by contents on arrays, `String`, `List`, `Map`, `Vec`. A type declaring `Eq`
   must declare `Hash`.
 - **Structs are built only by their constructor (T13, C2d, the user's call).** No struct literals. A constructor body's
   top-level locals are the fields (C2a); a bare name is a pun of a parameter; `return` is rejected. Defaults are
@@ -371,7 +443,7 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
 - **`unique` types (T13b, the user's decisions 2026-11-03 "unique DECIDED", "Copy and unique DECIDED", "Collections
   DECIDED", "unique vs immut settled").** `type File unique struct(fd I32) { fd }`: a value exists in one place. A
   fresh value (constructor or call result) lands by value where put; any other copy is a reference (`w := f` is a
-  `File&`). A slot laid out for the value given an existing one is an error naming `File&`. A by-value parameter hands
+  `File&`). A slot laid out for the value given an existing one is an error naming `File&`. A walk's name over an array of them is a read-only reference (S9a). A by-value parameter hands
   its value on once at its last mention (a move). A unique type declares no Copy; a holder of a unique part is unique
   unless it declares a Copy; unique and immut are never one type's. Generics copying a unique T are refused at the
   program's call (G18a).
@@ -465,12 +537,16 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
 - **`Copy()` makes a new value from an existing one (E31d, the user's decisions 2026-11-03 "Copy DECIDED", "Copy and
   unique DECIDED", "Collections DECIDED").** Every type has one supplied (deep through values, shared at references
   and function values); `x.Copy()` gives it. A struct or enum may declare its own, `fn (x T&) Copy() T`, called at
-  every copy of a value; it may only build (allocation, no other effect). `Clone` is gone.
+  every copy of a value; it may only build (allocation, no other effect). Inside a type's own Copy a copy of that type (a
+  local returned, a local copied) is the supplied part-by-part one, never itself. `Clone` is gone.
 - **Operators are methods named for them (E31, the user's design).** `Plus Minus Mul Div Rem MatMul Neg Less BitAnd
   ... Inc Dec At SetAt Slice Call`, lowercase being module-private (M6b); `> <= >=` derive from `Less`. Any operator's
   method but `Len`/`Eq`/`Str` may declare errors (E31a). `x[i, j]` calls `At(i, j)`. **`commutes` (E31c, the user's
   decision 2026-10-25)** after an operator's result lets `2.0 * v` call `v.Mul(2.0)`. A store through `x[i]` uses
-  `SetAt` (E31b). **Any number of indexes (E31e, 2026-11-15, for oann's rank-N Tensor)**: `At(i ...I64)` and `SetAt(i ...I64,
+  `SetAt` (E31b). **`x[i]` is the element in place (E31b, the user's decision 2026-11-29: "Referencing and
+  dereferencing are implicit today either way")**: on a type with a plain `Ref` over `At`'s indices (a Vec), `x[i]`
+  reached read-only is `x.Ref(i)`'s referent and, reached writably, lent read-only through it - so what it is given to
+  decides, as for an array's `a[i]`: a value wanted copies, a reference wanted lends; `x.At(i)` by name is the copy. **Any number of indexes (E31e, 2026-11-15, for oann's rank-N Tensor)**: `At(i ...I64)` and `SetAt(i ...I64,
   v T)` are the operators for `x[i]`, `x[i, j]`, `x[i, j, k]` ... (the indexes the variadic array, nothing allocated); a
   SetAt's value is its last parameter, after the variadic one (the one parameter D8g lets follow it). A variadic At
   beside a SetAt of a fixed number of indexes (2026-11-18): reads take any number, stores and compound stores through
@@ -483,7 +559,10 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   whole, `Map<String&, (fn(x I64) I64, I64 ? A, B)>`. Parentheses group nothing else.
 - **Defaults and `default` (D8a/D8b/E14).** Trailing defaults, `default` in an argument slot. A default is built per
   call in its declaration's context. D8b's trailing rule is the parser's, for every parameter list (2026-11-17: it was
-  never enforced on declarations).
+  never enforced on declarations). A default may read the parameters before it, the receiver among them (2026-11-27, mine: `tie Bool =
+  qwen3`): each names what the call gives it, every argument before the default held in a hidden local first, so each is
+  evaluated once and in order; a constructor's defaults the same. Every default is checked where it is written (a
+  function or constructor no instance's arguments bind), whether or not a call leaves it off.
 - **Defaults in function types (T21d, the user's "Yes, build this", 2026-11-16, reversing "keep function types without
   defaults for now"; built 2026-11-17).** `fn&(x F32, k F32 = 1.0) F32`: a call through a value leaves them off, gives
   `default` or names them (E14b); the type's defaults fill the call while compiling, checked where the type is written
@@ -524,7 +603,10 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   read-only, references still naming their instance, value arrays borrowed); types from the expected function type
   (D16a) or the body (D16b). A function value is `{code, environment}`. `(args)` after any postfix expression calls
   (E13b). `spawn fn() { }` runs a lambda as a task (D16e). A lambda assigned to a variable it captures is an error (D16c,
-  2026-11-15, the AI study: it held the earlier value); recursion is a top-level `fn` or a captured holder.
+  2026-11-15, the AI study: it held the earlier value); recursion is a top-level `fn` or a captured holder. A lambda
+  lives where its captures do (D16d) - built in a derived scope too (a reference read out of a receiver's field, O23a,
+  passed or found at run time); where it cannot be built there it is built in its block and judged to live no longer
+  than it (scope.fnVal; d16dfieldscope, wt-joinreach).
 - **No shadowing (D3a, the user's call)**, types included: no local or parameter named like a global, function, build
   constant or type; a type and a function or global of one module may not share a name (D2).
 - **`:=` declares any settled expression's type (D15, the user's call).** `null` and a call giving nothing are errors.
@@ -536,7 +618,7 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
 - **`any Trait&` (T32-T34, 2026-10-24, the user's design; layout confirmed 2026-11-01 "keep it that way").** Two
   words, the instance and a static table per (type, trait). A struct or enum variable is borrowed, a temporary built
   where the any lands, a number/Bool/Char/array copied. Calls dispatch through the table; `mut` only through `mut
-  any`; `==` is identity. A closed trait's any is matched by type cases `case Button b`; an open trait's never (the
+  any`; `is` is identity, `==` refused (E10d). A closed trait's any is matched by type cases `case Button b`; an open trait's never (the
   user). **Promises on a trait's methods (T30c, the user's yes to fnvalues question 2, 2026-11-08; built 2026-11-10):**
   a trait's method may end with the promise words (its receiver unnamed, the method's home: `keeps x` keeps `x` in the
   instance); a call through an `any` relies on the method's bound (T22b's, the receiver first: its result may borrow
@@ -612,6 +694,8 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
 - **Visibility details (M6a, M12, M4).** A member or error word is public by its own first letter; enum cases are
   alias-qualified across modules; an alias-less import takes the file's base name; capitalized aliases re-export,
   through chains of any depth; a cycle in public reachability, or one file reached two ways, is an error.
+  The order of a module's imports never matters (M13): every module is loaded before any is parsed.
+  An import a B9c condition adds is known once it is decided: the modules whose chains reach it are parsed again.
 
 ### Generics
 
@@ -722,7 +806,10 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   An atomic's or E39's LaneDots's written place is lent for that operation alone, as a call's writable argument, and a
   writable borrow a reference local holds (a lane `x op= v`'s target) is that local's alias (2026-11-17, wt-lanedst);
   an atomic load's operand likewise. A reference local whose value names two locals (`r mut T& = a if c else x`, a
-  default, a match's arms) escapes both - its later uses may reach either (2026-11-17, wt-g42fix, found by the G42 review).
+  default, a match's arms) escapes both - its later uses may reach either (2026-11-17, wt-g42fix, found by the G42 review). A
+  local lent or given to a body is kept only where that body keeps its storage - not where it keeps what a reference
+  read out of it names (a job holding a workspace whose panels a deeper body's tasks take; RefsKept's storage question,
+  2026-11-21, wt-chunkfacts).
   **Copies counted (2026-11-16, wt-facts3; mine)**: an array of a run-time length held by value copied out of existing
   storage (`pre := h.S`, `into.S = h.S`) or widened from a fixed one (T7b, T7c), a return copying one into its result's
   scope, and a call of a function handing back a view kept by its caller (D9h) allocate - each counted wherever written,
@@ -836,7 +923,10 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   block is left.
 - **A reference never narrows (O25, the user's decision).** A local's type says where it lives (O25a); `:=` takes its
   initializer's scope; exactness is required only where something can be stored through (O25g). Copies of
-  reference-holding values keep their references where the source's are (O25h).
+  reference-holding values keep their references where the source's are (O25h) - a `:=`, a walk's name and a match
+  binding owning storage beside them included: the copy's own storage is its block, its claim the source's references'
+  term (scope.ownCopy's copyLocal; wt-walkref, 2026-11-25), so an element referring into its own array is copied out;
+  what is stored into a part of the copy holding no reference is built in that block too (scope.ownPart; wt-revfix1).
 - **A reference local typed per assignment (O25i; NLL DECIDED 2026-11-03, the user: "Yes, there's no point in omitting
   this").** A reference local, parameter or function-valued local gets a version at its declaration and every whole
   assignment, holding the value's exact scope; each read is judged by the versions reaching it.
@@ -859,12 +949,33 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
 - **A kept local is built where it is kept (O28, O17, D9i; item 17, the user's decision 2026-11-03: "creating it at
   the scope of the thing we're storing it in").** A value local kept by reference past its block or turn, or copied
   whole at its last mention into longer-lived storage, has its storage placed where it is kept, a new value each time
-  its declaration runs.
+  its declaration runs - but not one a constructor's instance views (D9h, `S(m)`): that instance is copied where it is
+  kept, the local only read for the copy and left in its block (O8f, gap 17, 2026-11-25). What such a copied instance
+  views of its arguments the constructor only reads - a value local's copy, a call's value - is built in the innermost
+  scope open, read only until that copy is made, never where the instance's local lives (wt-liftcopy, 2026-11-25).
+  Early freeing's feeder (a local built from its declaration on in the region of the place its last-mention copy goes
+  to, moved there) is never one a part of which is given storage after its declaration (`s.Model = Models[i]`): that
+  value is built where the local lives, and the move left it there (wt-winglobal, 2026-11-27).
+- **A fresh value given to a reference is built where the reference goes (E12c, O6; 2026-11-23, mine).** A text
+  (`v.Push($s)` into a `Vec<String&>`) or a call's result whose callee hands back no view of its arguments
+  (`v.Push(b.ToString())`), promoted to a read-only reference to a run-time-length array, is built in the reference's
+  scope and the reference is its pair - not built and then copied there, the first copy left until the scope closed
+  (a text adopts the reference's scope; a call's result only where the plan already passes that scope for it; in the
+  region of early freeing's the reference is the value of, a text the plan builds there, or a call's result from a body
+  that hands back the start of an allocation - `StartsAlloc`, a function fact derived while lowering, least fixed
+  point: a text, an array made, a local holding one, a copy or conversion of one, such a call - as the region is found
+  from the word before it; a callee's `Trim()` of its own text stays copied). A conditional's value is each arm promoted
+  (`promotedCond`), so its chosen arm is built in place where it is fresh; a try's call (`try f()`, `f()!`, no default - into a region of early freeing's too, the plan following it to its call)
+  is taken as its call is, and a try with a default is its call and each default promoted (`tryAt`). Lowering only
+  (`promotedFresh`); a by-value argument never had the double copy.
 - **Lending (O17, O17a, O17b; R1 of docs/refusals.md, 2026-11-08, mine within the user's decisions).** A split value
   (references living elsewhere than its storage) is lent where its references live, so a callee builds where they hang;
   its own storage is lifted there too only where the callee keeps it (stores, captures, returns or hands on the
   parameter itself), a local built there each time its declaration runs - not "always lift", which would hold a copy's
-  header per call. Held by reference or sliced (O17a), its local is lifted likewise. Refused only where nothing can be
+  header per call. A constructor keeping the storage in its instance but neither storing into it nor building through
+  it (a view, `View(r, 0)`) is lent the storage as it is (2026-11-28): a keep past it fails a relation at the call, which lifts it;
+  lifted where its references live, a destructor-bearing local ran its destructor only as the outer scope closed.
+  Held by reference or sliced (O17a), its local is lifted likewise. Refused only where nothing can be
   placed (a by-value parameter's storage); where its references live is one of several, O29 finds it.
   A local declared from a constructor's instance holding a parameter (`w := W(v)`) is no keep by itself (O17c,
   2026-11-18): what is done with it is done with the parameter's region; a lambda capturing it keeps the region (review3).
@@ -915,6 +1026,26 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
 - **Constructors (C2d, C2g).** A bare field lives with the instance; an argument binds the instance only where the
   body can make it hold it; a constructor's top level allocates into the instance scope. A field given a lambda or an
   adapter lives where what it captured does.
+- **A shared field has a binding of its own (C2d, O28, O23a, O23b; field scopes option B, docs/fieldscopes.md, the
+  user's call 2026-11-23: "Yes, build this").** A helper's writable reference to a context it stores through (a bare
+  pun such as `lowering`'s `L`, `Pass`'s `C`) no longer pins the instance where its referent lives: where C2d's equality
+  would lift an instance above what its other uses need, the field inference gives the field the argument's own scope,
+  the instance asks only to be outlived by it, and the exactness O25g needs is the field's - stores through it held to
+  the binding, builds through it built there (a hidden scope argument; a temporary argument built in a callee's derived
+  scope through it), O29's lookup only where no caller knows it. O23b: where an instance is reached through an element,
+  another instance's field, a global, an `any` or an unfollowed capture and a store, build or call there needs the
+  binding, the declaration keeps none, for the whole program (today's equality) - a superset of the programs accepted
+  before, never placing anything later; except a build through an unfollowed capture's field (a lambda passed as a
+  function value no judging follows), built where the field's referent is found at run time (O29, wt-fnvalbuild). Per
+  instance where the instance is held in an element (the user's call 2026-11-26; wt-o23bi, docs/freeing.md 2.4): the
+  declaration is pinned instead - each store of one of its instances anywhere but into a whole local asks its binding
+  exactly where the place's references are (a by-value parameter's binding a derived obligation its callers discharge,
+  O22), so a read through an element, a copy of one or a result handing one back knows it, and instances held
+  elsewhere keep their own binding; no scope word, no run-time cost. Still given back for the whole program: a reference
+  held in a field (the self-build's ten), a payload, an `any`, a capture. A closure's capture scopes are the plan's (`caps`) in the evaluator as in
+  the native code, never the environment's for a capture held by value. The compiler's helpers: `lowering` holds the scope pass's plan by reference
+  (`Lowerer.planFor`), `explain Lowerer.LowerKey` says "lw outlives return" alone, and the cold self-build's lower+emit
+  peak fell 3814 -> 2990 MB.
 - **Scopes belong to one thread (P2, decision 48).** A task's scope arguments are private stand-ins folded at the join. A stand-in is made in the join block's own scope (P2b, 2026-11-17, mine), so a loop of joins keeps nothing; what
   may outlive the join - a closure, a generator, a scope handle - holds its keeper, a forwarder made in the stand-in's
   storage (handed to the parent at the fold), and regions made in a stand-in become the parent's at the fold.
@@ -940,8 +1071,94 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   keyword; docs/freeing.md):** where O8d's conditions hold, a let-go IS reclaimed - an assignment of a local, field,
   global or element, a removal, a `Put` or `SetAt` replacing, a turn left, a destructor value ended; a place keeps only
   for a condition (not made for it, kept elsewhere, a view in use, a task or C calling back, a destructor to run) or a
-  function value nothing of which is followed and not `pure`. A let-go the compiler does not follow is a gap:
-  `-memory` names it and `-memory -check` (B18a; `-check` alone in a build) fails the build on it. Built 2026-11-15:
+  function value nothing of which is followed and not `pure`. **A writable reference handed to a call (2026-11-29, mine):** an owner whose value a call changes in place
+  (`a.Store.NewId()`, `v.lines.Push(x)`) stays sole where the callee's summary (free.parSumOf, a fixed point over
+  the calls passing the reference on, a cycle pessimistic) shows that what it stores through the reference is only new
+  storage built in that parameter's scope or the referent's own; the call's scope variable is then passed the owner
+  value's own region (RegionKind 4, MIR OwnerRegion: anchorRegion, else a fresh kid region settled after the call). A
+  store of existing storage, of a nested owner or of the whole referent, a lend to code that is not a body, a task or a
+  site claimed by another region kind, or a struct a split array's element may hold (splitHeld; its parts go by their own paths) keeps it. **References that are not kept (2026-11-29, mine):** an argument of a C library function that keeps none of the pointers it is given (typed.NoKeepExtern: memmove, strlen, read, ...) does not escape; nor does a callee's parameter it stores into an instance a constructor call of its makes (`reader(text)` in json.Parse) - judged as that constructor's own store, as a non-parameter argument already was (free.parStoredOut). **Captures kept in the frame (2026-11-29, mine):** a lambda's or generator's capture of a reference or function value is no escape where the lambda keeps it in its own frame alone (free.genCapStays); the function value carries what it views, judged where it goes and as a viewer after a let-go; a generator's Next on a for-in's hidden local lets go of what that generator's body does (genAt), and a lambda local given one lambda is called as its body (fnAt). **Tasks, condition 3 by origins (2026-11-21, mine;
+  docs/freeing.md):** a program with tasks frees what no other thread can reach - what a task's code (destructors,
+  Str, Eq, Hash among it, a spawn's target) gives a value or lets go of keeps, and a let-go in a join's code keeps
+  where that join's tasks are handed a reference (a by-value argument its callee keeps nothing of is the task's own
+  copy, made in the join's arena - before, in main's frame, ~63 B a spawn for the run) or store into anything but a
+  local, or a task of that join reads or stores into a global that may reach the place (by type: the global's own
+  place, the containers its value holds by value or through a reference, the places holding by value a type a
+  reference in it names; a non-`mut` global whose initializer reaches no other global reaches nothing where its
+  references are read-only - 2026-11-24, mine); a lambda task, one calling through a function value or an `any`, and C given a
+  function value keep everything, as all tasks did. **A joined task's results handed to the spawner at the wait (the
+  user's call, 2026-11-23, option (c) of docs/freeing.md 2.4's question 1):** the regions a task makes in a stand-in go
+  with it as the wait folds it back (runtime.ll's kids_move; a part's too, folded at its root's close), and a region
+  released on another thread than its maker's gives its storage back to that thread's **home** - a lock-free list per
+  thread, pushed by any thread, taken whole as its pool runs short (O8b, P2). So condition 3 narrows: a task's code lets
+  go of what it likes where it lets go only of what it builds (`free.ownBody`: plain values or read-only references to
+  values holding no reference, no global, no write through what it is given, no function value, no spawn - its calls
+  and nested spawns cut from what a task passes on, `taskLets`); a spawn target's type places keep only where the join's
+  own code lets one go (`joinTargets`), unless the result is built where no wait hands it over (the program's scope, a
+  scope found at run time, a clause's default that may build beside its value - writing through its captures, a global, a function value, a spawn; a
+  default is built in a stand-in of one local target's storage, or for several of the call's result scope, handed over at the wait - `mir.Task.Default`, `free.ownDefault`, 2026-11-25; the handler itself built at its join, or where the targets are where its default hands back its capture - `scope.fnVal`, wt-revfix2); only a
+  body an entry reaches starts tasks. Places are by type: one task-shared value of a type keeps every value of it.
+  **A spawn's target local declared outside its loop (review12 F3, 2026-11-23, mine):** an owner local, given each
+  task's result as an assignment's target is - its let-go the spawner's, at the spawn, before the task starts, judged
+  against its own join's tasks reaching the spawner's storage (`spawnGoes`), not what they build. Where every task
+  writes it (none fails into its join, P4d; no clause default that could be existing storage) and spawns alone give it
+  values, and it is sole, the spawner releases its old value's region (by its anchors, or the handle kept beside it
+  where it holds nothing) and hands the task the region made for the new value whole (`mir.Task.Fresh`,
+  `__olang_standin_or`), adopted as the worker's (its storage goes back there, O8b); else it keeps, and `-memory`
+  names it (before, it grew ~9 KB a turn with `-check` counting no keep). A text or array target keeps (named). Only a
+  region whose making is decided sole is handed whole - where a place's decision guards it (code outside the root's
+  object), `mir.Task.FreshGuard` is read at the spawn, else the scope is the region's parent and gets a stand-in. A
+  value's region let go of empty while its anchors name a region made inside it (a builder's part built by a callee
+  where the result goes, `Box(build(i), i)` returned) first has that kid moved out to its parent
+  (`__olang_region_settle_in`; the evaluator's `settle` likewise), so the part is released with the value, not with
+  the empty region (checks' freeing `builtinside`). An owner's region is the one its anchors name together
+  (`__olang_region_join`: the outer where one is inside another, else the nearest region both are inside; the
+  evaluator's `regionJoin`), never its first anchor's alone - a field given a value of its own after the build lives
+  in a region made inside the value's, its other fields where the value was built (checks' `ownerfieldsjoin`). **C calling back, condition 3 narrowed (2026-11-24, mine; docs/freeing.md):** the export fns C may call (given to C, a
+  library's, or with C of the program's own) run as tasks' code with no join - one reaching a global or code not known
+  keeps every place, else what it lets go of on storage it did not build keeps; only a function value given C that is no
+  export fn keeps everything; `os.RunOnStack`'s function is a call (`f()`). A lambda's call through what it captured (its
+  maker's parameter or capture, never assigned) is judged where the lambda is written as an argument, as the maker's
+  call through it; functions named as values and lambdas are no task roots (the walks judge every call through a
+  value). The compiler's self-build frees 538 of its 1007 places at once: spin's ticker task beside `drive`'s join
+  reads only numbers, a text and constant text.
+  **Condition 6 and the owner rule per value (the user, 2026-11-23: "do vectors and views not per type, but per
+  instance"; 2026-11-25, the design mine; docs/freeing.md 2.5):** places and their decisions stay per declaration
+  (one link-time constant, B3i); what is judged per value is why one keeps. A view of a by-value local's own storage - a
+  root reached by nothing but its names in the body's text: nothing of it escapes or is kept by a call, it is never
+  moved out, its storage its own - is in use across a let-go only where that let-go's call or place names the root or a
+  local holding a view of it: `for x in base: other.Push(x)` no longer keeps every `Vec<I64>`'s growth. A view across its
+  own value's let-go keeps the place for every value (no run-time mark: the per-value pin is a cost on every store into
+  the place, not built). An owner's slot place no anchor of its type is at (a `Map`'s keys) no longer keeps with the
+  owner: its keys are built in the owner's region, which the slot release leaves them to. O23b is per instance for
+  instances held in elements (2.4, wt-o23bi); through a reference held in a field, per declaration. The pin and per-value views rooted at a parameter, field or global:
+  not built, kept so (the user, 2026-11-26).
+  From the let-go's side too (2026-12-06, Votum's arithmetic engine): a call writing through its receiver alone,
+  reaching nothing else, whose receiver is such a contained root, lets go only of the root's own storage - a viewer, or
+  a read in the statement, through a local that is not one of the root's names is not in use across it, whatever that
+  local views (a parameter's element included): `t :~ s.rows[r]` across `m.Push(t.C[k])` of a fresh `m` no longer keeps
+  every `Vec<Rat>`'s growth (free.instOwned).
+  A let-go the compiler does not follow is a gap:
+  `-memory` names it and `-memory -check` (B18a; `-check` alone in a build) fails the build on it. **Memory that does
+  not grow (2026-11-28, the user: "this has to be a guarantee"; B18c):** `assert not main.Keeps` (any function's
+  `Keeps`, G42) fails the build on every place kept, gap or turn row in code that function may run - declared by a
+  program, not the default (switched on for all by treating main as asserted in `keepsAsserted`). **C's threads and
+  C calls (2026-11-28, mine; O8d condition 3):** an export fn C may call keeps what a global it reaches may reach
+  (globReach), not every place; a C call that may call back is a call of each export fn - an OAgent core using
+  OpenSSL from a pthread freed nothing (501 places) and frees 174. **Captures and local copies
+  (2026-11-21, mine; docs/freeing.md):** a value a lambda captures is the lambda's own copy, its parts split, made in
+  the innermost scope open where a lambda held in the frame is made (before, the frame's scope: one copy a turn for the
+  run); a plain local given a copy of a Vec of structs or a field of a view call's value has its parts split too; a
+  trait value of a read-only reference is an alias of the reference. **Owners holding themselves (2026-11-21, mine;
+  docs/freeing.md):** a struct holding itself in a Vec (`T{a Vec<I64>, kids Vec<T>}`) is PartsOnly, found as the
+  greatest answer; its split copy and its let-go's release recurse at run time through two helpers of the type's
+  (Split, Release); a field read into a local assigned again (`nm = v[k].n`) splits that copy at each assignment; a call
+  given plain data alone and reaching no global lets go only of what it built (no view of the caller's is judged
+  against it), nor does a call let go through a place lent to it writably; an empty array left in a part region is made
+  zero bits so its region is released at once. **The oracle, `-free late` (B18b, 2026-11-19, mine):** a build with early freeing off (no
+  root decisions: every place keeps until its scope closes); its output must equal the usual build's - checks'
+  earlyfree and freeing compare both at a small size, and reviews run their probes both ways, since the build,
+  `-sanitize` and the evaluator share the releases and agree on a wrong one (review5 F1). Built 2026-11-15:
   text and array locals and globals are places (`s = s + $i`: 850 MB to 13 MB), an immut array replaced whole (a slice
   of its old value had read the new), a task whose callee builds nothing given no stand-ins (oann's joinleak), the
   joiner sharing its pool at each join, a temporary only a call needs built in the block (oann's tempref); round 2: a
@@ -953,7 +1170,21 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   program (an owner holding a Vec whole, a copy: no reason to keep), with no cost per operation or per copy (the
   400-byte-per-copy design, asked of the user, was not needed); an element owning storage only as such arrays of plain
   values (`Array<Vec<I64>>`) frees them where it is given another; a returned value local keeps its slot in the frame,
-  its parts where the result goes (gap 19). A local lowering
+  its parts where the result goes (gap 19; text and values holding a run-time array too), and the locals a returned
+  choice lowering copies reads whole stay in their blocks (`scope.dropCopied`), its copy built in part regions of its own;
+  a region made in a slot scope (a returned text local given a second value) is released by the slot's let-go (gap 19,
+  docs/freeing.md 2.4); a value built whole in a part region - a constructor's instance made for its text field's part
+  place - is settled where it is built by that field's array, never by its anchors' home, the region the part region is
+  a kid of (`free.PartLeaf`; a local given a second value, 2.4); a constructor's copy made where its result goes keeps
+  no part place it holds (a struct's text beside its Vec), and an owner leaf held by value is no reference stored and no
+  view, as a part place's value is (2.4, wt-checkfalse); one of several owner leaves (`return S2(a, b)`, two Maps) has
+  each part place's array in a part region of its own, freed at the let-go, and one built in one region is a gap
+  `-memory -check` names, never condition 1 (2.4, wt-twoowners); a view call's value read through a Len or a slice
+  (`$v[0].name.Len()`, `v[0].name[0:8]`) is lent as a read where it stands, in use at no let-go, and a by-value
+  argument's copy a callee may hand back a view of has its parts in part regions (2.4, wt-copygaps). A struct local whose
+  type holds a reference beside its owners: what its references may view is told from the leaves it holds by value
+  (origins per path), so a read of it after a store into it is no view of those, and a local holding its declaration's
+  constructor instance lets go of its leaves where its block ends (2.4, wt-origins). A local lowering
   surely copies a view call's value into owns its parts (a `Map` value copied and changed frees, gap 18). Round 6
   (wt-freeing6): an element holding a Vec of text or a Vec of Vecs frees it all where it is given another - each live
   element's slot or parts released (a walk at the let-go, none per operation), a copy built in a part region split so
@@ -975,7 +1206,105 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   its own owner or part fields (`free.MovesLeaves`), and keeps its own slot in the frame (`homeKept`); an owner's
   direct or field let-go judges views of its parts too (`goParts`) and releases them where it is not sole - an
   owner kept only for a change in place whose parts are flat and sole frees (`partsFree`). checks' freeing ownerelems,
-  soleelems: 777 MB, +64 B and +1.2 KB a turn to flat, under `-memory -check`.
+  soleelems: 777 MB, +64 B and +1.2 KB a turn to flat, under `-memory -check`. A by-value argument's copy its callee only
+  reads (`Preserves`) keeps no place - made for none, never let go through one (`free.preservedArg`); a fill builds each
+  element's owner fields as stores into their places do (`lower.fillCopy`, `ownerField`: a region of its own where the
+  place is sole, parts in part regions) - a run-time array's always, a fixed array's where it is a plain local's value
+  built in a block, or a temporary built in a block and only read or lent through (an owner's region around it would
+  be hidden by one inside, `free.plainFillOf`, `blockFillOf`); a fill of text or of arrays of plain elements builds each
+  element as its place's stores do (a slot, a part region or a region of its own: `free.FillText`, `lower.fillText`);
+  a conditional of new values stored is a store of each branch (`free.made`); and a fill of a value owning storage is its own copy, no
+  view of what its item's owner places hold (`free.makeOf`, as a copy's); a by-value
+  argument's read is no view in use across its statement's let-goes (`free.copiedArg`); a temporary lent read-only
+  through its fields is no copy kept (`tempPlaceCall`). checks' freeing structelems, copyelems under `-memory -check`
+  (wt-freecopies); fillelems (wt-fillcopy). A view call's value given as it is to a by-value parameter its callee only
+  reads, of a call whose value holds no reference (`v[i] = v[j]`'s At, `put(v, i, v[j])`), is a copy made in the
+  statement's own scope or a view dead within the callee's quiet window (`lower.readHere`): no value a store gives a
+  place, no view in use across the statement's let-goes (`free.call`'s viewArg); elemcopies (wt-checkshapes). So is a
+  view call's value a fill owning storage copies (`Array<Q>(n, v[j])`: `lower.fill`'s readHere, `free.makeOf`'s
+  readFill); fillread. A copy of a value with several owner leaves, or a fixed fill no block holds (one returned),
+  builds each part place's array in a part region (`free.ownersSplit`, `fillParted`; `lower.ownersCopy`): its owners keep
+  only for that (RSplit), freeing through their parts; an owner kept for a change in place or RSplit whose value holds
+  only part places, owners of such (an `R`'s `Q`) and Vecs of such frees through everything its let-go releases -
+  nested owners' regions first, its Vecs' live elements' own, its parts (`partsFree` over `PartsLet`, `goParts`,
+  `lower.ownerParts`); ownerpair, fillreturn, nestedowners, ownervecs (wt-checkshapes2). A view of one owner field kept
+  while a sibling of the same type is reassigned keeps that type's part place (places are by type): a named view keep,
+  never a gap. A temporary is lent read-only through its fields (`tempPlaceCall`) only to a call whose value holds no
+  reference, or to the call a reference local holding its view only in its own block is declared with
+  (`free.BlockCopy`): `x := v[i].a.View()` read, lent to bodies keeping nothing of it, read in a deferred block - At's
+  copy (D9h), where one is made, goes into that block, dead with the local (viewlocals, wt-d9h); so too where the
+  local is captured by a lambda a value local of its block holds and only calls, the lambda's body keeping nothing of
+  the capture (`typed.LocalUses` holds, `free.keepsNone`), or given a task spawned in a join of its block (viewholders,
+  wt-splitfield). The same holds for a value local holding the view through what its declaration's call hands back - a
+  generator walking it (`g := each(v[i].a.View())`, review4 a6), its for-in walk too - where it is lent only to bodies
+  keeping nothing of it and the call keeps the view only in its result, a generator's Next only in its frame, yielding
+  no reference (`free.blockHolder`, `keptInResult`; genviews, wt-genview) - and for a view call's value given as it is
+  to a by-value parameter its callee only reads, whose result the local holds (`z := filled(v[j], 2)`; argholders). A
+  callee only reads a parameter (`Preserves`) also where its only escape is read-only references to it given calls
+  keeping none past the call (`x.a[0]`, `x.a.Len()`: `lower.refsOnly`, typed.RefsKept.None).
+  A plain value local declared with a view call's PartsOnly value (`c := v[j]`) has its copy built split
+  (`free.splitLetOf`, `lower.ownersCopy`): its owners keep for RSplit; where what the call views is a local something
+  writes, stores or lends to a body changing it while the local lives, lowering surely copies, and the pass takes the
+  copy for no view (`free.unheldViews`), so a read after the element's let-go keeps nothing (copyread, wt-genview);
+  captured by a lambda it still keeps as a named view (review4 a5).
+  An array's run-time array elements of plain elements or of PartsOnly structs (a `Vec<Array<I64>>`'s, a
+  `Vec<Array<Q>>`'s) are a part place by type (`free.elemArray`): each built in a part region, its elements' parts split
+  (every copy of such an array, `arraysCopy`), released - its elements' parts first, by its length - where an element is
+  given another or the Vec's walk lets it go (`arrayBuffer`); a walk's let-go of a Vec's live
+  elements counts as a let-go of their place (`partWalked`), so a `Vec<String>` or `Vec<Array<I64>>` pushed to and
+  given another value frees (arrayelems, wt-arrelems). A struct field holding such an array (`S{qs Array<Q>}`) is a
+  split field (`free.SplitField`): its values built split, its let-go releasing its elements' parts by its length, then
+  the array (splitfield, wt-splitfield); a struct holding one beside other parts is PartsOnly as an element, walked by
+  the array's length (`VecWalk`'s SplitCount), its copy split part by part (splitelems, wt-freeopen). An owner local
+  holding such an array is a split local (`free.SplitLocal`), let go of the same way (splitlocal, wt-gapsb18); a view of
+  a place a split array's elements hold, in use across its let-go, keeps the array (`splitInside`, splitviews). A fixed
+  fill or literal widened to a local's run-time array (`rows := Array<I64>(4)`, T7c) is the Make's store
+  (`free.WidenedMake`), widened into the region its site is given (`lower.widenAt`; widenlocal, wt-gaps2); a literal's
+  items are built there too, a local's value copied in, never moved (`typed.LastUses.Literal`; litstores, litlocal), and
+  a mutable global's initializer copies its widened value into a region of its own (`lower.storeHome`; globalinit). A
+  `:=` local of a call's value given a call's result in its block is declared without its first value where nothing
+  reads it (`check.deadLet`; againkept), else split into a second local of the name where nothing holds the first past
+  the assignment (`check.splitLet`, D9i; againread). An argument
+  for a read-only parameter of a call whose result views no argument and holds no reference beyond its own storage
+  (`lower.viewsNoArg`: `y := make(ps[0])`) is read where it stands, and a call given only such references or plain data,
+  writing through no parameter and reaching no global, lets go only of what it built (`free.ownGoes`; elemarg).
+  A local moved at its last mention into an element may own several parts' arrays (a Map filled by `Put`) where every
+  place it holds is sole (`free.MovesLeaves`; mapfill); a local the scope pass built outside a loop's turn for such a
+  move that lowering copies is a B18a gap (`lower.liftedCopy`), as is a call's closure built outside a loop's turn for a function value kept there (`lower.closureKept`) - but where the local is given only that call's closures and only called through, each run of the call builds into a region of its own handed to the local on the turns it is stored and released otherwise (`lower.handMake`, `mir.Stmt.Drop`; closurekept). A text local given existing text by an assignment (a place read, a slice, a view call's value) holds lowering's copy made for it, in a region of its own where its place is sole, released at its next value (`free.SCopy`, `lower.copyStore`); an owner local given a value not made for it is reported where it keeps; a call's built reference pushed onto a Vec local that only grows is no turn row (`lower.pushedInto`; wt-revfix3). A Map copy's entries split as Put builds them, an
+  entry's owner value not sole copied by its parts (`lower.regionCopy`; mapcopies, wt-gaps3).
+  A view call's value given to a by-value parameter its callee keeps nowhere but in what it hands back
+  (`lower.HandsOnly`), the result held by a value local of no reference beyond its parts (`h := giveField(v[j])`): At's
+  copy made in that local's block (`free.resultArgs`), the local holding lowering's copy of the result - a call's value
+  is never stable storage (`free.unheldViews`' heldShape) - resultargs. One its callee preserves and hands back no
+  view of, whatever its result holds (`v[i] = plus(v[i], i)`, `lower.unviewedArg`), and the temporary a copy of its
+  part reads (`p.a = v[j].a`, `lower.make`'s readHere, free's readCopy), are read where they stand or copied into the
+  statement's innermost scope; E31b's write-back stores its own copy (`check.writeBack`), given the place where it is
+  stored (`free.made` through heldCopy) - ownvalues. A temporary is lent for reading through fields, elements and
+  payloads (`free.readCall`, as lowering's readPlace). A fill of values owning storage holds each element's own copy,
+  so the scope pass judges its item as a copy's (`scope.valMake`), not built where the fill goes (wt-freeopen).
+  An argument for a by-value parameter is read where it stands only where the callee writes nothing of it
+  (`lower.writesParam`, D9a; wt-freeopen).
+  A value moved out of a collection (Pop, TakeAt, SwapTake) lets go of what it holds where a statement drops it
+  (`free.DroppedMove`; an element that is no candidate place, a `Vec<Vec<I64>>`'s, by its leaves - `MovLeaves`,
+  `free.DroppedLeaves`) or where a value local holding it to its block's end ends (`free.EndsMoved`, `lower.endMoved`:
+  declared at the top level of the root, a block, a loop's body or a branch, written, lent, aliased, handed back and
+  escaping nowhere but to calls keeping nothing of it, nothing after it leaving the block but its end, no deferred code
+  in the block, no value registered with a scope in the program); a local holding only such a value is handed back
+  with no copy (`lower.movedRets`). Anywhere else - an argument, an operand, another local - it is a row of the report
+  (`walker.movedGaps`). The prelude's shifts move each element's leaves (SMove), and a value local holding a moved value
+  is no view of its place for another let-go (movedvalues, wt-freeopen2). Text moved out of a `Vec<String>` (a value
+  of no struct, which carries no origins) is let go of whole, by the callee's must-fact, where it is dropped or its local
+  ends (`free.EndPlace`, `lower.movedPath`), and counted (poptexts, wt-freeopen3). A view call's value read through a try
+  (`v.Get(j)!.a[1]`) is read where it stands, as lowering's readHere passes a try on (`free.readCall`; tryreads). A
+  reference or `any` local given storage for a call's value (`s any Summer& = Box(v[j].b)`) holds its view copy in its
+  block (BlockCopy through `promotedCall`); a read-only reference given through an any's table whose signature writes no
+  keeps is no escape (`typed.LocalUses.tableRef`; anyholders). A copy stored whole into an owner place, or a
+  constructor's instance copied for its one owner leaf (a `Map<K, Q>`'s Put and add), is built with its parts in part
+  regions and its owners judged RSplit (`walker.ownerSettle`, `viewCtor`, `lower.ownerCopy`, `free.LeafParts`); a view
+  call's value given through a try to a by-value parameter its callee only reads is read where it stands (`argCall`;
+  mapowners, wt-mapput). A call that is itself a temporary lent for reading lends its read-only reference arguments
+  too (`v[i].a[0][1]`), and `-memory -check` counts an array place kept only because a sole owner's region holds it as
+  freeing where each let-go of it comes with that owner's own (`free.ownerCovered`; ownertexts).
 - **No reference counting (the user, 2026-11-08: "doing ref counting is a bad idea"; QCR (2) answered).** Truly shared
   ownership keeps memory until its scope closes; for structures that churn, `weak` back links (below) - the count they
   use is of owning places, in a header only generational types carry, never per copy. The memory model may grow by
@@ -1036,7 +1365,9 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   `AtomicStore`, `AtomicAdd`, `AtomicSwap`, `AtomicCompareSwap`, sequentially consistent.
 - **Runtime:** 1:1 threads, cached (at most 64 idle); no fixed pool and no M:N (P1e/P1f). Cancellation and timeout are
   `std/cancel` (the user's call: "both"); channels are `std/chan`, ready as made (`chan.Init` removed 2026-11-15, the AI
-  study: a channel made without it hung). `spawn` is for parallelism, not I/O concurrency.
+  study: a channel made without it hung). A wait given a token (`RecvUntil`, `SendUntil`, `Process.WaitUntil`) blocks
+  until what it waits for, `Cancel()` or the deadline - never woken on a timer (2026-11-23: cancel's waiters, woken by
+  `Cancel()` and by the channel; a pidfd and an eventfd in poll for a process). `spawn` is for parallelism, not I/O concurrency.
 
 ### Modules and the build
 
@@ -1065,7 +1396,9 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   verify). **Built (W3a)**: front records beside the IR's, under the same key and facts read - each body's M19g
   summary (a taken body is not walked again), signatures with inferred error sets and baked values - written from a
   program that checked cleanly; `OLANG_CHECKINCR` compares every record taken with checking afresh (in `incremental`,
-  `reuseall`, `records` and the edit fuzzer). Keyed by the texts a module reaches. **Built (W3b)**: scope records
+  `reuseall`, `records` and the edit fuzzer). Keyed by the texts a module reaches and the runtime's files (whose inlined
+  bodies every module's IR carries); D9h's mutable-globals fact is the globals' types and the shapes of the types they
+  reach, so an edit changing none of them (a comment, a body) keeps every other module's IR record (2026-11-21). **Built (W3b)**: scope records
   (`build/rec/NAME.KEY.s...`, `compiler/records.olang`): every judging of a component of section 8's call graph,
   in every round of the field inference, kept with what it read (other bodies' summaries, marks, the whole-program
   sets, the judgings of its bodies before it, by name) and the state it leaves its bodies in; taken where all of it
@@ -1082,7 +1415,9 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
 - **Optimization (B2c-B2e):** `-O3` and full LTO by default (ThinLTO for a program of 32 MB of IR or more, `ThinFrom`,
   raised from 8 MB 2026-11-16: ThinLTO inlined a kernel's helpers in other objects only up to its import limit, oann's
   gemm 3x slower in a 10 MB program, and neither a higher limit nor vectorizing at the link closed it; full LTO did, its
-  link 1.4x ThinLTO's on oann's largest program; objects are still cut into parts from 8 MB, `SplitFrom`); under full
+  link 1.4x ThinLTO's on oann's largest program; objects are still cut into parts from 8 MB, `SplitFrom`, and under
+  ThinLTO each object's functions a backend may import apart from the bulky ones, `identity-bK`, so an edit to a large
+  function redoes one backend, 2026-11-21); under full
   LTO a module's own compile neither vectorizes nor unrolls a loop by a factor, so the link inlines across modules before
   it vectorizes (2026-11-15);
   `-debug` is `-O0` with DWARF describing olang's values (types by olang's names, payload cases by name, lexical blocks;
@@ -1102,7 +1437,46 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   links `PREFIX/bin/olang`, adds `PREFIX/bin` to PATH in the shell's startup file once, installs editors/ as Neovim and Vim packages
   (`pack/olang`, `EDITORS=none` skips); `make uninstall` undoes it.
 - **Targets (B12, the user's call):** native CPU by default, `-target NAME` to cross-compile; target constants
-  `TargetOs TargetArch TargetCpu TargetVectorBits TargetHasFma`. No fast-math or contraction (the user's call).
+  `TargetOs TargetArch TargetCpu TargetVectorBits TargetHasFma TargetHasTileDot` (the last 2026-11-23, for tile.AddDot). No fast-math or contraction (the user's call).
+- **Android (B12e, 2026-11-23):** `-target aarch64-linux-android[LEVEL]`, API level 29 by default (the first with ELF
+  TLS), a lower one refused; `TargetOs` `"android"`. Built by the NDK's clang alone (`ANDROID_NDK_HOME`, else
+  `ANDROID_NDK_ROOT`; r28c, clang 19), C imports from its headers (bindgen skips clang's nullability words). `build`
+  gives a dynamic PIE (what `/system/bin/linker64` runs), `-library` a NativeActivity's library; `test`/`run` link
+  statically and run under qemu-aarch64 (`make android-test`). The runtime is glibc's aarch64 runtime transformed
+  (runtime.Bionic: `__errno`, sysconf's numbers, sigaction's layout, heap pointer tagging off at start) - not Fill's
+  facts, which the seed would not know. A library's C imports are compiled `-fPIC` (a PIE mark made LTO reach TLS
+  local-exec). The sample app (examples/android, `make android-apk`: build-tools 36.1.0, android-36, committed debug
+  key, byte-reproducible) checks running shipped programs from nativeLibraryDir and through linker64. docs/android.md.
+- **macOS (B12g, 2026-11-30):** `-target aarch64-macos` (`arm64-apple-macosx11.0.0`), `TargetOs` `"macos"`, Apple
+  silicon alone. Built by the build's own clang (19 or later) against a macOS SDK (`OLANG_SYSROOT`, else `xcrun`),
+  linked by ld64.lld against libSystem, signed ad hoc. The runtime is the aarch64 one transformed (runtime.Macos:
+  std/runtime/macos.ll's shims translate glibc's numbers and layouts - sigaction, sigaltstack, sysconf, mmap, madvise,
+  rlimit, errno - and sign a lock still all zero bytes before libSystem's call, by renaming those calls in every
+  object, target.MacosRenames); bindgen strips Darwin's leading `_` and refuses block types. std: os (unlinked temp file
+  for memfd, `_NSGetExecutablePath`, napping waits), net (BSD numbers and sockaddr). Not yet: tls/https, ffi,
+  `-library`, profile, race. Tested by building the cross tests on Linux and running them on GitHub's M1 (docs/macos.md).
+- **Windows (B12f, 2026-11-24):** `-target x86_64-windows` (`x86_64-w64-windows-gnu`), `TargetOs` `"windows"`, x86-64
+  alone. Built by the build's own clang with mingw-w64's headers and import libraries, linked by lld, static but for the
+  system's DLLs, into `NAME.exe`; `test`/`run` under Wine. The runtime is the x86-64 one transformed (runtime.Windows:
+  std/runtime/windows.ll's functions replace their namesakes - VirtualAlloc, CreateThread, SRW locks and condition
+  variables, the clocks, CreateProcess - and msvcrt's spellings glibc's), with its own 16-bit float conversions (libgcc's
+  disagree with clang) and binary standard streams. C imports: `long` is `I32` (LLP64); `pthread.h` is the runtime's
+  own header (std/runtime/windows). Win64 C ABI in cabi. std works but prop and ffi; `-library` is not built.
+  net is Winsock (ws2_32, declared by hand behind net's `sys*` branch; WSAStartup per socket and lookup; WSAPoll;
+  WSAGetLastError's codes onto net.Error; no SO_REUSEADDR, which lets a port be taken there), so zmtp follows; tls is
+  Schannel (secur32, crypt32: the system's TLS, no library shipped): the chain built by crypt32 and checked by its SSL
+  policy (roots, dates, the name), a `ca` file its only anchors, pins by std/sha256; Read and Write take a `mut Conn&`
+  on every target. SSPI's structures are bytes holding arrays' addresses (memcpy hands its first argument back).
+  examples/windows: Win32 window, message loop, WGL, clipboard. docs/windows.md.
+  An optimized full-LTO link there is three steps (2026-11-28, build.linkMerged): lld merges the bitcode objects
+  (`--Xlink=-lldemit:llvm`), clang compiles the merged module at -O3, and the link runs again with that object - lld's
+  COFF linker (LLVM 18 to 20) optimizes without the SLP vectorizer and no option turns it on. ThinLTO links for Windows
+  and `explain -ir` there still show lld's own.
+  A program that reads programs with olang's own front end (compiler/ imported, as Votum's analyzer does) builds
+  for Windows (2026-11-29): target, interp, build and measure keep their POSIX calls behind `TargetOs` (Host names
+  windows/x86_64; interpret loads no libraries; -bench measures nothing there); the dynamic call is
+  std/runtime/windows/dyncall.ll, which finds no function (std/ffi's Call fails NotFound), so no libffi is linked.
+  std/os gained `SetEnv` and `Executable` on every target.
 - **Conditional compilation is a top-level `if` (B9-B10c, the user's design).** `-define Name=value` build constants;
   an immutable top-level global is a default `-define` replaces (B10c); a local `if` the build decides is conditional
   compilation too (S8b); a constant condition not depending on the build is a dead-branch error (S8a). **A comparison
@@ -1137,7 +1511,9 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
 - **Anything computable at compile time may be (K1/K1a, the user's request); no function colouring.** The evaluator
   interprets the checked program with the run time's semantics and refuses only what it must (effects skipping would
   show, externs but libm, undefined behaviour, a step and memory budget). Whether a function is evaluable is a
-  property of the function (K1a); it must handle everything it can (the user's rule).
+  property of the function (K1a); it must handle everything it can (the user's rule). While compiling, a function is
+  lowered for the evaluator where a request first reaches it (`eval.Machine.Supply`, 2026-11-21), never ahead for all
+  it could reach.
 - **`comptime e` and `comptime for` (K3, K3a, survey2 item 8, the user's decision 2026-10-27: "comptime is a good
   word").** A keyword at the use site only: `comptime e` takes the whole expression after it, is computed while
   compiling and is constant data; what the evaluator cannot compute is an error at it. `comptime for x in e` (a range
@@ -1221,22 +1597,30 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
 - **The prelude's collections are Vec, Map and StringBuilder; List is `std/list` (M19d, QZ2, the user's decision
   2026-10-17).** `Vec<T>`, `Map<K, V>` (`Get` fails on a miss, `Take`, `Update`) and `StringBuilder` are the prelude's;
   every other container is std: `list.List<T>`, `pair.Pair` (the user's call: "Pair goes in Std not prelude"), set,
-  deque, heap. Iterators and arrays have `Some Every Count Fold Map Filter ToVec`.
+  deque, heap. Iterators and arrays have `Some Every Count Fold Map Filter ToVec`. A Map keeps its chain links and its
+  entries in two arrays (a link in the entry measured 1-4% on k-nucleotide for 24->32 B entries; not taken
+  (2026-11-22)). `FindByte` skips 32 bytes at a time by a lane total (E39). An array's methods are picked by
+  element type (M19): `Array<String>` and `Array<String&>` each have their own `Join` (2026-11-23).
+  `a.Permutations()` (on `mut Array<T>&`, T ordered by `<`) walks every arrangement once, lexicographically, in the
+  array itself - each step a read-only view, nothing allocated, the array sorted after a full walk (2026-11-23).
 - **Vec, Map, Set, Deque, Heap and StringBuilder are values (QCE, "Handles DECIDED 2026-11-01"; QCL's
   reference-only form declined 2026-11-03).** Each holds its storage by value: a copy is a collection of its own,
   shallow at every `&`; sharing is written `&`. Collections are ordinary types with a Copy, unique exactly when their
   elements are. List stays a handle with `Clone()`.
 - **`Vec<T>` is the default growable array (M19d, the user's QAB).** Growth doubles; the old buffer stays until the
-  scope closes, so a stale view reads old elements, never freed memory. `View()`/`ViewMut()` give the elements as an
+  scope closes, so a stale view reads old elements, never freed memory - or, where the buffer grew in place (the last
+  storage of its part region, room or reserved address space behind it: the run time's `__olang_grow_in_place`, never
+  under -sanitize; 2026-11-21), the buffer itself. `View()`/`ViewMut()` give the elements as an
   array. **M19g**: using a view or Ref after the same Vec may have grown is a compile-time error where the compiler
-  sees the same Vec on both sides. Array and Vec stay two types (QCV, the user's "Yeah, okay, keep them" 2026-11-06).
+  sees the same Vec on both sides - a lambda growing a capture grows what the capture was made of, where it is called
+  or given to a call (2026-11-22, review7). Array and Vec stay two types (QCV, the user's "Yeah, okay, keep them" 2026-11-06).
 - **Printing (M19f, 2026-10-17, the user's decision):** one pathway, `std/io`: `io.Put`, `io.PutLn(t = "")`,
   `io.PutErr`, `io.PutErrLn` fail with `io.Error` and are written with `try`. `io.Show<T>(v T, at Place =
   Place.Here) T` (QBP 4) writes `FILE:LINE:COLUMN: $v` to the standard error and gives `v` back. `io.Writer` buffers
   (errors at `Flush`); `io.Lines` reads lines; **`io.Reader(fd)` (M19f, the user's request 2026-11-15; no public size, an adaptive buffer - 4 KiB, doubling while reads fill it up to 64 KiB, beyond for a long line - 2026-11-16: a reader's size changes nothing a program sees, unlike Writer's)** is the buffered read counterpart of `Writer`, sharing Lines' buffer: `Line`, `Word`, `Next<T>` (integers by `T.Parse`, floats, Bool; errors `io.Error`, `Exhausted`, `ParseError`), `Bytes(n)`, `All`, `Available` (for streams: the buffer's contents, else one read's, never splitting a UTF-8 character). **Scanln and Scan, the user's call: the opposite of Println** (2026-11-16, "read is opposite to write"; named for Go's Scan/Scanln): prelude `Scanln(prompt = "")` and `Scan<T>(prompt = "")` (std/prelude/input.olang) write the prompt, then give the next line or the next word parsed as T; `Exhausted` at the end, a failed read ends the program as Print's write does; one shared stdin buffer with io.Reader/io.Lines of fd 0; the evaluator refuses them while compiling. **`Print(x)` and `Println(x = "")` (M19d, the user's "make the language
   as easy to use as python", 2026-11-13; capitalized 2026-11-13, "no carveout for them")**: the prelude's two exported functions reached bare, any value as `$x` renders it, no
   `try` - a failed write ends the program as `!` does (status 1, an error: `output.Refused` carrying the caller's place; Scanln/Scan's failed read `input.Refused` alike, 2026-11-16), reported at the caller's place (`at Place = Place.Here`; in a test, fails it); reserved by D3a. **std/io's printing functions renamed (M19f, mine 2026-11-13, for the user's no-carveout and no-shadowing rules - D3a would reject `io.Put` beside the prelude's `Print`)**: `io.Put`, `io.PutLn`, `io.PutErr`, `io.PutErrLn`, same signatures, still `? io.Error`; **they take any value (the user, 2026-11-15: "any printable type really")**, written as `$` renders it, as Print does; the buffered `io.Writer` has `Put`/`PutLn` of any value too (`io.Write`, the coordinator's first choice, is the raw `Write(fd, data)`); tools/io_rename migrates.
-- **File.Append and std/tls (2026-11-17):** `os.File.Append(path)` opens to write at the end (O_WRONLY|O_CREAT|O_APPEND), created when missing, kept when there. `std/tls` is a TLS client over OpenSSL's headers (`import ssl "openssl/ssl.h" link "ssl"`, X9/X17), opt-in: only a program importing it links libssl/libcrypto. `tls.Conn.Dial(host, port, ca = "")` dials TCP, handshakes with SNI, and always verifies the chain (system store, or the PEM file `ca`) and the name `host` (`tls.Error.Verify(why)`; no way to switch it off); `Read`/`Write`/`SetTimeout`/`Fd`; a unique `Conn` whose destructor shuts the session down and closes the socket; errors `tls.Error` (Verify, Handshake, Closed, Timeout, Failed) beside `net.Error` from the dial.
+- **File.Append and std/tls (2026-11-17):** `os.File.Append(path)` opens to write at the end (O_WRONLY|O_CREAT|O_APPEND), created when missing, kept when there. `std/tls` is a TLS client over OpenSSL's headers (`import ssl "openssl/ssl.h" link "ssl"`, X9/X17), opt-in: only a program importing it links libssl/libcrypto. `tls.Conn.Dial(host, port, ca = "", pin = "")` dials TCP, handshakes with SNI, and always verifies the chain (system store, or the PEM file `ca`) and the name `host` (`tls.Error.Verify(why)`) - except under `pin`, a SHA-256 fingerprint of the peer certificate's DER (64 hex digits, `:` allowed), which replaces the chain and name checks and fails with `tls.Error.Pin` on a mismatch or a malformed pin; `Read`/`Write`/`SetTimeout`/`Fd`; a unique `Conn` whose destructor shuts the session down and closes the socket; `Conn.DialToLearn(host, port)` verifies nothing (trust on first use: unauthenticated, only for reading `Conn.Fingerprint()`, the peer certificate's SHA-256 as 64 lowercase hex, then `Dial` with it as `pin`); errors `tls.Error` (Verify, Pin, Handshake, Closed, Timeout, Failed) beside `net.Error` from the dial.
 - **os.File and io's descriptors (M19h, the user's call 2026-11-16: "this makes sense"):** an open file is `os.File`, `unique`, its
   destructor closing the descriptor as net.Conn's does - no close is ever written (`os.Close` gone); made by the builders
   `os.File.Open`/`os.File.Create` (D19a makes a function giving its module's type a builder, so not `os.Open`), with
@@ -1250,8 +1634,8 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   Println/Scanln do - `io.PutLn`, `io.PutErrLn`, `Writer.PutLn`; the nouns stay (`Reader.Line`, `io.Lines`).
   tools/putln_rename.
 - **Libraries:** `std/os`, `std/json` (immutable recursive enum tree), `std/http` (over curl), `std/csv`, `std/stats`, `std/plot` (SVG charts, 2026-11-14: line, scatter, histogram, heatmap on a `Plot` value built by calls, `Svg()`/`Save`, `Display()` for notebooks; errors `plot.Error`),
-  `std/rand`, `std/time`, `std/filepath`, `std/cancel`, `std/chan`, `std/ffi` (libffi), `std/sync` (`Mutex<T>` reached
-  only in `m.With(fn(v mut T&) { })`, `RWLock`, `Once`), `std/net` (blocking TCP and UDP), `std/set`, `std/deque`, `std/pool` (a slotmap of generational handles: `Add`, `try p.Get(h)`/`Ref`/`RefMut`/`Remove` failing with `pool.Error.Stale`; the user 2026-11-08),
+  `std/rand`, `std/time` (`time.LocalOffset(wall)` seconds east of UTC with daylight saving, through localtime and strftime `%z`; `time.Date.Local(wall)`), `std/filepath`, `std/cancel`, `std/chan`, `std/ffi` (libffi), `std/sync` (`Mutex<T>` reached
+  only in `m.With(fn(v mut T&) { })`, `RWLock`, `Once`), `std/net` (blocking TCP, UDP and unix domain sockets: `Listener.ListenUnix(path)` makes the file 0600, replaces a stale socket file, never a plain file; `Conn.DialUnix(path)`; `RemoveUnix(path)`; Linux and macOS, Failed on Windows; no network port), `std/set`, `std/deque`, `std/pool` (a slotmap of generational handles: `Add`, `try p.Get(h)`/`Ref`/`RefMut`/`Remove` failing with `pool.Error.Stale`; the user 2026-11-08),
   `std/heap`, `std/utf8`, `std/base64`, `std/hex`, `std/sha256`, `std/crc32`, `std/flags`, `std/regex` (RE2's syntax,
   linear time) - survey items 7-8, the user: "Yes all of that", 2026-10-24; names mine, by the user's naming rule.
   Prelude iterator adapters `Take Skip Enumerate Zip Chain Sum Min Max MinBy MaxBy`.
@@ -1267,7 +1651,11 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
 - **`extern fn` and C interop (X1-X16; v2 the user's design 2026-10-24).** Across the boundary: Bool, numeric
   primitives, arrays of them, **extern types** (`extern type Db`, held as `Db&`/`Db?&`, X10), plain-data structs by
   reference and by value (X11). `link "name"` only on an extern block or a C import (X9). **Callbacks are `export
-  fn`s only** (X13). `build -library` (X14) makes `libNAME.so` and `NAME.h`. `t.ToC()` and `String.FromC(p, max)`
+  fn`s only** (X13). **C function pointers** (X13a, 2026-11-23): `extern fn&(...)`/`extern fn?&(...)` - one word, no
+  olang function value - in plain structs (callback tables), as extern parameters and results; made only of an export
+  fn named, `null` an `extern fn?&`'s zero value; called as a function value is (`p!(x)`), a call of C taken at its
+  word (X1a); no task, the evaluator and the interpreter refuse by name; C imports type function-pointer fields and
+  results so (a variadic one `CVoid?&`); a table behind a pointer (JNIEnv) is copied out with `memcpy`. `build -library` (X14) makes `libNAME.so` and `NAME.h`. `t.ToC()` and `String.FromC(p, max)`
   (X15). `olang bindgen HEADER.h` (X16). No extern variables; the X1a hole (a wrong prototype) stands. C math functions
   with exact prototypes are evaluated while compiling (X8). C's `T*` is `mut T&` (borrowed, no copy), `const T*` is
   `T&`; a source that cannot be borrowed writably (constant data, a bare parameter) is copied for C (the user,
@@ -1276,7 +1664,16 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   "zlib.h" link "z"` gives a module of what clang reads, translated while compiling and cached; `import fast "fast.c"`
   compiles the file's C as IR so the LTO link inlines across; `extern link "golib" { fn ... }` declares a header-less
   library, `extern { }` what is already linked. Variadic C calls pass C's default promotions. `void *` is the prelude's
-  `CVoid?&` (X22). One C import per library. Left: C extern variables and cast macros have no form.
+  `CVoid?&` (X22). A C type two C imports translate alike (same name, same declaration: one header included by both)
+  is one type, the first module's, through either alias (`ssl.X509` is `x509.X509`, 2026-11-23); a tag translated
+  differently stays two types. A struct with anonymous members (C11) is a plain struct of the members C reaches by
+  name, an anonymous struct's in place, at clang's offsets; an anonymous union's bytes are opaque words `c_gapOFFSET`
+  (T36: no overlapping fields). A union's members of a number or `_Bool` type - a named union's, an anonymous one's -
+  are reached by copy through accessors the translation declares (X18a, the user's call 2026-11-25): `m()` and
+  `set_m(v)`, C's names with `set_` before (C names are not M6's: the accessors are public), the bytes gathered from and
+  put into the opaque words with shifts and masks (little-endian), so the evaluator runs them as written; no reference
+  to a member, `u.m` an X18a error naming them; pointer, record and array members none. Left: C extern variables and
+  cast macros have no form.
 - **std/linalg is gone (2026-10-26, the user: "No linalg in stdlib ... Tensors are part of oann and they declare
   everything themselves").**
 - **std names never repeat their module's (the user's naming rule, 2026-10-24: "we don't integrate the knowledge that
@@ -1295,14 +1692,20 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   checked build (E16g: test, -debug, interpret) checks indexes, divisions and shifts the program wrote, where speed does
   not matter.
 - **Optimizations are mine to decide (the user, 2026-10-27).** Those that change no meaning are never a question
-  (docs/optsurvey.md lists what was built). Benchmarks against C are in `bench/` (not in verify). E39's byte dot
+  (docs/optsurvey.md lists what was built). Benchmarks against C are in `bench/` (not in verify; the Benchmarks Game set with peak memory, HISTORY.md "the Benchmarks Game set", 2026-11-21). No loop alignment
+  (`-align-loops=32` measured 2026-11-21: one row's layout bought back, others moved both ways, +2% code) and no SLP off at the
+  link (sha256 level with C, the opaque-call rows 25% slower) - HISTORY.md, "after the back end's cut". E39's byte dot
   product (`(x * w).Sum<I32>()` over `U8` x `I8`, `LaneDot`) is one helper over every lane: vectors of `I32` lanes
   carried to the end and reduced once, four steps a turn, the short last step masked (AVX-512BW) or byte by byte; a step
   is vpdpbusd, called by name where the target has avx512vnni or avxvnni, else a widening multiply-add; an `I64` total
   reduces every 8192 steps so no lane overflows (2026-11-17). The **grouped total** `a.Sum<A>(n)` (E39, mine,
   2026-11-17, no syntax added) is an `Array<A>` of a lane per `n` lanes, an operand of exactly `n` lanes one group's,
   shared by every group; `x += (a4 * w).Sum<I32>(4)` over bytes (`LaneDots`) is vpdpbusd acc, broadcast(a4), w where
-  the target has VNNI, x's lanes loaded and stored, else the plain sum; any other use builds the array.
+  the target has VNNI, x's lanes loaded and stored, else on AVX2 a vpmaddwd step (bytes widened to 16 bits, pairs
+  summed, exact; 2026-11-28), else the plain sum; any other use builds the array.
+  `x += (a2 * w).Sum<F32>(2)` over BF16 is the same LaneDots, vdpbf16ps where the processor has avx512bf16 (written
+  as inline assembly: the feature stays off in function attributes, B12c, so `Target.PairDot` carries it), else
+  per lane by two fmas with subnormals flushed - bit for bit the instruction's (2026-11-23).
 - **Exclusive parameters (O43, mine, 2026-11-17).** A writable reference parameter passed as one pointer is written
   `noalias dereferenceable(size) align(a)` where the compiler proves nothing else the call reaches can reach its
   storage: by T36 two places overlap only where one's type holds the other's in place, so no other parameter, the
@@ -1312,7 +1715,14 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   none. A whole-program fact (B3i, "O43 NAME"). LaneDots' helper tags its loads and stores (T36). `writable` is added
   only where no task can run beside any call (2026-11-18, the user's "unless the compiler proves we are the only one"):
   nothing in the whole program starts a task and C cannot call back in (effects.Alone, bit 62 of the fact) - elsewhere
-  another task writing another field of the referent is legal, which a store LLVM adds would lose. Changes no meaning.
+  another task writing another field of the referent is legal, which a store LLVM adds would lose. Changes no meaning. Kept so beside tasks (the user, 2026-11-23): a writable reference parameter does not hold its whole referent for the call; a kernel accumulates in a local and copies out.
+- **An assignment reads its own place first (O46, mine, 2026-11-22).** `P = e` with P a number or Bool place (not
+  packed, not weak) and e made only of constants, reads of plain places (locals, globals, fields, elements; no `.Get`),
+  arithmetic, comparisons, conversions and choices - no call, no `try`, nothing that leaves - reads P once into a local
+  before e where e reads P (written the same way: one local or constant index, one reference local, or a compound
+  assignment's old value), and e's reads of P use it. e cannot write P and the store follows, so P is read where it is
+  written anyway: changes no meaning. LLVM then makes `p[l] = v if c and p[l] == k else p[l]` a select instead of a
+  load under a branch it cannot speculate (3-9x in oann's Potts pick loop).
 - **Slice bounds tested before the loop (O44, the user's choice over a `mut` exclusivity rule, 2026-11-18).** A
   counted loop (`for k in range`, `for x in a`) that calls nothing, starts no task, defers nothing and stores only
   scalars is versioned where its checked slices' bounds are `start + step * k`, start and step computed from what the
@@ -1322,7 +1732,7 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   written otherwise. A base read through a reference local is read before the loop only where that reference is never null (review3). A slice span is unchecked only where every slice written there (comptime copies) is proven.
   Changes no meaning: the checks left out cannot fail, and a loop whose test fails runs as written.
 - **BF16 widening stays integer (O45, mine, 2026-11-18).** A BF16 widened is its bits `zext` to i32, `shl` 16 and
-  `bitcast` to float (`widenBF16`), never `fpext bfloat`: LLVM 18 scalarizes that one (no SLP, a scalar FMA a lane) and
+  `bitcast` to float (`widenBF16`), never `fpext bfloat`, and a BF16 converted to an integer is widened so first (2026-11-28: LLVM 18 cannot select a vectorized `fptosi <N x bfloat>` on AVX512-FP16 without AVX512-BF16): LLVM 18 scalarizes `fpext bfloat` (no SLP, a scalar FMA a lane) and
   its vector form stops the X86 backend ("Do not know how to soft promote"). The integer form vectorizes (vpmovzxwd,
   vpslld, a zmm FMA a vector); what took apart BF16 dot products with more than two sum chains is LLVM's SLP order, not
   the IR: it visits a loop's exit block before its header, so a total of two chains' own lane sums (or two rows' results

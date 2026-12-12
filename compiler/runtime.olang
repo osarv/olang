@@ -12,6 +12,7 @@
 import "std/os"
 import "std/io"
 import "load"
+import "target"
 
 # the architectures the facts are for, and each fact's value on each, in that order
 Archs Array<String&> = Array<String&>["x86_64", "aarch64"]
@@ -22,6 +23,15 @@ FactNames Array<String&> = Array<String&>["STAT_BYTES", "STAT_MODE", "STAT_SIZE"
 # x86-64's uc_mcontext.gregs[REG_RIP], [REG_RBP], [REG_RSP]; AArch64's uc_mcontext.pc, regs[29], sp
 FactX86 Array<I64> = Array<I64>[144, 24, 48, 88, 96, 19, 80, 56, 200, 152, 136, 2, 168, 120, 160]
 FactArm Array<I64> = Array<I64>[128, 16, 48, 88, 96, 19, 80, 64, 312, 152, 136, 1, 440, 416, 432]
+# B12f: x86-64 Windows (mingw-w64 over msvcrt) - the glibc row where the runtime's Windows part (windows.ll) stands in
+# for the structure (stat, posix_spawn's actions, sigaction, pthread_attr_t), else mingw's own: struct dirent's d_name at
+# 8, msvcrt's jmp_buf of 256 bytes, libffi's FFI_WIN64, and a CONTEXT's Rip, Rbp and Rsp
+FactWin Array<I64> = Array<I64>[144, 24, 48, 88, 96, 8, 80, 56, 256, 152, 136, 1, 248, 160, 152]
+# B12g: aarch64 macOS (libSystem): its struct stat (st_mode's 16 bits at 4, read with st_nlink above them and masked),
+# struct dirent's d_name at 21, posix_spawn_file_actions_t a pointer, pthread_attr_t of 64 bytes, a jmp_buf of 192;
+# sigaction is glibc's row, the runtime's macOS part translating it (macos.ll); libffi's FFI_SYSV. A signal's context
+# holds its registers behind a pointer, which the profiler does not follow there: no place for them
+FactMac Array<I64> = Array<I64>[144, 4, 96, 48, 56, 21, 8, 64, 192, 152, 136, 1, 0, 0, 0]
 
 # a runtime file that is not there or cannot be read as a runtime file: said already
 type Bad error { Unreadable }
@@ -35,7 +45,10 @@ fn archRow(arch String&) I64 {
 
 fn fact(name String&, row I64) I64 ? {
     for i in range FactNames.Len() {
-        if FactNames[i] == name { return FactX86[i] if row == 0 else FactArm[i] }
+        if FactNames[i] != name: continue
+        if row == 2: return FactWin[i]
+        if row == 3: return FactMac[i]
+        return FactX86[i] if row == 0 else FactArm[i]
     }
     error Bad.Unreadable
 }
@@ -50,10 +63,10 @@ fn malformed(path String&, n I64, why String&) ? Bad {
 # would among them
 fn directive(line String&) I64 {
     if not line.StartsWith("; @"): return -1
-    rest := line[3:]
-    word := rest
+    rest :~ line[3:]
+    word :~ rest
     sp := try rest.Find(" ") catch default -1
-    if sp >= 0: word = rest[:sp]
+    if sp >= 0: word ~ rest[:sp]
     if word == "if": return 0
     if word == "else": return 1
     if word == "end": return 2
@@ -63,14 +76,14 @@ fn directive(line String&) I64 {
 # the runtime file named file (in std/runtime), filled in for architecture arch, with the scope sanitizer or not, and
 # with the profiler's hooks ("; @prof" lines) or not (B20), and with a benchmark build's counting ("; @bench" lines,
 # B19b) or not
-fn Fill(file String&, arch String&, san Bool, prof Bool = false, bench Bool = false) String ? Bad {
+fn Fill(file String&, arch String&, san Bool, prof Bool = false, bench Bool = false, system String& = "linux") String ? Bad {
     path := $load.StdDir() + "/runtime/" + $file
-    bytes := try os.ReadFile(path) catch os.Error {
+    bytes :~ try os.ReadFile(path) catch os.Error {
         try io.PutErrLn($"olang: " + $path + ": cannot open this file") catch io.Error { }
         error Bad.Unreadable
     }
     text := String(bytes)
-    row := archRow(arch)
+    row := 2 if system == "windows" else (3 if system == "macos" else archRow(arch))
     out := StringBuilder()
     n I64 = 0
     inIf := false
@@ -81,17 +94,17 @@ fn Fill(file String&, arch String&, san Bool, prof Bool = false, bench Bool = fa
         n++
         # B20, B19b: a line of the profiler's hooks or of a benchmark build's counting, code in that build and a comment
         # in every other - so a compiler that knows nothing of them reads the file as it always has
-        line := written
-        if prof and written.StartsWith("; @prof "): line = written[8:]
-        if bench and written.StartsWith("; @bench "): line = written[9:]
+        line :~ written
+        if prof and written.StartsWith("; @prof "): line ~ written[8:]
+        if bench and written.StartsWith("; @bench "): line ~ written[9:]
         d := directive(line)
         if d == 0 {
             if inIf { try malformed(path, n, "\"; @if\" inside another") }
-            c := line[6:].TrimStart()
+            c :~ line[6:].TrimStart()
             neg := c.StartsWith("!")
-            if neg: c = c[1:]
+            if neg: c ~ c[1:]
             sp := try c.Find(" ") catch default -1
-            if sp >= 0: c = c[:sp]
+            if sp >= 0: c ~ c[:sp]
             if c != "san" and c not in Archs {
                 try malformed(path, n, "a condition that is neither \"san\" nor an architecture")
             }
@@ -121,7 +134,7 @@ fn Fill(file String&, arch String&, san Bool, prof Bool = false, bench Bool = fa
             out.PushChar('\n')
             continue
         }
-        rest := line
+        rest :~ line
         for {
             at := try rest.Find("@@") catch default -1
             if at < 0 {
@@ -129,7 +142,7 @@ fn Fill(file String&, arch String&, san Bool, prof Bool = false, bench Bool = fa
                 break
             }
             out.Push(rest[:at])
-            after := rest[at + 2:]
+            after :~ rest[at + 2:]
             end := try after.Find("@@") catch default -1
             if end < 0: try malformed(path, n, "an \"@@\" with no \"@@\" closing it")
             v := try fact(after[:end], row) catch Bad {
@@ -137,7 +150,7 @@ fn Fill(file String&, arch String&, san Bool, prof Bool = false, bench Bool = fa
                 unreachable
             }
             out.Push($v)
-            rest = after[end + 2:]
+            rest ~ after[end + 2:]
         }
         out.PushChar('\n')
     }
@@ -147,11 +160,13 @@ fn Fill(file String&, arch String&, san Bool, prof Bool = false, bench Bool = fa
 
 # the runtime's own part (runtime.ll, san.ll under -sanitize, prof.ll in a profile build - B20) filled in, or the
 # dynamic call's (dyncall.ll)
-fn Text(arch String&, san Bool, dyncall Bool, prof Bool = false, bench Bool = false) String ? Bad {
-    if dyncall: return try Fill("dyncall.ll", arch, san, prof, bench)
-    text := try Fill("runtime.ll", arch, san, prof, bench)
-    if san: text = $text + "\n" + $(try Fill("san.ll", arch, san, prof, bench))
-    if prof: text = $text + "\n" + $(try Fill("prof.ll", arch, san, prof, bench))
+fn Text(arch String&, san Bool, dyncall Bool, prof Bool = false, bench Bool = false, system String& = "linux") String ? Bad {
+    # B12g: macOS ships no libffi in its SDK: the dynamic call there is Windows' stand-in, which finds nothing
+    stand := system == "windows" or system == "macos"
+    if dyncall: return try Fill("windows/dyncall.ll" if stand else "dyncall.ll", arch, san, prof, bench, system)
+    text := try Fill("runtime.ll", arch, san, prof, bench, system)
+    if san: text = $text + "\n" + $(try Fill("san.ll", arch, san, prof, bench, system))
+    if prof: text = $text + "\n" + $(try Fill("prof.ll", arch, san, prof, bench, system))
     return text
 }
 
@@ -175,7 +190,7 @@ fn WithAttributes(ir String&, attrs String&, race Bool) String {
         if line.StartsWith("define ") and line.EndsWith("{") {
             dbg := try line.Find(" !dbg ") catch default -1
             cut := dbg if dbg >= 0 else line.Len() - 1
-            head := line[:cut]
+            head :~ line[:cut]
             plain := head.Contains("@__olang_crash_handler(") or head.Contains("@__olang_crash_say(") or head.Contains("@__olang_san_handler(")
             out.Push(head)
             if dbg >= 0 {
@@ -197,10 +212,170 @@ fn WithAttributes(ir String&, attrs String&, race Bool) String {
 
 # the runtime's IR for a build for triple and arch, with attrs on its functions: what build compiles into the
 # runtime's object
-fn Ir(triple String&, arch String&, attrs String&, san Bool, race Bool, prof Bool = false, bench Bool = false) String ? Bad {
-    body := try Text(arch, san, false, prof, bench)
+fn Ir(triple String&, arch String&, attrs String&, san Bool, race Bool, prof Bool = false, bench Bool = false, tile Bool = false
+    system String& = "linux") String ? Bad {
+    body := try Text(arch, san, false, prof, bench, system)
+    if system == "android": body = Bionic(body)
+    if system == "windows": body = try Windows(body, arch)
+    if system == "macos": body = try Macos(body, arch)
+    # tile.AddDot: the runtime's AMX product runs where the target has it (target.Target's TileDot), declined elsewhere -
+    # a constant here rather than a condition of Fill's, which the seed's own filling would not know
+    if tile {
+        body = String(body.Replace("@__olang_tile_on = internal constant i1 false", "@__olang_tile_on = internal constant i1 true"))
+    }
     return WithAttributes($"target triple = \"" + $triple + "\"\n\n" + $body, attrs, race)
 }
+
+# B12e: the runtime filled in for aarch64 Linux made the runtime for Android, whose C library (bionic) differs from
+# glibc in what the runtime reaches in four ways - a transformation here rather than a condition or a fact of Fill's,
+# which the seed's own filling would not know. errno is reached through __errno, not __errno_location; sysconf's names
+# are other numbers; struct sigaction holds its flags first and its handler second (glibc: the handler first, the
+# flags after a 128-byte mask), so the runtime's glibc-shaped actions go through a function translating them; the other
+# structures the runtime sizes (stat, dirent, pthread_attr_t, jmp_buf, posix_spawn_file_actions_t, ucontext_t) are laid
+# out as on glibc or are smaller there, which the glibc row's sizes hold
+fn Bionic(text String&) String {
+    out := String(text.Replace("declare ptr @__errno_location()\n", ""))
+    out = String(out.Replace("call i32 @sigaction(", "call i32 @__olang_bionic_sigaction("))
+    out = String(out.Replace("call i64 @sysconf(i32 ", "call i64 @__olang_bionic_sysconf(i32 "))
+    return $out + BionicShims
+}
+
+# what Bionic adds: heap pointer tagging turned off before anything is allocated (bionic's malloc gives pointers with a
+# tag in their top byte, where a weak word keeps its generation, T13d - mallopt's M_BIONIC_SET_HEAP_TAGGING_LEVEL,
+# -204, to M_HEAP_TAGGING_LEVEL_NONE, 0; Android 10 has no tagging and ignores it); __errno_location over bionic's __errno (std's own C imports name __errno themselves), sysconf
+# taking glibc's numbers for the three names the runtime asks (_SC_PAGESIZE 30 -> 39, _SC_THREAD_STACK_MIN 75 -> 76,
+# _SC_PHYS_PAGES 85 -> 98), and sigaction taking and giving glibc's aarch64 layout (handler at 0, flags at 136)
+BionicShims := "\n; B12e: bionic's differences from glibc, as runtime.Bionic says\n" + $
+    "@llvm.global_ctors = appending global [1 x { i32, ptr, ptr }] [{ i32, ptr, ptr } { i32 101, ptr @__olang_bionic_untag, ptr null }]\n" + $
+    "declare i32 @mallopt(i32, i32)\n" + $
+    "define internal void @__olang_bionic_untag() {\n  %r = call i32 @mallopt(i32 -204, i32 0)\n  ret void\n}\n" + $
+    "declare ptr @__errno()\n" + $
+    "define ptr @__errno_location() {\n  %p = call ptr @__errno()\n  ret ptr %p\n}\n" + $
+    "define internal i64 @__olang_bionic_sysconf(i32 %name) {\n" + $
+    "  %a = icmp eq i32 %name, 30\n  %b = icmp eq i32 %name, 75\n  %c = icmp eq i32 %name, 85\n" + $
+    "  %n1 = select i1 %a, i32 39, i32 %name\n  %n2 = select i1 %b, i32 76, i32 %n1\n  %n3 = select i1 %c, i32 98, i32 %n2\n" + $
+    "  %r = call i64 @sysconf(i32 %n3)\n  ret i64 %r\n}\n" + $
+    "define internal i32 @__olang_bionic_sigaction(i32 %sig, ptr %act, ptr %old) {\n" + $
+    "entry:\n  %b = alloca [32 x i8], align 16\n  %bo = alloca [32 x i8], align 16\n" + $
+    "  call void @llvm.memset.p0.i64(ptr %b, i8 0, i64 32, i1 false)\n" + $
+    "  call void @llvm.memset.p0.i64(ptr %bo, i8 0, i64 32, i1 false)\n" + $
+    "  %has = icmp ne ptr %act, null\n  br i1 %has, label %fill, label %call\n" + $
+    "fill:\n  %h = load ptr, ptr %act\n  %fp = getelementptr i8, ptr %act, i64 136\n  %f = load i32, ptr %fp\n" + $
+    "  store i32 %f, ptr %b\n  %hp = getelementptr i8, ptr %b, i64 8\n  store ptr %h, ptr %hp\n  br label %call\n" + $
+    "call:\n  %in = select i1 %has, ptr %b, ptr null\n  %wantold = icmp ne ptr %old, null\n" + $
+    "  %out = select i1 %wantold, ptr %bo, ptr null\n  %r = call i32 @sigaction(i32 %sig, ptr %in, ptr %out)\n" + $
+    "  br i1 %wantold, label %back, label %done\n" + $
+    "back:\n  call void @llvm.memset.p0.i64(ptr %old, i8 0, i64 152, i1 false)\n" + $
+    "  %of = load i32, ptr %bo\n  %ohp = getelementptr i8, ptr %bo, i64 8\n  %oh = load ptr, ptr %ohp\n" + $
+    "  store ptr %oh, ptr %old\n  %ofp = getelementptr i8, ptr %old, i64 136\n  store i32 %of, ptr %ofp\n  br label %done\n" + $
+    "done:\n  ret i32 %r\n}\n"
+
+# B12f: the runtime filled in for x86-64 made the runtime for Windows: what std/runtime/windows.ll defines - the POSIX
+# calls the runtime makes (mmap and the rest over VirtualAlloc, pthread's threads, locks and conditions over Win32's
+# threads, SRW locks and condition variables, sysconf, getrlimit, ...) and the runtime's own functions that are the
+# operating system's business (a file's facts, a process started, the error classes) - replaces the definition and the
+# declarations of the same name here, and msvcrt's spellings replace glibc's: errno through _errno, stderr and stdout
+# through __acrt_iob_func, setjmp as _setjmp with no frame (a jump restoring registers alone, as glibc's), mingw-w64's
+# C99 printf family and strtod (msvcrt's write three exponent digits), aligned_alloc's chunks given back by
+# _aligned_free. A transformation, as Bionic is, so the seed's own filling knows nothing of it
+fn Windows(text String&, arch String&) String ? Bad {
+    shims := try Fill("windows.ll", arch, false, system = "windows")
+    defined Map<String&, Bool>
+    for line in shims.Lines() {
+        if line.StartsWith("define "): defined.Put($symbolOf(line), true)
+    }
+    b := StringBuilder()
+    skipping := false
+    for line in text.Lines() {
+        if skipping {
+            if line == "}": skipping = false
+            continue
+        }
+        if line.StartsWith("define ") and defined.Has(symbolOf(line)) {
+            skipping = true
+            continue
+        }
+        if line.StartsWith("declare ") and defined.Has(symbolOf(line)): continue
+        b.Push(line)
+        b.PushChar('\n')
+    }
+    out := b.ToString()
+    for i in range WinFrom.Len(): out = String(out.Replace(WinFrom[i], WinTo[i]))
+    return $out + "\n; B12f: the runtime's Windows part, as runtime.Windows says\n" + $shims
+}
+
+# B12g: the runtime filled in for aarch64 made the runtime for macOS: what std/runtime/macos.ll defines replaces its
+# namesake (__errno_location over libSystem's __error, __olang_err with its errno numbers), the calls whose numbers or
+# structures are glibc's go through macos.ll's translations, glibc's stderr and stdout are libSystem's __stderrp and
+# __stdoutp, setjmp and longjmp are _setjmp and _longjmp (no signal mask saved, as glibc's), the locks are libSystem's
+# sizes (a mutex 64 bytes, a read-write lock 200) and every call taking one goes through macos.ll's (target.MacosRenames), and
+# glibc's dlsym of its own minimum stack is not asked. A transformation, as Windows is, so the seed's own filling knows
+# nothing of it
+fn Macos(text String&, arch String&) String ? Bad {
+    shims := try Fill("macos.ll", arch, false, system = "macos")
+    renamed := target.MacosRenames(text)
+    for i in range MacFrom.Len(): renamed = String(renamed.Replace(MacFrom[i], MacTo[i]))
+    return $replaced(renamed, shims) + "\n; B12g: the runtime's macOS part, as runtime.Macos says\n" + $shims
+}
+
+# B12g: text with every definition and declaration of a symbol shims defines or declares left out - the shims' own
+# taking their place
+fn replaced(text String&, shims String&) String {
+    defined Map<String&, Bool>
+    for line in shims.Lines() {
+        if line.StartsWith("define ") or line.StartsWith("declare "): defined.Put($symbolOf(line), true)
+    }
+    b := StringBuilder()
+    skipping := false
+    for line in text.Lines() {
+        if skipping {
+            if line == "}": skipping = false
+            continue
+        }
+        if line.StartsWith("define ") and defined.Has(symbolOf(line)) {
+            skipping = true
+            continue
+        }
+        if line.StartsWith("declare ") and defined.Has(symbolOf(line)): continue
+        b.Push(line)
+        b.PushChar('\n')
+    }
+    return b.ToString()
+}
+
+# B12g: the runtime's glibc spellings and sizes and their macOS counterparts, in order
+MacFrom := Array<String&>["call i32 @sigaction(", "call i32 @sigaltstack(", "call i64 @sysconf(i32 ", "call ptr @mmap("
+    "call i32 @madvise(ptr %rest, i64 %restlen, i32 4)", "call i32 @madvise(", "call i32 @getrlimit(", "@syscall("
+    "@setjmp(", "@longjmp(", "%gm = call ptr @dlsym(ptr null, ptr @__olang_minstack_name)"
+    "@__olang_slot_lock = global [40 x i8]", "@__olang_shared_lock = global [40 x i8]", "@__olang_worker_lock = global [40 x i8]"
+    "@__olang_task_lock = global [40 x i8]", "@__olang_san_lock = global [40 x i8]", "@__olang_large_lock = global [64 x i8]"
+    "%olang.worker = type { ptr, ptr, ptr, i64, ptr, [40 x i8], [48 x i8] }", "%w = call ptr @malloc(i64 128)"
+    "%ap = getelementptr i8, ptr %info, i64 16"]
+MacTo := Array<String&>["call i32 @__olang_mac_sigaction(", "call i32 @__olang_mac_sigaltstack(", "call i64 @__olang_mac_sysconf(i32 "
+    "call ptr @__olang_mac_mmap(", "call i32 @__olang_mac_madvise(ptr %rest, i64 %restlen, i32 104)", "call i32 @__olang_mac_madvise("
+    "call i32 @__olang_mac_getrlimit(", "@__olang_mac_syscall(", "@_setjmp(", "@_longjmp("
+    "%gm = getelementptr i8, ptr null, i64 0", "@__olang_slot_lock = global [64 x i8]", "@__olang_shared_lock = global [64 x i8]"
+    "@__olang_worker_lock = global [64 x i8]", "@__olang_task_lock = global [64 x i8]", "@__olang_san_lock = global [64 x i8]"
+    "@__olang_large_lock = global [200 x i8]", "%olang.worker = type { ptr, ptr, ptr, i64, ptr, [64 x i8], [48 x i8] }"
+    "%w = call ptr @malloc(i64 152)", "%ap = getelementptr i8, ptr %info, i64 24"]
+
+# the symbol a define or declare line names: what follows its first '@', to the '('
+fn symbolOf(line String&) String {
+    at := try line.FindByte('@') catch default -1
+    if at < 0: return ""
+    rest :~ line[at + 1:]
+    open := try rest.FindByte('(') catch default rest.Len()
+    return $rest[:open]
+}
+
+# B12f: glibc's spellings in the runtime and msvcrt's for Windows, in order
+WinFrom := Array<String&>["declare ptr @__errno_location()\n", "call ptr @__errno_location()", "@stderr = external global ptr\n"
+    "@stdout = external global ptr\n", "load ptr, ptr @stderr", "load ptr, ptr @stdout", "declare i32 @setjmp(ptr) returns_twice"
+    "call i32 @setjmp(ptr %jb)", "@snprintf(", "@printf(", "@fprintf(", "@strtod(", "release:\n  call void @free(ptr %c)"
+    "@execv("]
+WinTo := Array<String&>["", "call ptr @_errno()", "", "", "call ptr @__acrt_iob_func(i32 2)", "call ptr @__acrt_iob_func(i32 1)"
+    "declare i32 @_setjmp(ptr, ptr) returns_twice", "call i32 @_setjmp(ptr %jb, ptr null)", "@__mingw_snprintf("
+    "@__mingw_printf(", "@__mingw_fprintf(", "@__mingw_strtod(", "release:\n  call void @_aligned_free(ptr %c)", "@_execv("]
 
 # the end of the type starting at at in line - a bracketed or braced one whole, else one word - in a global's line
 fn typeEnd(line String&, at I64) I64 {
@@ -236,7 +411,8 @@ fn declare(out mut StringBuilder&, line String&) {
         line.Contains(" = private ") { return }
     if line.StartsWith("define ") {
         open := try line.Find("(") catch { return }
-        out.Push($"declare " + $line[7:open] + "(")
+        from := 12 if line.StartsWith("define weak ") else 7     # a declaration has no linkage of its own
+        out.Push($"declare " + $line[from:open] + "(")
         depth I64 = 0
         start := open + 1
         first := true
@@ -247,9 +423,9 @@ fn declare(out mut StringBuilder&, line String&) {
                 depth--
             } else if ch == ')' and depth > 0 { depth-- } else if (ch == ',' or ch == ')') and depth == 0 {
                 # a parameter's type, its name dropped
-                part := line[start:p].Trim()
+                part :~ line[start:p].Trim()
                 sp := try part.FindLast(" ") catch default -1
-                if sp >= 0 and part[sp + 1] == '%': part = part[:sp].TrimEnd()
+                if sp >= 0 and part[sp + 1] == '%': part ~ part[:sp].TrimEnd()
                 if part.Len() > 0 {
                     if not first: out.Push(", ")
                     out.Push(part)
@@ -261,7 +437,7 @@ fn declare(out mut StringBuilder&, line String&) {
             p++
         }
         # what follows the parameters, the brace opening the body left out: the function's attributes
-        attrs := line[p + 1:]
+        attrs :~ line[p + 1:]
         brace := try attrs.FindLast("{") catch default attrs.Len()
         out.Push($")" + $attrs[:brace].TrimEnd() + "\n")
         return
@@ -269,13 +445,13 @@ fn declare(out mut StringBuilder&, line String&) {
     if line.StartsWith("@") {
         eq := try line.Find(" = ") catch { return }
         out.Push($line[:eq] + " = external ")
-        r := line[eq + 3:]
+        r :~ line[eq + 3:]
         if r.StartsWith("thread_local(") {
             close := try r.Find(")") catch { return }
             out.Push($r[:close + 1] + " ")
-            r = r[close + 2:]
+            r ~ r[close + 2:]
         }
-        if r.StartsWith("unnamed_addr "): r = r[13:]
+        if r.StartsWith("unnamed_addr "): r ~ r[13:]
         sp := try r.Find(" ") catch default r.Len()
         e := typeEnd(r, sp + 1) if sp + 1 < r.Len() else r.Len()
         out.Push($r[:sp + 1] + $r[sp + 1:e] + "\n")
@@ -316,11 +492,11 @@ fn Decls(text String&) String {
 HeaderTbaa String& = ("!49 = !{!\"scopehdr\", !20, i64 0}\n!50 = !{!\"chunkhdr\", !20, i64 0}\n" + $
         "!59 = !{!49, !49, i64 0}\n!60 = !{!50, !50, i64 0}\n")
 
-# the dynamic call's IR (S3), an object of its own linked only into a program declaring it: it reaches the rest of the
+# the dynamic call's IR (S3; on Windows the stand-in that finds nothing, B12f), an object of its own linked only into a program declaring it: it reaches the rest of the
 # runtime as any module does, through what Decls derives
-fn DyncallIr(triple String&, arch String&, attrs String&, san Bool, race Bool, prof Bool = false, bench Bool = false) String ? Bad {
-    core := try Text(arch, san, false, prof, bench)
-    dc := try Text(arch, san, true, prof, bench)
+fn DyncallIr(triple String&, arch String&, attrs String&, san Bool, race Bool, prof Bool = false, bench Bool = false, system String& = "linux") String ? Bad {
+    core := try Text(arch, san, false, prof, bench, system)
+    dc := try Text(arch, san, true, prof, bench, system)
     body := $"target triple = \"" + $triple + "\"\n\n" + $Decls(core) + $dc + "\n!20 = !{!\"olang\"}\n" + $HeaderTbaa
     return WithAttributes(body, attrs, race)
 }
@@ -345,6 +521,34 @@ test "the runtime is filled in for an architecture and a mode, every placeholder
     r := try Ir("x86_64-pc-linux-gnu", "x86_64", "", false, true)
     assert r.Contains("attributes #0 = { null_pointer_is_valid sanitize_thread  nounwind }")
     assert r.Contains("@__olang_crash_handler(") and r.Contains(") #1 {")
+}
+
+test "B12e: the runtime for Android reaches bionic's errno, sysconf names and sigaction layout" {
+    a := try Ir("aarch64-unknown-linux-android29", "aarch64", "", false, false, system = "android") catch { unreachable }
+    assert a.Contains("define ptr @__errno_location() #0 {") and not a.Contains("declare ptr @__errno_location()")
+    assert a.Contains("call i32 @__olang_bionic_sigaction(i32 11,") and not a.Contains("call i64 @sysconf(i32 30)")
+    l := try Ir("aarch64-unknown-linux-gnu", "aarch64", "", false, false) catch { unreachable }
+    assert not l.Contains("bionic") and l.Contains("declare ptr @__errno_location()")
+}
+
+test "B12f: the runtime for Windows is the x86-64 one with windows.ll's functions in place of their namesakes" {
+    w := try Ir("x86_64-w64-windows-gnu", "x86_64", "", false, false, system = "windows") catch { unreachable }
+    assert w.Contains("define internal ptr @mmap(") and not w.Contains("declare ptr @mmap(")
+    assert w.Contains("call ptr @_errno()") and not w.Contains("@__errno_location(") and not w.Contains("@stderr")
+    assert w.Contains("call i32 @_setjmp(ptr %jb, ptr null)") and w.Contains("alloca [256 x i8]")
+    assert w.Contains("define i32 @__olang_stat(") and not w.Contains("@@STAT_MODE@@")
+    # one definition of each function windows.ll replaces
+    assert w.Split("define i32 @__olang_err()").Len() == 2 and w.Split("define i32 @pthread_mutex_lock(").Len() == 2
+}
+
+test "the runtime's AMX tile product is on only for a target that has it" {
+    cpu := "\"target-cpu\"=\"x86-64\""
+    off := try Ir("x86_64-pc-linux-gnu", "x86_64", cpu, false, false) catch { unreachable }
+    on := try Ir("x86_64-pc-linux-gnu", "x86_64", cpu, false, false, tile = true) catch { unreachable }
+    arm := try Ir("aarch64-unknown-linux-gnu", "aarch64", "", false, false) catch { unreachable }
+    assert off.Contains("@__olang_tile_on = internal constant i1 false")
+    assert on.Contains("@__olang_tile_on = internal constant i1 true") and on.Contains("tdpbf16ps %tmm")
+    assert not arm.Contains("tdpbf16ps %tmm") and arm.Contains("define i32 @__olang_tile_bf16(")
 }
 
 test "a benchmark build's runtime counts allocations, and no other build's does" {

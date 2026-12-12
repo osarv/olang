@@ -20,6 +20,10 @@ test block cannot make (programs that must fail to compile, whole builds) live i
   an importer's alias is public and can be re-exported.
 - `geom/` - `rect.olang` and `measure.olang`, two modules that import each other,
   imported by `runner`.
+- `cycleorder.olang`, `cyclepartner.olang`, `cyclepick.olang` - an import cycle whose root re-exports a third module,
+  the cyclic import declared first: the partner reaches the third module's generic through the re-export (M13).
+- `condimport.olang`, `condimportx.olang`, `condimportcycle.olang` - a chain through an import that a top-level `if`
+  only evaluation decides adds (B9c), alone and inside an import cycle: the importers are parsed again once it is decided (M13).
 - `any.olang` - run-time trait values (`any Trait&`, T32-T34).
 - `display.olang` - a type rendering itself richly (Display, B23): a small table shown as HTML in a notebook; checks' `jupyter` scenario imports it.
 - `weak.olang` - weak references and generational types (T2d, T13d, O8e): a list, a tree and an LRU cache with weak
@@ -41,6 +45,14 @@ test block cannot make (programs that must fail to compile, whole builds) live i
   generic calls, patterns, baked and decided while compiling beside the run time.
 - `textplus.olang` - text joined with `+` (E11b): pieces and String values, `$` binding tighter, grouping, `+=`, a long
   chain (one join), joins over lines, generics and a trait seeing `String.Plus`; baked and decided while compiling.
+- `utf8text.olang` - UTF-8 in comments and literals (L1): Swedish words in strings, raw text and comments, a literal
+  its UTF-8 bytes (`Len` counts them), equality, joins and `$`; baked and decided while compiling beside the run time.
+- `paramdefaults.olang` - defaults reading the parameters before them (D8a): the receiver, a reference, a
+  constructor's, each argument evaluated once and in order, decided while compiling too.
+- `viewdtor.olang` - a value made by a builder holding an outer reference, viewed by a local struct, destructed as its
+  function returns; a view handed back keeps it (O17, R1, O15).
+- `bf16int.olang` - BF16 values converted to integers across a loop the vectorizer widens, truncated toward zero
+  (T4; the BF16 is widened to an F32 first, which LLVM 18 needs on AVX512-FP16 without AVX512-BF16).
 - `intwidths.olang` - integers of every width, I1 to I128 and U1 to U128 (T4a), at compile time and at run time.
 - `condnull.olang` - a conditional of an array reference and `null` (E28, T2c) given to a generic type's method, a generic
   function, a plain function and a typed local, both branches, decided while compiling beside the run time.
@@ -53,15 +65,21 @@ test block cannot make (programs that must fail to compile, whole builds) live i
   program's own override, an extends type with and without one, a generic owner's member, members declared in place (an
   enum read by reflection with its text values, a struct with a method); baked and decided while compiling beside the
   run time.
+- `fixedrows.olang` - T7d: rows an array of arrays lays out in place, stored where rows of a run-time length are
+  held (a field, a Vec's element, a mutable global, a local assigned again, a returned value), copied in at the store.
 - `valueparts.olang` - QCE: arrays of a run-time length held by value inside values (fields, elements, payloads, type
   arguments, a constructor's by-value parameter) - stores copy in, a copy of the whole copies them, a by-value argument
   is the callee's own copy; `Map<String, V>` owns its keys. Baked and decided while compiling beside the run time.
 - `handover.olang`, `inplace.olang` - D9h: value results viewing what a function is given handed over uncopied where the
   caller only reads them, copied where it keeps them; locals holding views in place of copies where nothing could tell.
   `handoverglobal.olang` - the same with a global reaching writable storage, which keeps every such view a copy.
+- `freshref.olang` - E12c, O6: a fresh value given to a read-only reference built where the reference goes - a
+  conditional's chosen arm, a try's call (with a default too), a text or a call's result stored in a field with a region
+  of its own (a Trim() of the callee's own text copied there) - read back after a churn.
 - `fnvalues.olang` - T22a's open point 5: functions handing back what a reference argument refers to - whole, a view of
-  it, through a lambda - as function values, a call through one landing where its argument lives; baked beside the run
-  time.
+  it, through a lambda - as function values, a call through one landing where its argument lives; and a lambda passed
+  as a value no call follows building through a captured helper's field, found where the field's referent lives (O29);
+  baked beside the run time.
 - `unique.olang` - unique types (T13b): fresh values land by value, any other copy is a reference, a by-value parameter
   handed on at its last mention, holders and collections following their parts; baked and decided while compiling.
 - `drops.olang` - destructors run where the holder lets go (O15): a by-value variable's as its block is left, a
@@ -85,10 +103,29 @@ test block cannot make (programs that must fail to compile, whole builds) live i
   given, held in locals, handed back by calls, chosen by a conditional, given again in a loop, an adapter held in a
   local - each call through one judged as the direct call it is; read back after an arena churn, baked globals and
   top-level asserts deciding the same while compiling.
+- `heldexact.olang` - a writable reference read out of a vector (`b := bs[i]` for a `Vec<mut N&>`) and kept by a
+  local lives where the vector does (O25g, O26a): kept outside a block, linked to, pushed into, captured, given to a task;
+  read back after an arena churn, decided while compiling beside the run time.
+- `globalview.olang` - a method's local made from its receiver's array field (`d := f.data`) in a program with a mutable
+  global of the type (D9h): read in place, the global's or a local's, where nothing its block runs may write a global;
+  the copy it means where a call in it may.
 - `viewplace.olang` - storage kept for a view (O27 as placement): a turn's text kept through views of it, a view handed
   back of what a function builds, a slice of a temporary kept in a parameter's field, a generator's views of a local it
   made, a closure over a turn's local kept in a field, a part of an instance kept past its turn; read back after an arena
   churn, a baked global and top-level asserts deciding the same while compiling.
+- `litmut.olang` - a Vec and a Map literal of elements holding writable references (E19, T25c): walked writably, each
+  reference still reaching its referent.
+- `mapmut.olang` - a Map whose values hold writable references walked by `for e in m` (S9c, T25c): read-only through
+  IterRef (each entry a read-only copy), writably through IterMut and ValuesMut, a write reaching the arrays the values
+  refer to; a plain map as before; decided while compiling too.
+- `cfnptr.olang`, `cfnptr/` - C function pointers (X13a) with a C file of the corpus's own, imported: a struct of them
+  filled from export fns and called by C, C's own called through, and a table reached through a pointer to a pointer as
+  JNI's is; a fresh struct's nulls and its layout decided while compiling.
+- `feedpart.olang`, `feedpartsave.olang` - a local copied from a struct global, a field given an element of a global
+  array, then stored back whole, in a module whose global's place keeps (an export fn handed to C reaches a global):
+  every field the global holds afterwards is its own (D9i, O8d).
+- `winspawn.olang` - a console program started from a program with no console (a GUI program) runs with
+  CREATE_NO_WINDOW and its output still comes back; the Windows runtime's source held to that flag (B12f).
 
 Imports are relative to the importing file. A module's identity is its path from the
 working directory (M22), so these are `tests/shared`, `tests/geom/rect` and so on.

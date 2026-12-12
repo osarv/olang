@@ -30,7 +30,7 @@ Workers I64 = workers()
 
 # CHECKS_WORKERS, else 4
 fn workers() I64 {
-    t := try os.Env("CHECKS_WORKERS") catch default "4"
+    t :~ try os.Env("CHECKS_WORKERS") catch default "4"
     n := try t.ParseInt(10) catch default 4
     return n if n > 0 else 4
 }
@@ -43,12 +43,12 @@ Scenarios := Array<String&>["fix", "strheld", "reuseall", "fuzz", "testfuzz", "b
                      "scopesan", "frameenv", "crash", "interp", "interpbuilt", "target", "assertloc", "objnames", "spawnerr", "generators", "runfile"
                      "chunkpool", "capscope", "reuse", "reusefact", "incremental", "records", "updir", "stale", "osargs", "scanln", "cmdline", "print", "inferfield", "tbaa", "pkg"
                      "preludestale", "bits", "remote", "tcrash", "ttolerant", "vecalias", "output", "remotestale"
-                     "format", "lazytype", "manymods", "k2", "listloop", "typereview", "osexit", "retslot", "protopriv"
+                     "format", "lazytype", "manymods", "k2", "listloop", "typereview", "osexit", "retslot", "readfirst", "protopriv"
                      "s18c", "regions", "manyifs", "enumwords", "twolists", "opvis", "static", "remotebad", "nestdeep"
-                     "nestparse", "words", "diag", "sidebyside", "cinterop", "embed", "earlyfree", "freeing", "widealign", "definit"
+                     "nestparse", "catchcontinue", "words", "diag", "sidebyside", "cinterop", "embed", "earlyfree", "freeing", "widealign", "definit"
                      "profile", "apicaps", "listing", "memoryplaced", "scopefind", "twins", "weakmods", "clones", "fieldset"
                      "prompt", "promptkeys", "spinner", "jupyter", "notebook", "checkedbuild", "linkinline", "racetests", "dwarf"
-                     "nodump"]
+                     "nodump", "cdiffer"]
 
 # what runs side by side: every scenario, a scenario with parts as its parts ("strheld/order") and then itself, which
 # runs what is left of it. A scenario passes when all of it does
@@ -69,6 +69,11 @@ Target String& = try os.Env("CHECKS_TARGET") catch default ""
 # the cases not built for another architecture: what links libffi for std/ffi's calls, which the cross C library of
 # the distribution does not hold
 CrossSkip := Array<String&>["externruntime2.olang"]
+
+# B12f: the cases not built for Windows - what reaches glibc's own (fopencookie, getuid, bits/waitstatus.h) or /proc,
+# C's printf family (mingw-w64's are inline functions of a variable number of arguments, which no C import reaches)
+WindowsSkip := Array<String&>["g42exportkept.olang", "x13acookie.olang", "x17broken.olang", "x17header.olang", "x21bool.olang"
+    "x21struct.olang", "x21wide.olang", "o27destructorfiles.olang"]
 
 fn withParts(names Array<String&>&) Array<String&>& {
     all Vec<String&>
@@ -95,7 +100,7 @@ fn only(names Array<String&>&) Array<String&>& {
     k := 0
     for x in names {
         if wanted(x) {
-            out[k] = x
+            out[k] ~ x
             k++
         }
     }
@@ -124,7 +129,7 @@ StoredRuns String& = try os.ReadFile("compiler/goldens/run.txt") catch default "
 Clang String& = findClang()
 
 fn findClang() String& {
-    env := try os.Env("OLANG_CLANG") catch default ""
+    env :~ try os.Env("OLANG_CLANG") catch default ""
     if env != "": return $env
     for name in Array<String&>["clang-20", "clang-19", "clang-18", "clang"] {
         if os.Run("command -v " + $name + " > /dev/null 2>&1") == 0: return $name
@@ -145,11 +150,11 @@ fn runAll() Array<String&>& {
     took mut Array<I64>& = Array<I64>(n)
     queue mut chan.Chan<I64>& = chan.Chan<I64>(n)
     for k in range Checks.Len(): chan.Send(queue, k)!
-    kept := try os.ReadDir(Store) catch default Array<String&>(0)
+    kept :~ try os.ReadDir(Store) catch default Array<String&>(0)
     if kept.Len() > StoreMost: os.Run("rm -rf " + $os.Quote(Store))
     join {
         for _ in range Workers: spawn worker(queue, outcomes, took)
-        seed := fresh(Seed)
+        seed :~ fresh(Seed)
         try os.WriteFile($seed + "/seed.olang", "fn main() ? { }\n") catch { }
         sh(seed, $store() + " \"$OLANG\" build seed.olang > out.txt 2>&1")
         for k in range Checks.Len(), n: chan.Send(queue, k)!
@@ -162,21 +167,21 @@ fn runAll() Array<String&>& {
 fn worker(queue mut chan.Chan<I64>&, outcomes mut Array<String&>&, took mut Array<I64>&) {
     for k in queue {
         t := time.Now()
-        outcomes[k] = runCheck(k)
+        outcomes[k] ~ runCheck(k)
         took[k] = time.Since(t)
     }
 }
 
 # CHECKS_TIMES set to a path: how long each check took, a line each - milliseconds, then its name - longest first
 fn writeTimes(took Array<I64>&) {
-    path := try os.Env("CHECKS_TIMES") catch default ""
+    path :~ try os.Env("CHECKS_TIMES") catch default ""
     if path == "": return
     order := Array<I64>(took.Len())
     for i in range took.Len(): order[i] = i
     order.Sort(fn(a I64, b I64) Bool { return took[a] > took[b] })
     b := StringBuilder()
     for k in order {
-        name := Checks[k] if k < Checks.Len() else $"cases/" + $Cases[k - Checks.Len()]
+        name :~ Checks[k] if k < Checks.Len() else $"cases/" + $Cases[k - Checks.Len()]
         b.Push($(took[k] / 1000000) + " " + $name + "\n")
     }
     try os.WriteFile(path, b.ToString()) catch os.Error { }
@@ -224,7 +229,7 @@ type Failed error {
 
 # ends the scenario as failed, with what went wrong and what the compiler said in dir
 fn (r mut report&) failed(what String&, dir String&) ? Failed {
-    r.text = failure(what, dir)
+    r.text ~ failure(what, dir)
     error Failed.Check
 }
 
@@ -236,7 +241,7 @@ fn (r mut report&) expect(ok Bool, what String&, dir String&) ? Failed {
 # the text after "<prefix>" on the line that starts with it, or "" when no line does
 fn lineAfter(src String&, prefix String&) String& {
     at := try src.Find(prefix) catch { return src[0:0] }
-    rest := src[at + prefix.Len():]
+    rest :~ src[at + prefix.Len():]
     end := try rest.FindByte('\n') catch { return rest }
     return rest[:end]
 }
@@ -262,7 +267,7 @@ fn fresh(tag String&) String& {
 # build/olang (make bootstrap) - compiler/DESIGN.md
 # section 4; the makefile's OLANG
 fn olang() String& {
-    o := try os.Env("OLANG") catch default "build/olang"
+    o :~ try os.Env("OLANG") catch default "build/olang"
     if o.StartsWith("/"): return $o
     return $root() + "/" + $o
 }
@@ -285,23 +290,23 @@ fn failure(what String&, dir String&) String& {
 # a case's "# also:" texts each in what the compiler said, its "# never:" texts none of them: "" where so, else the
 # failure
 fn alsoNever(src String&, name String&, dir String&) String& {
-    rest := src[:]
+    rest :~ src[:]
     for {
         at := try rest.Find("# also: ") catch { break }
-        line := rest[at + 8:]
+        line :~ rest[at + 8:]
         end := try line.FindByte('\n') catch default line.Len()
-        also := line[:end]
+        also :~ line[:end]
         if not outOf(dir).Contains(also): return failure($name + ": expected '" + $also + "'", dir)
-        rest = line[end:]
+        rest ~ line[end:]
     }
-    rest = src[:]
+    rest ~ src[:]
     for {
         at := try rest.Find("# never: ") catch { break }
-        line := rest[at + 9:]
+        line :~ rest[at + 9:]
         end := try line.FindByte('\n') catch default line.Len()
-        never := line[:end]
+        never :~ line[:end]
         if outOf(dir).Contains(never): return failure($name + ": did not expect '" + $never + "'", dir)
-        rest = line[end:]
+        rest ~ line[end:]
     }
     return ""
 }
@@ -309,16 +314,17 @@ fn alsoNever(src String&, name String&, dir String&) String& {
 # builds one case file, in a directory of its own, and judges it against its own header
 fn runCase(name String&) String& {
     if not name.EndsWith(".olang"): return ""
-    src := try os.ReadFile("checks/cases/" + $name) catch default ""
-    check := lineAfter(src, "# check: ")
-    written := lineAfter(src, "# flags: ")
+    src :~ try os.ReadFile("checks/cases/" + $name) catch default ""
+    check :~ lineAfter(src, "# check: ")
+    written :~ lineAfter(src, "# flags: ")
     # for another architecture, every case but those naming their own target, and the documentation's (which no
     # target changes) - and those needing what a cross C library holds alone (CrossSkip)
     cross := Target != "" and not written.Contains("-target") and not check.StartsWith("doc")
     if Target != "" and CrossSkip.Has(name): return ""
-    flags := $written + " -target " + $Target if cross else written
-    base := name[:name.Len() - 6]
-    dir := fresh("cases/" + $base)
+    if Target.Contains("windows") and WindowsSkip.Has(name): return ""
+    flags :~ $written + " -target " + $Target if cross else written
+    base :~ name[:name.Len() - 6]
+    dir :~ fresh("cases/" + $base)
     os.Run("cp checks/cases/" + $name + " " + $os.Quote(dir))
     if check.StartsWith("doc") {
         # the header's lines are comments too: the documentation is of the program without them
@@ -338,22 +344,24 @@ fn runCase(name String&) String& {
     status := sh(dir, $store() + " \"$OLANG\" build " + $flags + " " + $name + " > out.txt 2>&1")
     if check.StartsWith("fail ") {
         if status == 0: return failure($name + " compiled but should not have", dir)
-        want := check[5:]
+        want :~ check[5:]
         if not outOf(dir).Contains(want): return failure($name + ": expected '" + $want + "'", dir)
         return alsoNever(src, name, dir)
     }
     if status != 0: return failure($name + " did not build", dir)
-    bin := base
+    bin :~ base
     san := false
     for f in flags.Split(" ") {                 # -debug, -race and -sanitize name their binary for what it was built as
-        if f == "-debug": bin = $base + ".debug"
-        if f == "-race": bin = $base + ".race"
+        if f == "-debug": bin ~ $base + ".debug"
+        if f == "-race": bin ~ $base + ".race"
         if f == "-sanitize": san = true
     }
-    if san: bin = $bin + ".san"
+    if san: bin ~ $bin + ".san"
+    if flags.Contains("-free late"): bin ~ $bin + ".late"         # (B18b: last, as build.modeSuffix writes it)
     if check.Eq("run") {
-        # another architecture's program is run by olang, through its emulator (B3g, B12a)
-        run := "./build/" + $bin if not cross else $store() + " \"$OLANG\" " + $flags + " " + $name
+        # another architecture's program is run by olang run, through its emulator (B12a; scripting mode runs on this
+        # machine alone)
+        run := "./build/" + $bin if not cross else $store() + " \"$OLANG\" run " + $flags + " " + $name
         if sh(dir, $run + " > out.txt 2> err.txt") != 0 {
             return $failure($name + " built but did not run cleanly", dir) + $(try os.ReadFile($dir + "/err.txt") catch default "")
         }
@@ -378,7 +386,7 @@ type stored struct() {
 fn stored.storedOutput(name String&) stored {
     r := stored()
     at := try StoredRuns.Find($"=== run " + $name + "\n") catch { return r }
-    rest := StoredRuns[at:]
+    rest :~ StoredRuns[at:]
     first := true
     out := StringBuilder()
     for row in rest.Split("\n") {
@@ -401,21 +409,20 @@ fn stored.storedOutput(name String&) stored {
             out.PushChar('\n')
         }
     }
-    r.Out = out.ToString()
+    r.Out ~ out.ToString()
     return r
 }
 
 test "every case in checks/cases does what its header says" {
-    bad := 0
+    bad := StringBuilder()
     count := 0
     for i, name in Cases {
-        if name.EndsWith(".olang") {
-            count++
-            if not reported(Outcomes[Checks.Len() + i]): bad++
-        }
+        if not name.EndsWith(".olang"): continue
+        count++
+        if not reported(Outcomes[Checks.Len() + i]): bad.Push(" " + $name)
     }
     assert count > 0 or OneScenario != ""
-    assert bad == 0
+    assert bad.Len() == 0, "the cases that failed:" + $bad.ToString()
 }
 
 # the scenario named "name", reporting into r
@@ -473,6 +480,7 @@ fn scenario(r mut report&, name String&) ? Failed {
         case "k2" { try k2(r) }
         case "bits" { try bits(r) }
         case "retslot" { try retslot(r) }
+        case "readfirst" { try readfirst(r) }
         case "widealign" { try widealign(r) }
         case "definit" { try definit(r) }
         case "profile" { try profiled(r) }
@@ -486,6 +494,7 @@ fn scenario(r mut report&, name String&) ? Failed {
         case "listloop" { try listloop(r) }
         case "preludestale" { try preludestale(r) }
         case "nestparse" { try nestparse(r) }
+        case "catchcontinue" { try catchcontinue(r) }
         case "nestdeep" { try nestdeep(r) }
         case "manyifs" { try manyifs(r) }
         case "cgreview" { try cgreview(r) }
@@ -502,6 +511,7 @@ fn scenario(r mut report&, name String&) ? Failed {
         case "target" { try target(r) }
         case "lazytype" { try lazytype(r) }
         case "updir" { try updir(r) }
+        case "cdiffer" { try cdiffer(r) }
         case "crash" { try crashes(r) }
         case "nodump" { try nodump(r) }
         case "scopesan" { try scopesan(r) }
@@ -524,7 +534,7 @@ fn scenario(r mut report&, name String&) ? Failed {
         case "linkinline": try linkinline(r)
         case "racetests": try racetests(r)
         case _ {
-            r.text = "check FAIL: no scenario is named " + $name + "\n"
+            r.text ~ "check FAIL: no scenario is named " + $name + "\n"
             error Failed.Check
         }
     }
@@ -539,7 +549,7 @@ fn scenario(r mut report&, name String&) ? Failed {
 test "what a long-lived place lets go of is freed at once" { assert passed("earlyfree") }
 
 fn earlyfree(r mut report&) ? Failed {
-    dir := fresh("earlyfree")
+    dir :~ fresh("earlyfree")
     os.Run("cp checks/fixtures/earlyfree/* " + $os.Quote(dir))
     # C9b: conns and sockets hold values with destructors, held by value in a Map and freed by a removal - sockets'
     # descriptors too, under a limit of 64 open at once
@@ -568,12 +578,13 @@ fn earlyfree(r mut report&) ? Failed {
                     "3071\n", "270000\n", "1936 64\n", "16\n", "64 512\n", "5970000 5970000\n", "2000 1999000\n"
                     "149100\n", "1968 1000000 32\n", "1936 1999000 64\n", "1968 32\n", "1504350000 10000 2\n", "50 5000\n", "303405 name 128\n", "66616 128000\n"]
     for i in range progs.Len() {
-        p := progs[i]
+        p :~ progs[i]
         try r.expect(sh(dir, $"\"$OLANG\" build " + $p + ".olang > out.txt 2>&1") == 0, $p + " build", dir)
         try r.expect(sh(dir, $"(ulimit -v 8192 && ulimit -n 64 && ./build/" + $p + ") > out.txt 2>&1") == 0, $p + " under 8 MB", dir)
         try r.expect(outOf(dir) == full[i], $p + " output", dir)
         try r.expect(sh(dir, $"env OLANG_EVALUATE=1 \"$OLANG\" -define N=" + $small[i] + " " + $p + ".olang > out.txt 2>&1") == 0, $p + " interpreted", dir)
         try r.expect(outOf(dir) == part[i], $p + " interpreted output", dir)
+        try late(r, dir, p, small[i], part[i])
         try split(r, dir, p, full[i])
     }
 }
@@ -586,29 +597,264 @@ fn earlyfree(r mut report&) ? Failed {
 test "every let-go the freeing guarantee names frees, and -memory -check proves it" { assert passed("freeing") }
 
 fn freeing(r mut report&) ? Failed {
-    dir := fresh("freeing")
+    dir :~ fresh("freeing")
     os.Run("cp checks/fixtures/freeing/* checks/fixtures/earlyfree/*.olang " + $os.Quote(dir))
     # (fields: gaps 6-7, elements: 8-9, mapvalues: 10 and 15, unset: 16, vecelems, vectexts, vecvecs and mapelems: 17,
-    # mapcopy: 18, returned: 19, views: 20, copytext: a copy's text in slots, 2.3, ownerelems and soleelems: 22)
+    # mapcopy: 18, returned: 19, views: 20, copytext: a copy's text in slots, 2.3, ownerelems, soleelems, structelems,
+    # copyelems, fillelems, elemcopies, fillread, ownerpair, fillreturn, nestedowners, ownervecs, viewlocals, arrayelems,
+    # splitfield, viewholders, genviews, copyread, argholders, resultargs, ownvalues, splitelems, movedvalues, poptexts, tryreads, anyholders, mapowners, ownertexts, captures, veccopies, fieldreads, fieldagain, owntrees, writeback, fills, conds, fillargs, fixeddefaults, textstructs,
+    # textarrays, constargs and fixedfills: 22; ctortexts: a constructor's value copied, its text in slots; pushjoin: a split push's settle;
+    # splitlocal: review4's h5, an array local of PartsOnly elements given a fill each turn; widenlocal: 2.4's first gap, a
+    # local declared with a fixed fill, widened; elemarg: 2.4's fourth, a function building its own value from a Vec's
+    # element it reads; mapfill: 2.4's Map local filled by Put, moved into an element; mapcopies: a Map of Vecs of text
+    # copied into an element and out of one; assignkept: 2.4's local declared with no value, given a call's result and
+    # stored into an element; ctorkept: 2.4's struct holding an owner by value built by its constructor from a local;
+    # zerofill: ctorkept's elements made by a zero fill, whose zero value holds no storage; litstores: review9's array
+    # literals given each turn to a split local, a split field, a text local, a local of numbers and a mutable global;
+    # againkept: 2.4's `:=` local of a call's value given a call's result before its store, its first value unread;
+    # litlocal: array literals holding a local's value given to a place; globalinit: mutable globals initialized by a
+    # literal or a fill, given another literal; againread: againkept's local with its first value read; rettext: gap 19's
+    # returned text local, its slot in the frame; gaps19: gap 19's open part, a returned text local given a second value -
+    # its region made in the element's slot scope, released by the slot's let-go - and the copy a return of a choice of
+    # two Vec locals makes, in a part region of its own; growkept and viewother: condition 6 per value, views of one
+    # Vec<I64> in use across let-goes of others' buffers; gaps17b: a Vec of Maps beside a Map of the same Maps, the owner
+    # rule's slot places per value, docs/freeing.md 2.5; gaps17: gap 17's open part, a struct holding a Map built by its
+    # constructor and returned - the instance copied where the result goes, the Map local only read for that copy;
+    # ctormaps: its neighbours, `s := S(m); return s`, an array's and a Vec<S>'s element given S(m) in the loop, the local
+    # read again after; fnvalfield: a lambda passed as a function value no judging follows, building through a captured
+    # helper's field - found where the field's referent lives (O29), the helper let go with its turn
+    # secondval: 2.4's local given a second value - a Vec of text declared outside the loop or given it
+    # on a condition, a struct holding text its constructor built in the callee, and one holding a Vec<String> beside its
+    # text, read where it stands as an element - each turn and stored into an element; twoowners: a constructor's instance
+    # of two Maps, and one of its own text beside them, copied where the result goes and stored into an element each turn;
+    # copyreads: an element's text read where it stands through a Len or a slice beside a later piece replacing it, a Len
+    # of an element's field's element in a sum, and a by-value argument's copy a callee hands back a view of; heldrefs:
+    # a struct held in place given a value each turn, its type holding a reference beside its owners - origins per path,
+    # the instance's local letting go of its leaves at its turn's end; keptargs: a value local's copy and a call's value given
+    # to a constructor whose instance is copied as the call returns, its local living where its reference must - built in
+    # the turn, never where that local lives; copyown: a local's own copy of an element holding a reference beside its
+    # storage, `x := rows[k]` and a walk's name, given a fresh text - built in the copy's block, not where the source's
+    # references live (O25h); deferends: heldrefs' local letting go of its leaves at its turn's end beside a defer that
+    # does not name it;
+    # closurekept: a closure a call makes each turn, capturing its by-value Vec of
+    # text, read in the turn only - built there - and given on some turns to a function value local declared before the
+    # loop - built in a region of its own handed to that local (lower.handMake); fillwalk: run-time fills of structs holding a Vec of text, their elements
+    # given new values each turn and walked - the fill's text built in slots by the Vec's Copy helper; textagain: text
+    # locals given existing text each turn - an element, a reference, a local, a walk's name, a slice - each copy made for
+    # the local, a function's new instance stored into an element, and references a call builds pushed onto a Vec that
+    # only grows)
     limited := Array<String&>["append", "global", "arrays", "fields", "elements", "mapvalues", "unset", "vecelems", "mapcopy"
-                              "returned", "vectexts", "vecvecs", "mapelems", "views", "copytext", "ownerelems", "soleelems"]
+                              "returned", "vectexts", "vecvecs", "mapelems", "views", "copytext", "ownerelems", "soleelems"
+                              "structelems", "copyelems", "fillelems", "elemcopies", "fillread", "ownerpair", "fillreturn", "nestedowners", "ownervecs"
+                              "viewlocals", "arrayelems", "splitfield", "viewholders", "genviews", "copyread", "argholders"
+                              "resultargs", "ownvalues", "splitelems", "movedvalues", "poptexts", "tryreads", "anyholders", "mapowners", "ownertexts"
+                              "captures", "veccopies", "fieldreads", "fieldagain", "owntrees", "writeback", "fills", "conds", "fillargs"
+                              "fixeddefaults", "textstructs", "textarrays", "pushjoin", "constargs", "fixedfills", "ctortexts", "splitlocal", "widenlocal", "elemarg"
+                              "mapfill", "mapcopies", "assignkept", "ctorkept", "zerofill", "litstores", "againkept"
+                              "litlocal", "globalinit", "againread", "rettext", "gaps19", "growkept", "viewother", "gaps17b", "gaps17"
+                              "ctormaps", "fnvalfield", "secondval", "twoowners", "copyreads", "heldrefs", "keptargs", "copyown"
+                              "deferends", "closurekept", "fillwalk", "textagain"]
     full := Array<String&>["88890 88890 15288890\n", "88890\n", "220049997\n", "88890 88890 20000 20000\n"
                     "name 319993 value 319993\n", "1 10 value 99993 padded out to some length .........................\n"
                     "19999 20000\n", "401980000 100 100\n", "5980000 7\n", "80001000000 4\n", "1346674 19998 20\n"
                     "600630000 5 30\n", "201350000 5 19\n", "1849900 30\n", "4079860 79993-0 padded out a little\n"
-                    "159999600000\n", "159999600000 2\n"]
+                    "159999600000\n", "159999600000 2\n", "80000200000 2\n", "239999800000 2 1\n"
+                    "400000600000 2 1\n", "399999000003 2 1\n", "319985200228 2 1\n", "160000399997 14\n", "160003200000 3\n", "319999600000\n", "160000800000 0\n"
+                    "639998000020 3\n", "320001257143 6\n", "240002600000 3\n", "159999200015 2\n", "639990800086 3\n", "159998000022 2\n", "239998200011 2\n"
+                    "160000400008 2\n", "3199994 3\n", "240001799994\n", "240001400000 0 0\n", "17488890 0\n", "79999800012 4\n", "266664800024 4\n"
+                    "20001585708 5 2\n", "40001688890 2 199997-x\n", "319998400126 10\n", "160003200000 0\n", "80003959999 4\n", "80027259985 4 n4\n", "60000100013 4 4\n"
+                    "3866642 m199996 f199997 d199999\n"
+                    "20019366472 a199996 padded out to some length b199999 padded out to some length init init t199999 padded out to some length 7\n"
+                    "16926553 f199998 padded out to some length e199999 f199999 padded out to some length a199998 padded out to some length\n"
+                    "20025855176 p199996 padded out to some length p199999 padded out to some length 7 s199998 padded out to some length d199997 padded out to some length q q199998 padded out to some length\n"
+                    "13177619 d199997 padded out to some length e199991 padded out to some length e199992 padded out to some length\n"
+                    "13177588 p199997 padded out to some length x199998 padded out to some length c199998 k\n"
+                    "7777704 t199997 padded out to some length t199998 padded out to some length h199998\n"
+                    "33733340 item t1999992 padded out to some length t199999\n"
+                    "40002744390 a b199999 padded out to some length k\n"
+                    "12977593 a199998 padded out to some length a199997 padded out to some length b199996 padded out to some length\n"
+                    "6488890 x g199999 padded out to some length\n", "40000600000 4 2\n"
+                    "60006638890 r199999 padded out to some length 4 2\n", "25799999 64\n"
+                    "919912 5 t19995 padded out to some length\n", "168883 19994 padded out to some length\n"
+                    "200829937 t19999 padded out to some length\n", "400619968 19996\n", "400619968 19996\n"
+                    "600478900 19999 3 4 c19999 padded out to some lengthd19999 199995\n"
+                    "59997 t19999 padded out to some length\n", "200878890 t20001 padded out to some length y19999 19999\n"
+                    "Array<I64>[1, 2] Array<String>[\"a\", \"b\"] Array<I64>[4, 4, 4]\n201038890 x19999 padded out to some length 5 19999\n"
+                    "679997 t19999 padded out to some length\n", "10288890 399993 padded out a little\n", "80020977780\n", "20005900000\n"
+                    "40012200000\n", "2600000\n", "400000\n"
+                    "800000 10\n", "200000 10 199999-199999 padded out a little\n"
+                    "409355572 t19999 padded out to some length t1 padded out to some length r19997 padded out to some length, and then some more of it ........\n19997 g19999 padded out to some length g19998 padded out to some length 400\n"
+                    "600000 v19993 padded out to some length\n828894 n20000 padded out to some length v19995 padded out\n"
+                    "1017784 200 m19998 19999 g20\n204760008 1599980000\n", "605249995 1400916663\n", "604230000 401059998 1400916663\n"
+                    "12200000 s1 s6\n", "40019800000 200000 s200001 7799961\n"
+                    "6180000 103 103\n"
+                    "22397780 r0.................................................................................................. n19999 19999 n0------------------------------------------------------------------------------\n"
+                    "40977775 t199999----------------------- s200001................................. s200001................................. s1999 m199999 padded out to some length\n"]
     part := Array<String&>["490 490 148890\n", "490\n", "220494\n", "490 490 200 200\n", "name 193 value 193\n"
                     "1 10 value 193 padded out to some length .........................\n", "199 200\n", "59800 100 100\n", "59800 7\n"
                     "20500 4\n", "12272 198 20\n", "66300 5 30\n"
-                    "33500 5 19\n", "18400 30\n", "10060 193-0 padded out a little\n", "39800\n", "39800 2\n"]
+                    "33500 5 19\n", "18400 30\n", "10060 193-0 padded out a little\n", "39800\n", "39800 2\n", "20100 2\n"
+                    "59900 2 1\n", "100300 2 1\n", "99503 2 1\n", "72828 2 1\n", "40197 11\n", "41600 3\n", "79800\n", "40400 0\n", "159020 3\n", "80629 4\n"
+                    "61300 3\n", "39615 2\n", "155486 3\n", "39022 2\n", "59111 2\n", "40208 2\n", "1591 3\n", "60894\n"
+                    "60700 0 0\n", "8090 0\n", "19912 4\n", "65490 4\n", "21576 5 3\n", "41090 2 197-x\n", "79326 10\n", "41600 0\n", "21979 4\n", "33615 4 n1\n", "60113 4 4\n", "2054 m196 f197 d199\n"
+                    "37390 a196 padded out to some length b199 padded out to some length init init t199 padded out to some length 7\n"
+                    "15025 f198 padded out to some length e199 f199 padded out to some length a198 padded out to some length\n"
+                    "43112 p196 padded out to some length p199 padded out to some length 7 s198 padded out to some length d197 padded out to some length q q198 padded out to some length\n"
+                    "11834 d197 padded out to some length e191 padded out to some length e192 padded out to some length\n"
+                    "11806 p197 padded out to some length x198 padded out to some length c198 k\n"
+                    "6516 t197 padded out to some length t198 padded out to some length h198\n"
+                    "30140 item t1992 padded out to some length t199\n"
+                    "42396 a b199 padded out to some length k\n"
+                    "11608 a198 padded out to some length a197 padded out to some length b196 padded out to some length\n"
+                    "5890 x g199 padded out to some length\n", "40600 4 2\n", "66040 r199 padded out to some length 4 2\n", "25799 64\n"
+                    "9112 5 t195 padded out to some length\n", "1283 194 padded out to some length\n"
+                    "28237 t199 padded out to some length\n", "46168 196\n", "46168 196\n", "64400 199 3 4 c199 padded out to some lengthd199 1995\n"
+                    "597 t199 padded out to some length\n", "28390 t201 padded out to some length y199 199\n"
+                    "Array<I64>[1, 2] Array<String>[\"a\", \"b\"] Array<I64>[4, 4, 4]\n29990 x199 padded out to some length 5 199\n"
+                    "6797 t199 padded out to some length\n", "4490 193 padded out a little\n", "29180\n", "25900\n", "52200\n", "2600\n"
+                    "4000\n", "8000 10\n", "200 10 200-199 padded out a little\n"
+                    "133170 t199 padded out to some length t1 padded out to some length r197 padded out to some length, and then some more of it ........\n197 g199 padded out to some length g198 padded out to some length 400\n"
+                    "6000 v193 padded out to some length\n7892 n200 padded out to some length v195 padded out\n"
+                    "9382 200 m198.. 199 g200 \n67608 159800\n", "112495 149163\n", "102300 50598 149163\n", "12200 s1 s6\n"
+                    "59800 200 s201... 7761\n"
+                    "61800 103 103\n"
+                    "223180 r0.................................................................................................. n199 199 n0------------------------------------------------------------------------------\n"
+                    "39778 t199-------------------------- s201.................................... s201.................................... s199. m199 padded out to some length\n"]
     for i in range limited.Len() {
-        p := limited[i]
+        p :~ limited[i]
         try r.expect(sh(dir, "\"$OLANG\" build -memory -check " + $p + ".olang > out.txt 2>&1") == 0, $p + " -memory -check", dir)
         try r.expect(sh(dir, "(ulimit -v 8192 && ./build/" + $p + ") > out.txt 2>&1") == 0, $p + " under 8 MB", dir)
         try r.expect(outOf(dir) == full[i], $p + " output", dir)
         try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=200 " + $p + ".olang > out.txt 2>&1") == 0, $p + " interpreted", dir)
         try r.expect(outOf(dir) == part[i], $p + " interpreted output", dir)
+        try late(r, dir, p, "200", part[i])
     }
+    # (cthread: an export fn given to pthread_create, reaching globals, keeps only what they may reach - a Vec local
+    # and a text field given new values each turn free at once (600 MB where it stopped every early freeing); C's
+    # function pointer keeps the evaluator out: built, -free late and -sanitize agree)
+    try r.expect(sh(dir, "\"$OLANG\" build -memory -check cthread.olang > out.txt 2>&1") == 0 and outOf(dir).Contains(", 0 keep it"), "cthread frees at once", dir)
+    try r.expect(sh(dir, "(ulimit -v 65536 && ./build/cthread) > out.txt 2>&1") == 0 and outOf(dir) == "20019700000 3 11\n", "cthread under 64 MB", dir)
+    try late(r, dir, "cthread", "300", "74550 3 8\n")
+    # (walkcall: a global given a constructor's new value each turn, a call's new Vec its argument, and a for-in over a
+    # call's new Vec - flat, where every turn's Vec was kept in the program's scope)
+    try r.expect(sh(dir, "\"$OLANG\" build -memory -check walkcall.olang > out.txt 2>&1") == 0 and outOf(dir).Contains(", 0 keep it"), "walkcall frees at once", dir)
+    try r.expect(sh(dir, "(ulimit -v 8192 && ./build/walkcall) > out.txt 2>&1") == 0 and outOf(dir) == "299995 me99999\n", "walkcall under 8 MB", dir)
+    try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=200 walkcall.olang > out.txt 2>&1") == 0 and outOf(dir) == "594 me199\n", "walkcall interpreted", dir)
+    try late(r, dir, "walkcall", "200", "594 me199\n")
+    # (recvroot: a read-only method's view of its parameter's element across the growth of a fresh local list - the
+    # push lets go only through its receiver, a contained root (free.instOwned): the rows replaced elsewhere free what
+    # they held - flat, where every Vec<Rat>'s growth in the program kept (161 MB at 4,000 steps); Votum's arithmetic
+    # engine, 2026-12-06)
+    try r.expect(sh(dir, "\"$OLANG\" build recvroot.olang > out.txt 2>&1") == 0, "recvroot builds", dir)
+    try r.expect(sh(dir, "(ulimit -v 8192 && ./build/recvroot) > out.txt 2>&1") == 0 and outOf(dir) == "7252 7\n", "recvroot under 8 MB", dir)
+    try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=200 recvroot.olang > out.txt 2>&1") == 0 and outOf(dir) == "7252 7\n", "recvroot interpreted", dir)
+    try late(r, dir, "recvroot", "200", "7252 7\n")
+    # (owncalls: an owner's value lent writably to a method building into it, through a view of two globals' values -
+    # View.lines and Store.ids decided sole, their calls building in the value's region (RegionKind 4), `Truncate` in none; built,
+    # under 8 MB, -free late, -sanitize and the evaluator agree)
+    try r.expect(sh(dir, "env OLANG_FREEDUMP=1 \"$OLANG\" build -memory -check owncalls.olang > out.txt 2>&1") == 0 and outOf(dir).Contains("View.0 sole true") and outOf(dir).Contains("Store.0 sole true") and outOf(dir).Contains(", 0 keep it"), "owncalls frees at once", dir)
+    oc := "100 8 7 id 20000 padded out to some length 14\n"
+    try r.expect(sh(dir, "(ulimit -v 8192 && ./build/owncalls) > out.txt 2>&1") == 0 and outOf(dir) == oc, "owncalls under 8 MB", dir)
+    try late(r, dir, "owncalls", "200", "100 4 7 id 200 padded out to some length 14\n")
+    try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=200 owncalls.olang > out.txt 2>&1") == 0 and outOf(dir) == "100 4 7 id 200 padded out to some length 14\n", "owncalls interpreted", dir)
+    # (keptrefs: a value lent to a method that lends references into it to json.Parse - its reader holding the text in
+    # the instance Parse's constructor call makes, judged as a constructor's store (parStoredOut) - and to memmove, a C
+    # function keeping none of the pointers it is given (typed.NoKeepExtern): another value's text field frees at once;
+    # storedref: a parameter's reference a builder stores into its constructor's instance, stored in a global - kept)
+    try r.expect(sh(dir, "\"$OLANG\" build -memory -check keptrefs.olang > out.txt 2>&1") == 0 and outOf(dir).Contains(", 0 keep it"), "keptrefs frees at once", dir)
+    try r.expect(sh(dir, "(ulimit -v 8192 && ./build/keptrefs) > out.txt 2>&1") == 0 and outOf(dir) == "5517470 name 99999 padded out to some length\n", "keptrefs under 8 MB", dir)
+    try late(r, dir, "keptrefs", "200", "10554 name 199 padded out to some length\n")
+    try r.expect(sh(dir, "\"$OLANG\" build -memory storedref.olang > out.txt 2>&1") == 0 and outOf(dir).Contains("storedref.olang:24:9: memory: 'C.Home' keeps what it lets go of"), "storedref keeps the stored text", dir)
+    try late(r, dir, "storedref", "200", "2890 home number 199\n")
+    # (genkeys: a recursive generator over a read-only reference keeps it in its own frame alone - no escape, its Next
+    # letting go of what its body does - so a value lent to a method walking it keeps no other field: another value's
+    # name frees at once; a loop over the generator renaming an element it walks keeps that text (the generator local
+    # used after the let-go); lamview: a lambda local viewing a captured text, called after the text is given another,
+    # keeps it; lamstore: such a lambda stored in a global keeps it; a generator handed back and walked while an element
+    # it views is replaced - built, -free late and -sanitize agree)
+    try r.expect(sh(dir, "\"$OLANG\" build -memory genkeys.olang > out.txt 2>&1") == 0 and not outOf(dir).Contains("'t.Name' keeps") and outOf(dir).Contains("genkeys.olang:52:9: memory: 't.Kids[2].Name' keeps what it lets go of"), "genkeys frees the name, keeps the walked element", dir)
+    try late(r, dir, "genkeys", "200", "8112 name 199 padded out to some length renamed 11 padded out to some length again\n")
+    try r.expect(sh(dir, "\"$OLANG\" build -memory lamview.olang > out.txt 2>&1") == 0 and outOf(dir).Contains("lamview.olang:19:5: memory: 'd.Name' keeps what it lets go of"), "lamview keeps the viewed text", dir)
+    try late(r, dir, "lamview", "200", "32890\n")
+    try r.expect(sh(dir, "\"$OLANG\" build -memory lamstore.olang > out.txt 2>&1") == 0 and outOf(dir).Contains("lamstore.olang:32:9: memory: 'd.Name' keeps what it lets go of"), "lamstore keeps the text the stored lambda views", dir)
+    try late(r, dir, "lamstore", "200", "4279583\n")
+    # (closurekept with M=4: such a local also given to a call, `apply(e)`, which is not followed there - every turn's
+    # closure is built where that local lives: -check names the call; the oracles agree)
+    try r.expect(sh(dir, "\"$OLANG\" build -memory -check -define M=4 closurekept.olang > out.txt 2>&1") != 0 and outOf(dir).Contains("closurekept.olang:40:18: the closure a call makes keeps until its scope closes"), "closurekept M=4 -memory -check names the kept closure", dir)
+    try late(r, dir, "closurekept", "200 -define M=4", "20600 103 103\n")
+    # (fillwalk with M=15: a fill's text field given a value not all new keeps - -check names it, the oracles agree)
+    try r.expect(sh(dir, "\"$OLANG\" build -memory -check -define M=15 fillwalk.olang > out.txt 2>&1") == 0 and outOf(dir).Contains("fillwalk.olang:62:13: memory: 'padded[k]' keeps what it lets go of"), "fillwalk M=15 -memory -check names the text field", dir)
+    try late(r, dir, "fillwalk", "200 -define M=15", "271180 r0.................................................................................................. n199 199 n0------------------------------------------------------------------------------\n")
+    # (splitviews: a split field's and a split local's array given another while a loop walks an element's Vec - kept
+    # for that view; built, -free late, -sanitize and the evaluator agree)
+    try late(r, dir, "splitviews", "200", "9806\n")
+    try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=200 splitviews.olang > out.txt 2>&1") == 0 and outOf(dir) == "9806\n", "splitviews interpreted", dir)
+    # (globalviews: an array place - a global made by a fill, a struct's array field - lent to a call, or rendered, while a
+    # later operand's call gives it another fill: kept for that view; built, -free late, -sanitize and the evaluator agree)
+    gv := "Array<I64>[7, 7, 7, 7, 7] 0 Array<I64>[199, 199, 199] 158607\n"
+    try late(r, dir, "globalviews", "200", gv)
+    try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=200 globalviews.olang > out.txt 2>&1") == 0 and outOf(dir) == gv, "globalviews interpreted", dir)
+    # (copyread: `c := v[j]` read after the element is replaced holds lowering's copy - no named view keep either)
+    try r.expect(sh(dir, "\"$OLANG\" build -memory -check copyread.olang > out.txt 2>&1") == 0 and outOf(dir).Contains(", 0 keep it"), "copyread frees at once", dir)
+    # (viewself: condition 6 per value's keep - a view of an element's Vec in use across that element given another keeps
+    # the place, every Vec<I64>'s growth with it, named at the call growing one; built, -free late, -sanitize and the
+    # evaluator agree)
+    try r.expect(sh(dir, "\"$OLANG\" build -memory -check viewself.olang > out.txt 2>&1") == 0, "viewself -memory -check", dir)
+    try r.expect(outOf(dir).Contains("viewself.olang:19:9: memory: what a Vec<I64> grows out of in calls here is kept until its scope closes") and outOf(dir).Contains(", 1 keeps it"), "viewself names its growth's keep", dir)
+    try late(r, dir, "viewself", "2000", "2116880\n")
+    try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" viewself.olang > out.txt 2>&1") == 0 and outOf(dir) == "2116880\n", "viewself interpreted", dir)
+    # (heldkeeps: heldrefs' shapes where a reference field may view a leaf held by value - the new value's reference given
+    # the old value's own leaf, one set to its own leaf directly or through a writable reference lent to a call - keep,
+    # named; a reference local given an element holds lowering's copy and frees; built, -free late, -sanitize and the
+    # evaluator agree)
+    try r.expect(sh(dir, "\"$OLANG\" build -memory -check heldkeeps.olang > out.txt 2>&1") == 0, "heldkeeps -memory -check", dir)
+    try r.expect(outOf(dir).Contains("heldkeeps.olang:39:9: note: its new value is existing storage a copy shares: 'q'") and outOf(dir).Contains(", 3 keep it"), "heldkeeps names its keeps", dir)
+    try late(r, dir, "heldkeeps", "200", "90196 70137 50194 50196\n")
+    try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=200 heldkeeps.olang > out.txt 2>&1") == 0 and outOf(dir) == "90196 70137 50194 50196\n", "heldkeeps interpreted", dir)
+    # (builtref: a call handing back a reference to text it builds, its result scope the struct's outside the loop the
+    # reference is stored into - built there each turn, let go of by no place: -check names the call and fails; built,
+    # -free late, -sanitize and the evaluator agree)
+    try r.expect(sh(dir, "\"$OLANG\" build -memory -check builtref.olang > out.txt 2>&1") != 0, "builtref -memory -check fails", dir)
+    try r.expect(outOf(dir).Contains("builtref.olang:40:15: what a call builds for the reference it hands back keeps until its scope closes"), "builtref names the call", dir)
+    try late(r, dir, "builtref", "200", "40000 s199. 100\n")
+    try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=200 builtref.olang > out.txt 2>&1") == 0 and outOf(dir) == "40000 s199. 100\n", "builtref interpreted", dir)
+    # (walkcopy, bindcopy: a for-in's name of an element and a match binding of a payload owning storage are copies of
+    # their own, grown without letting go of the element's or payload's buffer - each grown-out buffer freed at once;
+    # built, -free late, -sanitize and the evaluator agree; walkref, bindref: an element and a payload holding a reference
+    # beside their own storage, copied all the same - O25h, the copy's references where the source's are)
+    walked := Array<String&>["walkcopy", "bindcopy", "walkref", "bindref"]
+    wfull := Array<String&>["599103 s2102\n", "338899 s2002\n", "611103 s2102\n", "338899 s2002\n"]
+    wpart := Array<String&>["59800 s302\n", "33696 s202\n", "61000 s302\n", "33696 s202\n"]
+    for i in range walked.Len() {
+        p :~ walked[i]
+        try r.expect(sh(dir, "\"$OLANG\" build -memory -check " + $p + ".olang > out.txt 2>&1") == 0 and outOf(dir).Contains(", 0 keep it"), $p + " frees at once", dir)
+        try late(r, dir, p, "2000", wfull[i])
+        try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=200 " + $p + ".olang > out.txt 2>&1") == 0 and outOf(dir) == wpart[i], $p + " interpreted", dir)
+    }
+    # (mapsplit, review12: a Map of Vecs copied out of a Vec's element, the element given new values - its slot array walked
+    # once, by its live entries (its entries' values keep, -check names them: copies of the element); built, -free late,
+    # -sanitize and the evaluator agree)
+    try late(r, dir, "mapsplit", "2000", "18890 7998\n")
+    try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=200 mapsplit.olang > out.txt 2>&1") == 0 and outOf(dir) == "1688 798\n", "mapsplit interpreted", dir)
+    # (slotcopy: a Vec literal's item a local's value, its element copied out and stored back each turn - the item's read
+    # no view across the literal's FromIter; a struct holding an array, and one holding a Vec of arrays beside it: flat
+    # under 8 MB; built, -free late, -sanitize and the evaluator agree)
+    try r.expect(sh(dir, "\"$OLANG\" build slotcopy.olang > out.txt 2>&1") == 0, "slotcopy build", dir)
+    try r.expect(sh(dir, "(ulimit -v 8192 && ./build/slotcopy) > out.txt 2>&1") == 0 and outOf(dir) == "233993 7.5 0\n", "slotcopy under 8 MB", dir)
+    try late(r, dir, "slotcopy", "200", "1199 1.5 0\n")
+    try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=200 slotcopy.olang > out.txt 2>&1") == 0 and outOf(dir) == "1199 1.5 0\n", "slotcopy interpreted", dir)
+    # (viewreturns, D9h: a function handing back a view - `return v.At(i)`, IndexIter's Next under `for o in v.Iter()` -
+    # reads it where it stands in a program that may write a global, never copying it into the viewed Vec's region: flat
+    # under 8 MB; built, -free late, -sanitize and the evaluator agree)
+    try r.expect(sh(dir, "\"$OLANG\" build viewreturns.olang > out.txt 2>&1") == 0, "viewreturns build", dir)
+    try r.expect(sh(dir, "(ulimit -v 8192 && ./build/viewreturns) > out.txt 2>&1") == 0 and outOf(dir) == "311600000 20000\n", "viewreturns under 8 MB", dir)
+    try late(r, dir, "viewreturns", "200", "3116000 200\n")
+    try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=200 viewreturns.olang > out.txt 2>&1") == 0 and outOf(dir) == "3116000 200\n", "viewreturns interpreted", dir)
+    # (globalview, D9h: `d := f.data` in a method reads a mutable global receiver's 8 MB array in place, no copy a
+    # call - under 14 MB; the evaluator agrees)
+    try r.expect(sh(dir, "\"$OLANG\" build globalview.olang > out.txt 2>&1") == 0, "globalview build", dir)
+    try r.expect(sh(dir, "(ulimit -v 14336 && ./build/globalview) > out.txt 2>&1") == 0 and outOf(dir) == "150", "globalview under 14 MB", dir)
+    try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=1000 globalview.olang > out.txt 2>&1") == 0 and outOf(dir) == "150", "globalview interpreted", dir)
     # (threads reserve address space of their own: these read their own growth, or their peak)
     try r.expect(sh(dir, "\"$OLANG\" -check joins.olang > out.txt 2>&1") == 0, "joins", dir)
     try r.expect(outOf(dir).EndsWith("flat 200000\n"), "joins kept what its joins made", dir)
@@ -619,37 +865,125 @@ fn freeing(r mut report&) ? Failed {
     try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=100 tempref.olang > out.txt 2>&1") == 0, "tempref interpreted", dir)
     try r.expect(outOf(dir) == "flat flat 0\n", "tempref interpreted output", dir)
     # (growth, gap 11: a Vec's growth frees in a program with an owner holding a Vec whole and a copy of one - its peak
-    # address space, which transparent huge pages do not move as they do its resident peak)
-    try r.expect(sh(dir, "\"$OLANG\" -check growth.olang > out.txt 2>&1") == 0, "growth", dir)
+    # address space, which transparent huge pages do not move as they do its resident peak; run with its address space
+    # limited, where no growth reserves any behind its buffer, M19d, so each growth past a chunk makes a new buffer)
+    try r.expect(sh(dir, "\"$OLANG\" build -check growth.olang > out.txt 2>&1 && (ulimit -v 4194304 && ./build/growth) > out.txt 2>&1") == 0
+                 "growth", dir)
     try r.expect(outOf(dir).EndsWith(" three buffers\n"), "growth kept the buffers its Vecs grew out of", dir)
     try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=1000 growth.olang > out.txt 2>&1") == 0, "growth interpreted", dir)
     try r.expect(outOf(dir) == "10800 999 three buffers\n", "growth interpreted output", dir)
+    # (pushtexts, E12c/O6: a fresh text - `$s`, a call's result, alone, as a conditional's arm or a try's operand, with
+    # or without a default - given to a reference a Vec keeps, and a call's result stored in a field's region, is built
+    # where the reference goes, once, not built there and copied there again - its peak address space, limited as growth's)
+    try r.expect(sh(dir, "\"$OLANG\" build -check pushtexts.olang > out.txt 2>&1 && (ulimit -v 4194304 && ./build/pushtexts) > out.txt 2>&1") == 0
+                 "pushtexts", dir)
+    try r.expect(outOf(dir) == "183500800 once once once once once once once\n", "pushtexts built each text once", dir)
+    try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=4 pushtexts.olang > out.txt 2>&1") == 0, "pushtexts interpreted", dir)
+    try r.expect(outOf(dir) == "7340032 once once once once once once once\n", "pushtexts interpreted output", dir)
+    # (tasks, condition 3 by origins: elements replaced beside tasks that cannot reach them are freed at once - its
+    # peak address space over a second half of its joins; the oracles, and ThreadSanitizer, at a smaller size)
+    try r.expect(sh(dir, "\"$OLANG\" build -memory -check tasks.olang > out.txt 2>&1") == 0, "tasks -memory -check", dir)
+    try r.expect(sh(dir, "./build/tasks > out.txt 2>&1") == 0, "tasks", dir)
+    try r.expect(outOf(dir) == "79998800024\nflat\n", "tasks kept what its joins replaced", dir)
+    try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=200 tasks.olang > out.txt 2>&1") == 0, "tasks interpreted", dir)
+    try r.expect(outOf(dir) == "78824\n", "tasks interpreted output", dir)
+    try late(r, dir, "tasks", "200", "78824\n")
+    try r.expect(sh(dir, "\"$OLANG\" -race -define N=2000 tasks.olang > out.txt 2>&1") == 0 and outOf(dir) == "7988024\n", "tasks -race", dir)
     try r.expect(sh(dir, "\"$OLANG\" -check texts.olang > out.txt 2>&1") == 0, "texts", dir)
     try r.expect(outOf(dir).EndsWith("flat 3097784\n"), "texts kept what its tasks built", dir)
+    # (taskvals, review6: text and Vecs of text a spawner made read and copied by tasks, a joined task's result kept past
+    # its join, tasks failing mid-way, a join in a task, a channel of Vecs - its peak over the last two quarters; the
+    # oracles and ThreadSanitizer at a smaller size, the evaluator without the channel, which it runs no task beside)
+    try r.expect(sh(dir, "\"$OLANG\" build -memory -check taskvals.olang > out.txt 2>&1") == 0, "taskvals -memory -check", dir)
+    try r.expect(sh(dir, "./build/taskvals > out.txt 2>&1") == 0 and outOf(dir) == "76838987 7588882\nflat\n", "taskvals kept what its tasks made", dir)
+    try late(r, dir, "taskvals", "2000", "1507951 148882\n")
+    try r.expect(sh(dir, "\"$OLANG\" -race -define N=2000 taskvals.olang > out.txt 2>&1") == 0 and outOf(dir) == "1507951 148882\n", "taskvals -race", dir)
+    try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=200 -define M=111 taskvals.olang > out.txt 2>&1") == 0 and outOf(dir) == "148833 0\n", "taskvals interpreted", dir)
+    # (taskkept, question 1 of docs/freeing.md 2.4: joined tasks' results handed to the spawner at the wait - kept in a
+    # long-lived Vec's elements, many to a join, dropped, made by a join inside the task, beside failing tasks - flat, the
+    # oracles, ThreadSanitizer and the evaluator agreeing; with the shapes that keep (condition 3) on, -check still passes
+    # and the oracles still agree)
+    try r.expect(sh(dir, "\"$OLANG\" build -memory -check taskkept.olang > out.txt 2>&1") == 0, "taskkept -memory -check", dir)
+    try r.expect(sh(dir, "./build/taskkept > out.txt 2>&1") == 0 and outOf(dir) == "16319466 19\nflat\n", "taskkept kept its tasks' results", dir)
+    try late(r, dir, "taskkept", "2000", "320623 23\n")
+    try r.expect(sh(dir, "\"$OLANG\" -race -define N=2000 taskkept.olang > out.txt 2>&1") == 0 and outOf(dir) == "320623 23\n", "taskkept -race", dir)
+    try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=200 taskkept.olang > out.txt 2>&1") == 0 and outOf(dir) == "31667 23\n", "taskkept interpreted", dir)
+    try r.expect(sh(dir, "\"$OLANG\" build -memory -check -define M=255 taskkept.olang > out.txt 2>&1") == 0, "taskkept's keeping shapes -memory -check", dir)
+    try r.expect(sh(dir, "\"$OLANG\" -sanitize -define M=255 -define N=2000 taskkept.olang > out.txt 2>&1") == 0 and outOf(dir) == "328602 23\n", "taskkept's keeping shapes -sanitize", dir)
+    try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define M=255 -define N=200 taskkept.olang > out.txt 2>&1") == 0 and outOf(dir) == "32446 23\n", "taskkept's keeping shapes interpreted", dir)
+    # (taskdefault, docs/freeing.md 2.4: a joined task's clause default built where its result would be - the handler
+    # given a stand-in of the target's storage, or with two targets of the scope the call's result is given, handed over
+    # at the wait; a handler reading text it captured too - flat where master grows ~380 bytes a failure and with the
+    # defaults kept in a long-lived Vec 22 and 6 MB over the second half; built, -free late, -sanitize, -race and the
+    # evaluator agree; with the shape that keeps on (M=63: a handler reading a mut global), -check passes naming it)
+    try r.expect(sh(dir, "\"$OLANG\" build -memory -check taskdefault.olang > out.txt 2>&1") == 0 and outOf(dir).Contains(" 2 free it at once, 1 keeps it"), "taskdefault -memory -check", dir)
+    try r.expect(sh(dir, "./build/taskdefault > out.txt 2>&1") == 0 and outOf(dir) == "27811115 8\nflat\n", "taskdefault reclaimed its tasks' defaults", dir)
+    try late(r, dir, "taskdefault", "2000", "546115 8\n")
+    try r.expect(sh(dir, "\"$OLANG\" -race -define N=2000 taskdefault.olang > out.txt 2>&1") == 0 and outOf(dir) == "546115 8\n", "taskdefault -race", dir)
+    try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=200 taskdefault.olang > out.txt 2>&1") == 0 and outOf(dir) == "53915 8\n", "taskdefault interpreted", dir)
+    try r.expect(sh(dir, "\"$OLANG\" build -memory -check -define M=63 taskdefault.olang > out.txt 2>&1") == 0 and outOf(dir).Contains("taskdefault.olang:59:13: memory: removed elements of 'kept'"), "taskdefault M=63 -memory -check names the global-reading default", dir)
+    try r.expect(sh(dir, "\"$OLANG\" -race -define M=63 -define N=2000 taskdefault.olang > out.txt 2>&1") == 0 and outOf(dir) == "696005 4\n", "taskdefault M=63 -race", dir)
+    # (taskcaps, review 1125b's taskcapgrow: a clause's handler capturing a Vec of text made before the loop built at its
+    # join, or where the targets are where its default hands back the copy it captured - flat where it was built where
+    # the Vec lives, 135 MB at 200,000 turns with -check passing; built, -free late, -sanitize, -race and the evaluator agree)
+    try r.expect(sh(dir, "\"$OLANG\" build -memory -check taskcaps.olang > out.txt 2>&1") == 0, "taskcaps -memory -check", dir)
+    try r.expect(sh(dir, "./build/taskcaps > out.txt 2>&1") == 0 and outOf(dir) == "15983335 4 1\nflat\n", "taskcaps reclaimed its handlers' captures", dir)
+    try late(r, dir, "taskcaps", "2000", "315335 2 1\n")
+    try r.expect(sh(dir, "\"$OLANG\" -race -define N=2000 taskcaps.olang > out.txt 2>&1") == 0 and outOf(dir) == "315335 2 1\n", "taskcaps -race", dir)
+    try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=200 taskcaps.olang > out.txt 2>&1") == 0 and outOf(dir) == "31235 1 1\n", "taskcaps interpreted", dir)
+    # (spawnlocal, review12's F3: a spawn's target a local declared outside the loop - its old value let go of by the
+    # spawner at the spawn, each new one built in a region of its own the task is handed whole - flat, where master grows
+    # ~9 KB a turn and -check counted no keep; built, -free late, -sanitize, -race and the evaluator agree; with the
+    # shapes that keep on (M=127: a task failing into its join, a sibling given the old value, a view across the spawn),
+    # -check names each and the oracles still agree)
+    try r.expect(sh(dir, "\"$OLANG\" build -memory -check spawnlocal.olang > out.txt 2>&1") == 0 and outOf(dir).Contains(" 7 free it at once, 1 keeps it"), "spawnlocal -memory -check", dir)
+    try r.expect(sh(dir, "./build/spawnlocal > out.txt 2>&1") == 0 and outOf(dir) == "53322631 100\nflat\n", "spawnlocal kept what its spawns replaced", dir)
+    try late(r, dir, "spawnlocal", "2000", "1046295 2\n")
+    try r.expect(sh(dir, "\"$OLANG\" -race -define N=2000 spawnlocal.olang > out.txt 2>&1") == 0 and outOf(dir) == "1046295 2\n", "spawnlocal -race", dir)
+    try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=200 spawnlocal.olang > out.txt 2>&1") == 0 and outOf(dir) == "103272 1\n", "spawnlocal interpreted", dir)
+    try r.expect(sh(dir, "\"$OLANG\" build -memory -check -define M=127 spawnlocal.olang > out.txt 2>&1") == 0, "spawnlocal's keeping shapes -memory -check", dir)
+    try r.expect(outOf(dir).Contains("spawnlocal.olang:110:17: memory: 'f' keeps what it lets go of until main's scope closes"), "spawnlocal names a target its failing task leaves unwritten", dir)
+    try r.expect(sh(dir, "\"$OLANG\" -sanitize -define M=127 -define N=2000 spawnlocal.olang > out.txt 2>&1") == 0 and outOf(dir) == "2040441 2\n", "spawnlocal's keeping shapes -sanitize", dir)
+    try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define M=127 -define N=200 spawnlocal.olang > out.txt 2>&1") == 0 and outOf(dir) == "200951 1\n", "spawnlocal's keeping shapes interpreted", dir)
+    # (builtinside: a builder's value whose part another call built where the result goes, in a region the builder made
+    # inside the caller's region for the value - given to an owner local by an assignment and as a spawn's target - and
+    # a spawn target that is a callee's result, not decided sole, the caller's place sole: the value's region let go of
+    # with the part's region moved out of it first, and a guarded region's parent never handed to a task whole; built,
+    # -free late, -sanitize and the evaluator agree, where master released the part with the value's empty region)
+    try r.expect(sh(dir, "\"$OLANG\" build -memory -check builtinside.olang > out.txt 2>&1") == 0 and outOf(dir).Contains(" 5 free it at once, 1 keeps it"), "builtinside -memory -check", dir)
+    try r.expect(sh(dir, "./build/builtinside > out.txt 2>&1") == 0 and outOf(dir) == "404437792\n", "builtinside released a part with its value's empty region", dir)
+    try late(r, dir, "builtinside", "2000", "4439789\n")
+    try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=200 builtinside.olang > out.txt 2>&1") == 0 and outOf(dir) == "83586\n", "builtinside interpreted", dir)
     for p in Array<String&>["server", "frames", "mapremove", "session", "ast", "fixedconv", "conns", "sockets", "mapvec"
                             "vecreassign", "dropvec", "exportquiet", "maptake", "mapput", "mapdrop", "globals", "fieldfeed", "getread"
                             "mapkeys"] {
         try r.expect(sh(dir, "\"$OLANG\" build -memory -check " + $p + ".olang > out.txt 2>&1") == 0, $p + " -memory -check", dir)
     }
     try r.expect(sh(dir, "\"$OLANG\" build -memory -check gaps.olang > out.txt 2>&1") == 1, "gaps passed -memory -check", dir)
-    o := outOf(dir)
-    try r.expect(o.Contains("gaps.olang:8:9: memory: 'rows[i % 10]' keeps what it lets go of until main's scope closes: a let-go early freeing does not follow (O8f)"), "no row for the element", dir)
+    o :~ outOf(dir)
+    try r.expect(o.Contains("gaps.olang:9:9: memory: 'rows[i % 10]' keeps what it lets go of until main's scope closes: a let-go early freeing does not follow (O8f)"), "no row for the element", dir)
     try r.expect(o.Contains("error[B18]: 2 let-goes early freeing does not follow (O8f)"), "no B18 error", dir)
-    # (gap 22: an element holding a struct with a Vec field frees its buffer - under 8 MB, the evaluator alike; its fill's
-    # copies keep the field's owner place, which -memory -check names)
-    try r.expect(sh(dir, "\"$OLANG\" build structelems.olang > out.txt 2>&1") == 0, "structelems built", dir)
-    try r.expect(sh(dir, "(ulimit -v 8192 && ./build/structelems) > out.txt 2>&1") == 0, "structelems under 8 MB", dir)
-    try r.expect(outOf(dir) == "80000200000 2\n", "structelems output", dir)
-    try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=200 structelems.olang > out.txt 2>&1") == 0, "structelems interpreted", dir)
-    try r.expect(outOf(dir) == "20100 2\n", "structelems interpreted output", dir)
+}
+
+# B18b: an oracle that runs no freeing code - the program built at size N as usual and built with early freeing off
+# (-free late, every let-go kept until its scope closes) prints the same, what the evaluator prints there; memory
+# limits apply only to the usual build. -sanitize (review6) is the oracle for the other half: -free late cannot see a
+# double release, the poisoned regions of the sanitizer stop on one
+fn late(r mut report&, dir String&, p String&, n String&, want String&) ? Failed {
+    try r.expect(sh(dir, $"\"$OLANG\" -define N=" + $n + " " + $p + ".olang > out.txt 2>&1") == 0, $p + " built at " + $n, dir)
+    try r.expect(outOf(dir) == want, $p + " output built at " + $n, dir)
+    try r.expect(sh(dir, $"\"$OLANG\" -free late -define N=" + $n + " " + $p + ".olang > out.txt 2>&1") == 0, $p + " -free late", dir)
+    try r.expect(outOf(dir) == want, $p + " -free late output differs from the build's", dir)
+    try r.expect(sh(dir, $"\"$OLANG\" -sanitize -define N=" + $n + " " + $p + ".olang > out.txt 2>&1") == 0, $p + " -sanitize", dir)
+    try r.expect(outOf(dir) == want, $p + " -sanitize output differs from the build's", dir)
 }
 
 # wholeprog 2.1: an earlyfree program's code as a module of its own (splitlib, its main named Run), the root only
 # calling it (split.olang), frees what it lets go of as the one-module form (whole) does - each reading its own peak,
 # the split's within 1 MB of the whole's
 fn split(r mut report&, dir String&, p String&, want String&) ? Failed {
-    text := try os.ReadFile($dir + "/" + $p + ".olang") catch default ""
-    peak := try os.ReadFile($dir + "/peak.txt") catch default ""
+    text :~ try os.ReadFile($dir + "/" + $p + ".olang") catch default ""
+    peak :~ try os.ReadFile($dir + "/peak.txt") catch default ""
     imports StringBuilder
     rest StringBuilder
     fallible := false
@@ -664,7 +998,7 @@ fn split(r mut report&, dir String&, p String&, want String&) ? Failed {
         }
     }
     lib := $imports.ToString() + "import \"std/os\"\n" + $rest.ToString() + $("\nfn Run() { run()! }\n" if fallible else "") + $peak
-    main := try os.ReadFile($dir + "/wholemain.txt") catch default ""
+    main :~ try os.ReadFile($dir + "/wholemain.txt") catch default ""
     wrote := true
     try os.WriteFile($dir + "/splitlib.olang", lib) catch os.Error { wrote = false }
     try os.WriteFile($dir + "/whole.olang", $lib + $main) catch os.Error { wrote = false }
@@ -674,8 +1008,8 @@ fn split(r mut report&, dir String&, p String&, want String&) ? Failed {
         try r.expect(sh(dir, $"\"$OLANG\" build " + $form + ".olang > out.txt 2>&1") == 0, $p + " " + $form + " build", dir)
         try r.expect(sh(dir, $"(ulimit -n 64 && ./build/" + $form + ") > out.txt 2> peak.out") == 0, $p + " " + $form, dir)
         try r.expect(outOf(dir) == want, $p + " " + $form + " output", dir)
-        got := try os.ReadFile($dir + "/peak.out") catch default ""
-        t := got.Trim()
+        got :~ try os.ReadFile($dir + "/peak.out") catch default ""
+        t :~ got.Trim()
         n := try t[5:].ParseInt() catch default -1
         peaks.Push(n if t.StartsWith("peak ") else -1)
     }
@@ -686,7 +1020,7 @@ fn split(r mut report&, dir String&, p String&, want String&) ? Failed {
 test "where a value lands, as whole builds" { assert passed("landing") }
 
 fn landing(r mut report&) ? Failed {
-    dir := fresh("landing")
+    dir :~ fresh("landing")
     os.Run("cp checks/fixtures/landing/* " + $os.Quote(dir))
     progscope String& = "\"$OLANG\" build -debug progscope.olang > out.txt 2>&1 && ./build/progscope.debug > out.txt 2>&1"
     try r.expect(sh(dir, progscope) == 0, "progscope", dir)
@@ -763,7 +1097,7 @@ fn landing(r mut report&) ? Failed {
 test "std/io beside a local io.olang" { assert passed("twolists") }
 
 fn twolists(r mut report&) ? Failed {
-    dir := fresh("twolists")
+    dir :~ fresh("twolists")
     os.Run("cp checks/fixtures/twolists/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build twolists.olang > out.txt 2>&1 && ./build/twolists") == 0, "twolists", dir)
     try r.expect(sh(dir, "\"$OLANG\" build samealias.olang > out.txt 2>&1") != 0, "samealias compiled", dir)
@@ -776,7 +1110,7 @@ fn twolists(r mut report&) ? Failed {
 test "builds side by side in one directory compile each object once" { assert passed("sidebyside") }
 
 fn sidebyside(r mut report&) ? Failed {
-    dir := fresh("sidebyside")
+    dir :~ fresh("sidebyside")
     os.Run("cp checks/fixtures/sidebyside/* " + $os.Quote(dir))
     wrap String& = ("mkdir bin && printf '#!/bin/sh\nfor a; do [ \"$p\" = -o ] && echo \"$a\" >> %s/compiles.txt; p=$a; done\nexec %s \"$@\"\n' " +
                     $os.Quote(dir) + " \"$(command -v \"$CLANG\")\" > bin/clang && chmod +x bin/clang")
@@ -797,7 +1131,7 @@ fn sidebyside(r mut report&) ? Failed {
 test "a file in a remote repository, fetched once into the cache" { assert passed("remote") }
 
 fn remote(r mut report&) ? Failed {
-    dir := fresh("remote")
+    dir :~ fresh("remote")
     repo String& = $dir + "/remote/example.com/me/tools"
     env String& = "OLANG_GIT_BASE=file://" + $dir + "/remote/ OLANG_CACHE=" + $dir + "/cache "
     src String& = "checks/fixtures/remote/"
@@ -858,7 +1192,7 @@ fn remote(r mut report&) ? Failed {
 test "nothing in a remote import or the lock file is run" { assert passed("remotebad") }
 
 fn remotebad(r mut report&) ? Failed {
-    dir := fresh("remotebad")
+    dir :~ fresh("remotebad")
     os.Run("cp -r checks/fixtures/remotebad/. " + $os.Quote(dir))
     env String& = "OLANG_GIT_BASE=file://" + $dir + "/remote/ OLANG_CACHE=" + $dir + "/cache "
     try r.expect(sh($dir + "/inj", $env + "\"$OLANG\" build inj.olang > out.txt 2>&1") != 0, "inj.olang built", $dir + "/inj")
@@ -886,7 +1220,7 @@ fn remotebad(r mut report&) ? Failed {
 test "objects and symbols are named by what they are built from" { assert passed("objnames") }
 
 fn objnames(r mut report&) ? Failed {
-    dir := fresh("objnames")
+    dir :~ fresh("objnames")
     os.Run("cp -r checks/fixtures/objnames/. " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build app1.olang > out.txt 2>&1 && ./build/app1 > out.txt") == 0, "app1", dir)
     try r.expect(outOf(dir) == "app1 1\n", "app1 output", dir)
@@ -911,7 +1245,7 @@ fn objnames(r mut report&) ? Failed {
 test "a program locked back to an older commit is built from it" { assert passed("remotestale") }
 
 fn remotestale(r mut report&) ? Failed {
-    dir := fresh("remotestale")
+    dir :~ fresh("remotestale")
     repo String& = $dir + "/remote/example.com/me/tools"
     env String& = "OLANG_GIT_BASE=file://" + $dir + "/remote/ OLANG_CACHE=" + $dir + "/cache "
     src String& = "checks/fixtures/remote/"
@@ -935,7 +1269,7 @@ fn remotestale(r mut report&) ? Failed {
 test "-t runs every file it can, whatever another one is" { assert passed("ttolerant") }
 
 fn ttolerant(r mut report&) ? Failed {
-    dir := fresh("ttolerant")
+    dir :~ fresh("ttolerant")
     os.Run("cp checks/fixtures/ttolerant/* " + $os.Quote(dir) + " && mkdir " + $os.Quote($dir + "/adir"))
     try r.expect(sh(dir, "\"$OLANG\" test nosuch.olang t1.olang adir t2.olang > out.txt 2>&1") != 0, "-t passed", dir)
     try r.expect(outOf(dir).Contains("ok - one") and outOf(dir).Contains("ok - two"), "-t stopped early", dir)
@@ -948,7 +1282,7 @@ fn ttolerant(r mut report&) ? Failed {
 test "-t goes on past a file the compiler crashed on" { assert passed("tcrash") }
 
 fn tcrash(r mut report&) ? Failed {
-    dir := fresh("tcrash")
+    dir :~ fresh("tcrash")
     os.Run("cp checks/fixtures/ttolerant/* " + $os.Quote(dir))
     deep String& = nested("fn main() ? {\n    x := ", "(", "1", ")", "\n}\n", 5000)
     try os.WriteFile($dir + "/deep.olang", deep) catch { }
@@ -956,7 +1290,7 @@ fn tcrash(r mut report&) ? Failed {
     run String& = "( (ulimit -v 800000 && ulimit -s 1024 && \"$OLANG\" test t1.olang deep.olang t2.olang) > out.txt 2>&1; echo $? > rc.txt ) 2> /dev/null"
     try r.expect(sh(dir, $run + " && test $(cat rc.txt) -eq 1") == 0
                  "-t did not fail for the crash, or crashed itself", dir)
-    out := outOf(dir)
+    out :~ outOf(dir)
     try r.expect(out.Contains("internal compiler error") and out.Contains("deep.olang: the compiler ended")
                  "crash", dir)
     try r.expect(out.Contains("ok - one") and out.Contains("ok - two"), "-t stopped at the crash", dir)
@@ -967,7 +1301,7 @@ fn tcrash(r mut report&) ? Failed {
 test "a program of many long-named modules links" { assert passed("manymods") }
 
 fn manymods(r mut report&) ? Failed {
-    dir := fresh("manymods")
+    dir :~ fresh("manymods")
     long String& = "_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
     app := StringBuilder()
     app.Push("import \"std/io\"\n")
@@ -990,7 +1324,7 @@ fn manymods(r mut report&) ? Failed {
 test "diagnostics are on one stream, and a crash says so" { assert passed("diag") }
 
 fn diag(r mut report&) ? Failed {
-    dir := fresh("diag")
+    dir :~ fresh("diag")
     try r.expect(sh(dir, "\"$OLANG\" build -r x.olang > out.txt 2> err.txt") != 0, "-r was taken", dir)
     try r.expect(outOf(dir).Contains("olang: error[B1]: unknown option '-r'") and sh(dir, "test ! -s err.txt") == 0, "unknown option", dir)
     deep String& = nested("fn main() ? {\n    x := ", "(", "1", ")", "\n}\n", 5000)
@@ -1006,7 +1340,7 @@ fn diag(r mut report&) ? Failed {
 test "a module outside the working directory imports its neighbours" { assert passed("updir") }
 
 fn updir(r mut report&) ? Failed {
-    dir := fresh("updir")
+    dir :~ fresh("updir")
     os.Run("cp -r checks/fixtures/updir/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build sub/main.olang > out.txt 2>&1 && ./build/sub_main > out.txt") == 0, "from above", dir)
     try r.expect(outOf(dir) == "7\n", "from above: expected 7", dir)
@@ -1015,12 +1349,22 @@ fn updir(r mut report&) ? Failed {
     try r.expect(outOf(dir) == "7\n", "from below: expected 7", dir)
 }
 
+# X17: a C type two C modules translate differently - the same tag, two definitions - is two types, named apart
+test "a C tag defined differently in two C files is two types" { assert passed("cdiffer") }
+
+fn cdiffer(r mut report&) ? Failed {
+    dir :~ fresh("cdiffer")
+    os.Run("cp checks/fixtures/cdiffer/*.c checks/fixtures/cdiffer/*.olang " + $os.Quote(dir))
+    try r.expect(sh(dir, "\"$OLANG\" build main.olang > out.txt 2>&1") != 0, "two definitions of a tag were taken as one type", dir)
+    try r.expect(sh(dir, "grep -q 'expected cd_thing?& of b.c, found cd_thing of a.c' out.txt") == 0, "the refusal names both C modules", dir)
+}
+
 # M1/M22: a module is a file - a directory is not one, and files in one directory see each other only
 # through imports
 test "a directory groups files and is never a module" { assert passed("pkg") }
 
 fn pkg(r mut report&) ? Failed {
-    dir := fresh("pkg")
+    dir :~ fresh("pkg")
     os.Run("cp -r checks/fixtures/pkg " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" compile pkg/one.olang > out.txt 2>&1") == 0, "-c on a file in a directory", dir)
     try r.expect(sh(dir, "\"$OLANG\" test pkg/one.olang > out.txt 2>&1") == 0, "-t on a file in a directory", dir)
@@ -1035,7 +1379,7 @@ fn pkg(r mut report&) ? Failed {
 test "a -D value rebuilds only the modules that mention it" { assert passed("stale") }
 
 fn stale(r mut report&) ? Failed {
-    dir := fresh("stale")
+    dir :~ fresh("stale")
     os.Run("cp checks/fixtures/stale/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build -define Level=1 -define Want=2 uses.olang > out.txt 2>&1 && ./build/uses") == 0
                  "first build", dir)
@@ -1054,7 +1398,7 @@ fn stale(r mut report&) ? Failed {
 test "an unchanged module's object is reused, and the program is the one written afresh" { assert passed("reuse") }
 
 fn reuse(r mut report&) ? Failed {
-    dir := fresh("reuse")
+    dir :~ fresh("reuse")
     os.Run("cp checks/fixtures/reuse/* " + $os.Quote(dir))
     same := "modules reused, every object the same"
     try r.expect(sh(dir, "\"$OLANG\" build app.olang > out.txt 2>&1 && ./build/app > run.txt") == 0, "first build", dir)
@@ -1093,7 +1437,7 @@ fn reuse(r mut report&) ? Failed {
 test "weak references are judged over the whole program" { assert passed("weakmods") }
 
 fn weakmods(r mut report&) ? Failed {
-    dir := fresh("weakmods")
+    dir :~ fresh("weakmods")
     os.Run("cp checks/fixtures/weak/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build good.olang > out.txt 2>&1 && ./build/good > out.txt") == 0, "good", dir)
     try r.expect(outOf(dir) == "4 true\n", "good's output", dir)
@@ -1111,14 +1455,14 @@ fn weakmods(r mut report&) ? Failed {
 test "a store widening a precompiled module's field is refused at the store, accepted from source" { assert passed("fieldset") }
 
 fn fieldset(r mut report&) ? Failed {
-    dir := fresh("fieldset")
+    dir :~ fresh("fieldset")
     os.Run("cp checks/fixtures/fieldset/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build main.olang > out.txt 2>&1 && ./build/main > out.txt") == 0, "from source", dir)
     try r.expect(outOf(dir) == "43\n", "from source: expected '43'", dir)
     apart := "OLANG_OBJECTS=\"$PWD/store\" "
     try r.expect(sh(dir, $apart + "\"$OLANG\" compile lib.olang > out.txt 2>&1") == 0, "lib compiled apart", dir)
     try r.expect(sh(dir, $apart + "\"$OLANG\" build main.olang > out.txt 2>&1") != 0, "built with lib precompiled", dir)
-    try r.expect(outOf(dir).Contains("main.olang:20:19: error[B3i, O23]: this stores into 'At' through a path with no known binding") and
+    try r.expect(outOf(dir).Contains("main.olang:20:9: error[B3i, O23]: this stores into 'At' through a path with no known binding") and
                  outOf(dir).Contains("a precompiled module declares the field")
                  "the error at the store, naming the field", dir)
     try r.expect(sh(dir, $"echo '# changed' >> lib.olang && " + $apart + "\"$OLANG\" build main.olang > out.txt 2>&1 && ./build/main > out.txt") == 0
@@ -1131,7 +1475,7 @@ fn fieldset(r mut report&) ? Failed {
 test "a module's record is reused only by a program whose facts read alike" { assert passed("reusefact") }
 
 fn reusefact(r mut report&) ? Failed {
-    dir := fresh("reusefact")
+    dir :~ fresh("reusefact")
     os.Run("cp checks/fixtures/reusefact/* " + $os.Quote(dir))
     same := "modules reused, every object the same"
     try r.expect(sh(dir, "\"$OLANG\" build back.olang > out.txt 2>&1 && ./build/back > run.txt") == 0, "back's build", dir)
@@ -1171,8 +1515,11 @@ Edits := Array<Edit>[Edit("a body alone", "sed -i 's/return b.n$/return b.n * 1/
     Edit("an inferred error set grown", "sed -i 's/{ return try t.ParseInt(10) }/{\\n    if t == \"\": error Empty\\n    return " + $
          "try t.ParseInt(10)\\n}/' deep.olang", "", "deep lib", "deep.olang", "Parse")
     Edit("a scope obligation removed", "sed -i 's/a.Push(s)/a.Push(\"k\")/' deep.olang", "", "deep lib", "deep.olang", "Keep")
-    Edit("the C callback input: an export fn handed to C (G42, E31b)", "sed -i 's/^fn main() ? {/export fn olang_inc(x I64) I64 " + $
-         "{ return x + 1 }\\n\\nfn main() ? {\\n    fast.apply(olang_inc, 3)/' main.olang", "", "deep lib", "deep.olang", "work")
+    # (a C call that may call back is a call of each export fn C may call: deep's work, calling C, writes the global the
+    # export fn writes - its facts change)
+    Edit("the C callback input: an export fn handed to C (G42, E31b)", "sed -i 's/^fn main() ? {/Hits mut I64 = 0\\n\\nexport fn " + $
+         "olang_inc(x I64) I64 {\\n    Hits = Hits + x\\n    return x + 1\\n}\\n\\nfn main() ? {\\n    fast.apply(olang_inc, 3)/' main.olang", ""
+         "deep lib", "deep.olang", "work")
     Edit("a baked global's value", "sed -i 's/40 + 2/40 + 3/' deep.olang", "", "deep lib", "deep.olang", "Baked")
     Edit("a build constant", "true", "-define Baked=50 ", "deep lib", "deep.olang", "Baked")
     Edit("an embedded file", "echo two >> data.txt", "", "deep lib", "deep.olang", "Data")
@@ -1216,7 +1563,7 @@ Edits := Array<Edit>[Edit("a body alone", "sed -i 's/return b.n$/return b.n * 1/
 Varying := "'^olang: \\(reused\\|lowered\\|facts\\|front\\|scope judged\\|incremental check:.*every one the same\\)'"
 
 fn incremental(r mut report&) ? Failed {
-    dir := fresh("incremental")
+    dir :~ fresh("incremental")
     os.Run("mkdir " + $os.Quote($dir + "/inc") + " " + $os.Quote($dir + "/orig") + " && cp checks/fixtures/incremental/* " + $os.Quote($dir + "/inc") + $
            " && cp checks/fixtures/incremental/* " + $os.Quote($dir + "/orig"))
     try r.expect(incBuild(dir, "inc", "", "base", "main.olang", "main") == 0, "the first build", dir)
@@ -1245,18 +1592,18 @@ fn incEdit(r mut report&, dir String&, e Edit&) ? Failed {
     try r.expect(sh(dir, $"grep -v " + $Varying + " here | sort > a && grep -v " + $Varying + " there | sort > b && cmp -s a b") == 0
                  $"the build " + $what + " is not the clean one's (here, there)", dir)
     sh(dir, "grep '^olang: lowered ' here | grep -v 'lowered std/' | grep -v 'lowered <' | cut -d' ' -f3 | sort | tr '\\n' ' ' > low")
-    low := (try os.ReadFile($dir + "/low") catch default "").Trim()
+    low :~ (try os.ReadFile($dir + "/low") catch default "").Trim()
     try r.expect(low == e.lowered, $"the modules lowered " + $what + ": expected '" + $e.lowered + "', not '" + $low + "'", dir)
     # W3a: the program's own modules whose bodies' M19g summaries were found afresh, not taken from their front records -
     # keyed as the IR's records are, by the texts a module reaches, so the modules lowered again
     sh(dir, "grep '^olang: front checked ' here | grep -v 'checked std/' | grep -v 'checked <' | cut -d' ' -f4 | sort | " + $
        "tr '\\n' ' ' > checked")
-    checked := (try os.ReadFile($dir + "/checked") catch default "").Trim()
+    checked :~ (try os.ReadFile($dir + "/checked") catch default "").Trim()
     try r.expect(checked == e.lowered, $"the modules checked afresh " + $what + ": expected '" + $e.lowered + "', not '" + $checked + "'", dir)
     # W3b: and those whose functions the scope pass judged afresh, not taken from its records - the same modules
     sh(dir, "grep '^olang: scope judged ' here | grep -v 'judged std/' | grep -v 'judged <' | cut -d' ' -f4 | sort | " + $
        "tr '\\n' ' ' > judged")
-    judged := (try os.ReadFile($dir + "/judged") catch default "").Trim()
+    judged :~ (try os.ReadFile($dir + "/judged") catch default "").Trim()
     try r.expect(judged == e.lowered, $"the modules the scope pass judged afresh " + $what + ": expected '" + $e.lowered + "', not '" + $judged + "'", dir)
     try r.expect(sh($dir + "/inc", "rm -f *.olang *.c *.txt && cp ../orig/* .") == 0, $"undoing " + $what, dir)
     try r.expect(incBuild(dir, "inc", "", "undone", "main.olang", "main") == 0, $"the build undoing " + $what, dir)
@@ -1279,18 +1626,18 @@ ReuseWays := 4
 fn reuseAll(r mut report&, k I64) ? Failed {
     names Vec<String&>
     for name in Cases {
-        src := try os.ReadFile("checks/cases/" + $name) catch default ""
+        src :~ try os.ReadFile("checks/cases/" + $name) catch default ""
         if lineAfter(src, "# check: ").StartsWith("run"): names.Push($name)
     }
     names.Sort(fn(a String&, b String&) Bool { return a < b })
     back := k >= ReuseWays
     dir String& = $root() + "/build/checks/reuseall-" + $("back" if back else "forth")
     os.Run("mkdir -p " + $os.Quote(dir))
-    rep := fresh($"reuseall/" + $k)                # where a failed build's output is copied, for the report
+    rep :~ fresh($"reuseall/" + $k)                # where a failed build's output is copied, for the report
     for i in range names.Len() {
         if i % ReuseWays != k % ReuseWays: continue
-        name := names[names.Len() - 1 - i] if back else names[i]
-        flags := lineAfter(try os.ReadFile("checks/cases/" + $name) catch default "", "# flags: ")
+        name :~ names[names.Len() - 1 - i] if back else names[i]
+        flags :~ lineAfter(try os.ReadFile("checks/cases/" + $name) catch default "", "# flags: ")
         out := $"out-" + $name + ".txt"
         status := sh(dir, $"OLANG_CHECKREUSE=1 OLANG_CHECKINCR=1 \"$OLANG\" build " + $flags + " " + $os.Quote($root() + "/checks/cases/" + $name) + " > " + $out + " 2>&1")
         if status == 0: continue
@@ -1306,7 +1653,7 @@ fn reuseAll(r mut report&, k I64) ? Failed {
 test "a damaged or foreign record is written again, never read; builds side by side keep whole records" { assert passed("records") }
 
 fn records(r mut report&) ? Failed {
-    dir := fresh("records")
+    dir :~ fresh("records")
     os.Run("cp checks/fixtures/incremental/* " + $os.Quote(dir))
     run := "48 12 1 true 14 data one 8 note 2"
     build := "OLANG_FACTSTATS=1 OLANG_CHECKREUSE=1 OLANG_CHECKINCR=1 \"$OLANG\" build main.olang > out.txt 2>&1 && ./build/main > run.txt"
@@ -1335,7 +1682,7 @@ fn records(r mut report&) ? Failed {
 test "an embedded file changed rebuilds what embeds it; an embed in std stays in std" { assert passed("embed") }
 
 fn embedded(r mut report&) ? Failed {
-    dir := fresh("embed")
+    dir :~ fresh("embed")
     os.Run("cp checks/fixtures/embed/* " + $os.Quote(dir))
     same := "modules reused, every object the same"
     try r.expect(sh(dir, "\"$OLANG\" build app.olang > out.txt 2>&1 && ./build/app > run.txt") == 0, "first build", dir)
@@ -1391,7 +1738,7 @@ test "plain olang runs its input as cells of one session" { assert passed("promp
 # changed let go, :type, :load, a matrix product interpreting would take seconds over, and the destructors of what the
 # session kept run as it ends - and interpreted where OLANG_CELLS says so
 fn prompt(r mut report&) ? Failed {
-    dir := fresh("prompt")
+    dir :~ fresh("prompt")
     os.Run("cp checks/fixtures/prompt/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" < session.in > out.txt 2>&1") == 0, "the prompt's session did not end with 0", dir)
     try r.expect(sh(dir, "cmp -s session.want out.txt") == 0, "the prompt's session printed other than session.want", dir)
@@ -1411,7 +1758,7 @@ test "on a terminal the prompt edits its entries and keeps their history" { asse
 # seconds on a busy machine): an entry recalled with Up, edited and run again, Ctrl-D ending the session; the history
 # then in its file, in the order typed; and an entry printing text with no newline, which the next prompt must not draw over
 fn promptkeys(r mut report&) ? Failed {
-    dir := fresh("promptkeys")
+    dir :~ fresh("promptkeys")
     wait := """w() { n=0; until [ "$(grep -o '?2004h' out.txt 2>/dev/null | wc -l)" -ge $1 ] || [ $n -ge 600 ]; do sleep 0.1; n=$((n+1)); done; }"""
     keys := "(" + $wait + "; " + """w 1; printf 'x := 1\r'; w 2; printf '\033[A\1772\r'; w 3; printf 'x\r'; w 4; printf 'Print("hello")\r'; w 5; printf 'Println("hi")\r'; w 6; printf '\004')"""
     run := """XDG_STATE_HOME="$PWD/state" NO_COLOR=1 OLANG_SPINNER=0 timeout 60 script -qfec "$OLANG" /dev/null > out.txt 2>&1"""
@@ -1431,7 +1778,7 @@ test "a wait on a terminal shows the spinner, erased before the output, and nowh
 # the six dots are drawn, and the line is erased (CR, ESC [ K) right before the build's own line; OLANG_SPINNER=0 on a
 # terminal, and a standard error that is no terminal, draw none. Each build runs in a directory of its own, so each is cold
 fn spinner(r mut report&) ? Failed {
-    dir := fresh("spinner")
+    dir :~ fresh("spinner")
     os.Run("for d in on off pipe; do mkdir " + $os.Quote(dir) + "/$d && printf 'fn main() { Println(\"hi\") }\n' > " + $os.Quote(dir) + "/$d/hello.olang; done")
     run := """TERM=xterm NO_COLOR=1 script -qfec "$OLANG build hello.olang" /dev/null > ../out.txt 2>&1"""
     try r.expect(sh($dir + "/on", run) == 0, "the build on a terminal did not end with 0", dir)
@@ -1449,7 +1796,7 @@ test "olang serve jupyter speaks Jupyter's protocol to a front end" { assert pas
 # drives it over ZeroMQ's wire protocol: heartbeat, kernel_info, cells run as the prompt runs them (a value shown, its
 # rich rendering by Display, output streamed, an error, an interrupted endless loop), is_complete, complete, shutdown
 fn jupyter(r mut report&) ? Failed {
-    dir := fresh("jupyter")
+    dir :~ fresh("jupyter")
     os.Run("cp checks/fixtures/jupyter/* tests/display.olang " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build client.olang > out.txt 2>&1") == 0, "the front end did not build", dir)
     try r.expect(sh(dir, "timeout 120 build/client \"$OLANG\" > out.txt 2>&1") == 0, "the front end did not end with 0", dir)
@@ -1462,7 +1809,7 @@ test "olang run FILE.ipynb runs a notebook's cells and stores their outputs" { a
 # outputs Jupyter stores (a stream, a shown value with its MIME types, a plot's SVG, an error) and execution counts: it
 # stops at the first failing cell with status 1 - the cells after it cleared - or, with -continue, runs the rest
 fn notebook(r mut report&) ? Failed {
-    dir := fresh("notebook")
+    dir :~ fresh("notebook")
     os.Run("cp checks/fixtures/notebook/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" run in.ipynb -output out.ipynb > out.txt 2>&1") == 1, "a failing cell did not give status 1", dir)
     try r.expect(sh(dir, "cmp -s want.ipynb out.ipynb") == 0, "the notebook run was other than want.ipynb", dir)
@@ -1474,7 +1821,7 @@ fn notebook(r mut report&) ? Failed {
 }
 
 fn interp(r mut report&) ? Failed {
-    dir := fresh("interp")
+    dir :~ fresh("interp")
     os.Run("cp checks/fixtures/interp/* " + $os.Quote(dir))
     # built -debug, so the error escaping main prints its trace as -i does (S18d)
     try r.expect(sh(dir, "\"$OLANG\" build -debug prog.olang > out.txt 2>&1") == 0, "interp build", dir)
@@ -1487,14 +1834,14 @@ fn interp(r mut report&) ? Failed {
     # B3e: an unused import and an unread local are warnings under interpret, on the standard error, and it runs
     try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" untidy.olang > out.txt 2> err.txt") == 0 and outOf(dir) == "ran\n"
                  "-i untidy.olang did not run", dir)
-    warned := try os.ReadFile($dir + "/err.txt") catch default ""
+    warned :~ try os.ReadFile($dir + "/err.txt") catch default ""
     try r.expect(warned.Contains("untidy.olang:2:8: warning[M5a]: ") and warned.Contains("untidy.olang:5:5: warning[D3b]: ")
                  "-i untidy.olang's warnings", dir)
     try r.expect(sh(dir, "\"$OLANG\" build untidy.olang > out.txt 2>&1") == 1 and outOf(dir).Contains("error[M5a]")
                  "untidy.olang built", dir)
     # B3g: S8a too is a warning in scripting mode, and the program runs; a build refuses it
     try r.expect(sh(dir, "\"$OLANG\" dead.olang > out.txt 2> err.txt") == 0 and outOf(dir) == "ran\n", "dead.olang did not run", dir)
-    dead := try os.ReadFile($dir + "/err.txt") catch default ""
+    dead :~ try os.ReadFile($dir + "/err.txt") catch default ""
     try r.expect(dead.Contains("dead.olang:3:8: warning[S8a]: "), "dead.olang's warning", dir)
     try r.expect(sh(dir, "\"$OLANG\" build dead.olang > out.txt 2>&1") == 1 and outOf(dir).Contains("error[S8a]")
                  "dead.olang built", dir)
@@ -1558,7 +1905,7 @@ fn interp(r mut report&) ? Failed {
 }
 
 fn interpbuilt(r mut report&) ? Failed {
-    dir := fresh("interpbuilt")
+    dir :~ fresh("interpbuilt")
     os.Run("cp checks/fixtures/interp/* " + $os.Quote(dir))
     run := "XDG_CACHE_HOME=\"$PWD/cache\" \"$OLANG\" -checked "
     try r.expect(sh(dir, "\"$OLANG\" build -debug prog.olang > out.txt 2>&1 && rm -rf build/rec") == 0, "prog -debug build", dir)
@@ -1570,7 +1917,7 @@ fn interpbuilt(r mut report&) ? Failed {
     try r.expect(sh(dir, "stat -c '%n %i' cache/olang/run/prog_olang-*.checked > a.txt && " + $run + "prog.olang > out.txt 2>&1; " + $
                     "stat -c '%n %i' cache/olang/run/prog_olang-*.checked | cmp -s a.txt -") == 0, "an unchanged program built again", dir)
     try r.expect(sh(dir, $run + "untidy.olang > out.txt 2> err.txt") == 0 and outOf(dir) == "ran\n", "interpret untidy.olang", dir)
-    warned := try os.ReadFile($dir + "/err.txt") catch default ""
+    warned :~ try os.ReadFile($dir + "/err.txt") catch default ""
     try r.expect(warned.Contains("untidy.olang:2:8: warning[M5a]: ") and warned.Contains("untidy.olang:5:5: warning[D3b]: ")
                  "interpret untidy.olang's warnings", dir)
     try r.expect(sh(dir, $run + "refused.olang > out.txt 2>&1") == 1 and outOf(dir).Contains("error[R11, O25]"), "interpret refused.olang", dir)
@@ -1609,7 +1956,7 @@ fn interpbuilt(r mut report&) ? Failed {
 test "a program reads its arguments and environment, and uses the file system" { assert passed("osargs") }
 
 fn osargs(r mut report&) ? Failed {
-    dir := fresh("osargs")
+    dir :~ fresh("osargs")
     os.Run("cp checks/fixtures/osargs/* " + $os.Quote(dir))
     args String& = " one 'two words' -x > out.txt 2>&1"
     try r.expect(sh(dir, "\"$OLANG\" build osargs.olang > out.txt 2>&1") == 0, "osargs build", dir)
@@ -1631,7 +1978,7 @@ fn osargs(r mut report&) ? Failed {
 test "Scanln and Scan share standard input with io.Reader and io.Lines" { assert passed("scanln") }
 
 fn scanln(r mut report&) ? Failed {
-    dir := fresh("scanln")
+    dir :~ fresh("scanln")
     prog := """
         import "std/io"
 
@@ -1682,7 +2029,7 @@ fn scanln(r mut report&) ? Failed {
 test "options go before the file, -define is one word" { assert passed("cmdline") }
 
 fn cmdline(r mut report&) ? Failed {
-    dir := fresh("cmdline")
+    dir :~ fresh("cmdline")
     os.Run("cp checks/fixtures/cmdline/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" -define IO=true -define Port=443 flags.olang data.csv -v > out.txt 2>&1") == 0, "options first", dir)
     try r.expect(outOf(dir) == "IO true port 443\narg data.csv\narg -v\n", "options first: IO, Port and the arguments", dir)
@@ -1703,7 +2050,7 @@ fn cmdline(r mut report&) ? Failed {
 test "os.Exit ends the process with its status" { assert passed("osexit") }
 
 fn osexit(r mut report&) ? Failed {
-    dir := fresh("osexit")
+    dir :~ fresh("osexit")
     os.Run("cp checks/fixtures/osexit/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build osexit.olang > out.txt 2>&1 && ./build/osexit > out.txt 2>&1") == 42
                  "osexit", dir)
@@ -1717,7 +2064,7 @@ fn osexit(r mut report&) ? Failed {
 test "io.Put and io.PutLn write, and fail with io.Error when the write fails" { assert passed("print") }
 
 fn printing(r mut report&) ? Failed {
-    dir := fresh("print")
+    dir :~ fresh("print")
     os.Run("cp checks/fixtures/print/* " + $os.Quote(dir))
     out := "n is 42\njoined 42 and 43\n\nthrough a value\n"
     try r.expect(sh(dir, "\"$OLANG\" build print.olang > out.txt 2>&1 && ./build/print > out.txt 2> err.txt") == 0
@@ -1747,7 +2094,7 @@ fn printing(r mut report&) ? Failed {
 test "olang test -fuzz finds a planted bug, and the test replays it" { assert passed("testfuzz") }
 
 fn testfuzz(r mut report&) ? Failed {
-    dir := fresh("testfuzz")
+    dir :~ fresh("testfuzz")
     os.Run("cp checks/fixtures/testfuzz/* " + $os.Quote(dir))
     saved := "testdata/fuzz/parse_never_fails_a_check"
     try r.expect(sh(dir, "\"$OLANG\" test parse.olang > out.txt 2>&1") == 0, "the fuzz test passed on the empty input", dir)
@@ -1790,19 +2137,19 @@ test "olang api lists a module's interface changes, and explain -caps what each 
 test "olang explain -asm and -ir show a function's code with its source lines and LLVM's remarks" { assert passed("listing") }
 
 fn listed(r mut report&) ? Failed {
-    dir := fresh("listing")
+    dir :~ fresh("listing")
     os.Run("cp checks/fixtures/listing/* " + $os.Quote(dir))
     # B15a: explain keeps what it builds in olang's cache, here the scenario's own
     xp String& = "XDG_CACHE_HOME=\"$PWD/cache\" \"$OLANG\" "
     try r.expect(sh(dir, $xp + "explain -asm prog.olang scale > out.txt 2>&1") == 0, "-asm builds", dir)
-    asm := outOf(dir)
+    asm :~ outOf(dir)
     try r.expect(asm.StartsWith("# fn scale(a mut Array<F32>&, b Array<F32>&)\n# prog.olang:10 - "), "the function first, as explain prints it", dir)
     try r.expect(asm.Contains("\n# prog.olang:11  for i in range a.Len() { a[i] = twice(b[i]) }\n"), "a line of source among the code", dir)
     try r.expect(asm.Contains("\n# prog.olang:7  fn twice(x F32) F32 { return x * 2.0 + 1.0 }\n"), "an inlined function's own line", dir)
     try r.expect(asm.Contains("passed   loop-vectorize: vectorized loop (vectorization width: "), "a vectorized remark", dir)
     try r.expect(asm.Contains("passed   inline: 'twice' inlined into 'scale' with (cost="), "an inlined remark", dir)
     try r.expect(sh(dir, $xp + "explain -ir prog.olang scale > out.txt 2>&1") == 0, "-ir builds", dir)
-    ir := outOf(dir)
+    ir :~ outOf(dir)
     try r.expect(ir.Contains("\n; prog.olang:11  for i in range") and ir.Contains("\ndefine ") and ir.Contains(" x float>") and
                  not ir.Contains("!dbg"), "-ir: the optimized IR, vectorized, its lines as comments", dir)
     try r.expect(sh(dir, $xp + "explain -asm prog.olang unused > out.txt 2>&1") == 0 and
@@ -1828,15 +2175,20 @@ fn listed(r mut report&) ? Failed {
         try r.expect(sh(dir, $xp + "explain -asm vnni.olang main > out.txt 2>&1") == 0 and outOf(dir).Contains("vpdpbusd")
                      "Sum<I32> of a byte product: vpdpbusd", dir)
     }
+    # E39: BF16 pairs summed into F32 lanes in place is the target's pair dot instruction where it has one
+    if sh(dir, "grep -q avx512_bf16 /proc/cpuinfo") == 0 {
+        try r.expect(sh(dir, $xp + "explain -asm bf16dot.olang pairs > out.txt 2>&1") == 0 and outOf(dir).Contains("vdpbf16ps")
+                     "x += (a * b).Sum<F32>(2) over BF16: vdpbf16ps", dir)
+    }
     try r.expect(sh(dir, "\"$OLANG\" help explain > out.txt 2>&1") == 0 and outOf(dir).Contains("  -asm") and
                  outOf(dir).Contains("  -quick"), "help explain", dir)
 }
 
 fn apicaps(r mut report&) ? Failed {
-    dir := fresh("apicaps")
+    dir :~ fresh("apicaps")
     os.Run("cp -r checks/fixtures/apicaps/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" api old new lib.olang > out.txt 2>&1") == 1, "api: a breaking change gives status 1", dir)
-    out := outOf(dir)
+    out :~ outOf(dir)
     for want in Array<String&>["  breaking  added case: Blue\n", "  ok        added fn: fn (p Point) Max() I64\n"
             "  breaking  changed fn: fn Grow(a I64) I64\n              now: fn Grow(a I64, b I64) I64\n"
             "  ok        value of global: Limit I64 = 3\n", "  breaking  removed fn: fn Old() I64\n"
@@ -1855,21 +2207,21 @@ fn apicaps(r mut report&) ? Failed {
     try r.expect(sh(dir, "\"$OLANG\" api old nowhere lib.olang > out.txt 2>&1") == 2 and outOf(dir).Contains("error[B21]")
                  "api: a side that is neither", dir)
     try r.expect(sh(dir, "\"$OLANG\" explain -caps caps.olang > out.txt 2>&1") == 0, "caps", dir)
-    caps := outOf(dir)
+    caps :~ outOf(dir)
     try r.expect(caps.StartsWith("caps   ") and caps.Contains("files (std/os)") and caps.Contains("\nstd/os ")
                  "caps: the root first, a class with the module it is reached in", dir)
 }
 
 fn profiled(r mut report&) ? Failed {
-    dir := fresh("profile")
+    dir :~ fresh("profile")
     os.Run("cp checks/fixtures/profile/* " + $os.Quote(dir))
     ran := sh(dir, "\"$OLANG\" profile hot.olang 7 > out.txt 2>&1")
-    out := outOf(dir)
+    out :~ outOf(dir)
     try r.expect(ran == 7, "the program's own status", dir)
     try r.expect(out.Contains("\nolang profile: hot - ") and out.Contains(" s of CPU time on 2 threads\n"), "what was sampled", dir)
     rows := try out.Find("   self   total  function\n") catch default -1
-    first := out[rows + 26:] if rows >= 0 else ""
-    firstLine := first[:(try first.Find("\n") catch default 0)]
+    first :~ out[rows + 26:] if rows >= 0 else ""
+    firstLine :~ first[:(try first.Find("\n") catch default 0)]
     try r.expect(firstLine.EndsWith("  burn"), "the hottest function first", dir)
     try r.expect(out.Contains("%  Counter.Tick\n"), "a method by its type", dir)
     try r.expect(lineAfter(out, "%  hot.olang:9 ").Trim() == "burn", "the hottest line", dir)
@@ -1893,7 +2245,7 @@ fn profiled(r mut report&) ? Failed {
 test "a failed check says where it is" { assert passed("assertloc") }
 
 fn assertloc(r mut report&) ? Failed {
-    dir := fresh("assertloc")
+    dir :~ fresh("assertloc")
     os.Run("cp checks/fixtures/assertloc/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build located.olang > out.txt 2>&1") == 0, "located did not build", dir)
     # a failed check ends the program with status 2 (S18, B6), an error a '!' took with 1 (E35)
@@ -1928,14 +2280,14 @@ fn assertloc(r mut report&) ? Failed {
                  outOf(dir).StartsWith("nullerror.olang:4: raised a null error\n"), "-i: a null error raised", dir)
     # B7a: a test naming a target is reported by it; words after the file pick the tests to run
     ran := sh(dir, "\"$OLANG\" test targets.olang > out.txt 2>&1")
-    all := outOf(dir)
+    all :~ outOf(dir)
     try r.expect(ran == 1 and all.Contains("ok - twice: doubles\n") and all.Contains("FAIL - twice: fails on purpose\n") and
                  all.Contains("ok - Box.Get: gives its value\n") and all.Contains("4 passed, 1 failed"), "a test's target", dir)
     ran = sh(dir, "\"$OLANG\" test targets.olang Box > out.txt 2>&1")
     picked String& = "ok - Box: holds a value\nok - Box.Get: gives its value\n2 passed, 0 failed"
     try r.expect(ran == 0 and outOf(dir).Contains(picked), "a type's tests picked, its methods' with them", dir)
     ran = sh(dir, "\"$OLANG\" test targets.olang plain Box.Get > out.txt 2>&1")
-    picked = "ok - Box.Get: gives its value\nok - a plain one\n2 passed, 0 failed"
+    picked ~ "ok - Box.Get: gives its value\nok - a plain one\n2 passed, 0 failed"
     try r.expect(ran == 0 and outOf(dir).Contains(picked), "a method's tests and a description's text picked", dir)
     # B7a: words naming no test fail the run, the nearest target or description suggested
     ran = sh(dir, "\"$OLANG\" test targets.olang Bax > out.txt 2>&1")
@@ -1945,7 +2297,7 @@ fn assertloc(r mut report&) ? Failed {
     try r.expect(ran == 3 and outOf(dir).Contains("targets.olang: no test is named by 'nosuch'\n"), "a word naming nothing near", dir)
     # B3a: over several files the words fail the run only where no listed file has a test they name
     ran = sh(dir, "\"$OLANG\" test targets.olang others.olang Box > out.txt 2>&1")
-    some := outOf(dir)
+    some :~ outOf(dir)
     try r.expect(ran == 0 and some.Contains("ok - Box: holds a value\n") and
                  some.Contains("others.olang: no test is named by 'Box'\n"), "a word one listed file's tests answer", dir)
     ran = sh(dir, "\"$OLANG\" test targets.olang others.olang Bax > out.txt 2>&1")
@@ -1967,7 +2319,7 @@ fn gsym(module String&, name String&) String { return "@(G_2e)?" + $module + "(_
 test "a proven assert leaves no run-time check" { assert passed("s18c") }
 
 fn s18c(r mut report&) ? Failed {
-    dir := fresh("s18c")
+    dir :~ fresh("s18c")
     os.Run("cp checks/fixtures/s18c/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build s18c.olang > out.txt 2>&1 && ./build/s18c") == 0, "s18c", dir)
     try r.expect(sh(dir, "grep -q assert.fail build/s18c.main.ll") != 0, "a proven assert left a run-time check", dir)
@@ -1978,7 +2330,7 @@ fn s18c(r mut report&) ? Failed {
 test "a twin with a plan of its own has code of its own" { assert passed("twins") }
 
 fn twins(r mut report&) ? Failed {
-    dir := fresh("twins")
+    dir :~ fresh("twins")
     os.Run("cp checks/cases/t22sharedscope.olang " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build t22sharedscope.olang > out.txt 2>&1 && ./build/t22sharedscope") == 0, "twins", dir)
     try r.expect(irHas(dir, "build/*.ll", "^define .*@t22sharedscope_2eput_twin0\\("), "no put twin", dir)
@@ -1991,7 +2343,7 @@ fn twins(r mut report&) ? Failed {
 test "a sort given a lambda has a clone, its merge loop calling nothing through a value" { assert passed("clones") }
 
 fn clones(r mut report&) ? Failed {
-    dir := fresh("clones")
+    dir :~ fresh("clones")
     os.Run("cp checks/fixtures/clones/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build clones.olang > out.txt 2>&1 && ./build/clones > out.txt") == 0 and
                  outOf(dir) == "-1073716420 1073739769\n", "clones", dir)
@@ -2016,7 +2368,7 @@ fn clones(r mut report&) ? Failed {
 test "a -debug build shows olang values in lldb and gdb" { assert passed("dwarf") }
 
 fn dwarf(r mut report&) ? Failed {
-    dir := fresh("dwarf")
+    dir :~ fresh("dwarf")
     os.Run("cp checks/fixtures/dwarf/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build -debug vals.olang > out.txt 2>&1") == 0, "build -debug", dir)
     py := $root() + "/editors/debug/"
@@ -2046,7 +2398,7 @@ fn dwarf(r mut report&) ? Failed {
 test "a literal reaching a read-only reference is static data" { assert passed("static") }
 
 fn static(r mut report&) ? Failed {
-    dir := fresh("static")
+    dir :~ fresh("static")
     os.Run("cp checks/fixtures/static/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build -debug lit.olang > out.txt 2>&1 && ./build/lit.debug") == 0, "static", dir)
     ll String& = "build/lit.main.debug.ll"
@@ -2064,7 +2416,7 @@ fn static(r mut report&) ? Failed {
 test "computed globals are written out as data" { assert passed("k2") }
 
 fn k2(r mut report&) ? Failed {
-    dir := fresh("k2")
+    dir :~ fresh("k2")
     os.Run("cp checks/fixtures/k2/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build ct.olang > out.txt 2>&1 && ./build/ct") == 0, "k2", dir)
     # what ct asserts at run time checks each baked value; here, that it was baked - written as data, constant where
@@ -2105,7 +2457,7 @@ fn k2(r mut report&) ? Failed {
 test "a NaN made from bits is written out with its bits, and a BF16's sign bit read from memory" { assert passed("bits") }
 
 fn bits(r mut report&) ? Failed {
-    dir := fresh("bits")
+    dir :~ fresh("bits")
     os.Run("cp checks/fixtures/bits/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build bits.olang > out.txt 2>&1 && ./build/bits") == 0, "bits", dir)
     # each written with exactly its bits: as LLVM's typed constant, or as the bytes the evaluator laid out
@@ -2124,12 +2476,24 @@ fn bits(r mut report&) ? Failed {
 test "an aggregate is returned through one slot" { assert passed("retslot") }
 
 fn retslot(r mut report&) ? Failed {
-    dir := fresh("retslot")
+    dir :~ fresh("retslot")
     os.Run("cp checks/fixtures/retslot/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build retslot.olang > out.txt 2>&1 && ./build/retslot") == 0, "retslot", dir)
     # divmod's every return stores into the one slot and branches to its one exit: a single ret
     once String& = "awk '/^define .*divmod/,/^}/' build/retslot.main.ll | grep -c '^  ret ' | grep -qx 1"
     try r.expect(sh(dir, once) == 0, "divmod returns from more than one block", dir)
+}
+
+# O46: `p[0] = v if u[0] <= 0.0 and p[0] == 1.0 else p[0]` reads p[0] once, before the value - two element loads, not
+# three, so the choice is a select LLVM can make (an element read under a branch it cannot speculate was 3-9x slower)
+test "an assignment reads its own place once" { assert passed("readfirst") }
+
+fn readfirst(r mut report&) ? Failed {
+    dir :~ fresh("readfirst")
+    os.Run("cp checks/fixtures/readfirst/* " + $os.Quote(dir))
+    try r.expect(sh(dir, "\"$OLANG\" build readfirst.olang > out.txt 2>&1 && ./build/readfirst") == 0, "readfirst", dir)
+    once String& = "awk '/^define .*readfirst_2epick/,/^}/' build/readfirst.main.ll | grep -c 'load float, ptr %t' | grep -qx 2"
+    try r.expect(sh(dir, once) == 0, "pick reads its target more than once", dir)
 }
 
 # T4a: an array of elements LLVM holds 16-aligned (I65 to I128, and what holds them) asks the arena for at least that
@@ -2144,10 +2508,10 @@ test "an array of 128-bit elements is 16-aligned" { assert passed("widealign") }
 test "-memory lists the storage built where a view of it is kept" { assert passed("memoryplaced") }
 
 fn memoryplaced(r mut report&) ? Failed {
-    dir := fresh("memoryplaced")
+    dir :~ fresh("memoryplaced")
     os.Run("cp checks/fixtures/memoryplaced/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build -memory memoryplaced.olang > out.txt 2>&1") == 0, "memoryplaced did not build", dir)
-    o := outOf(dir)
+    o :~ outOf(dir)
     try r.expect(o.Contains("memoryplaced.olang:20:38: memory: 't' is built in main's scope, a new one each time it is made, for a view of it kept here"), "no row for t", dir)
     try r.expect(o.Contains("memoryplaced.olang:25:21: memory: 'u' is built in main's scope"), "no row for u", dir)
     try r.expect(o.Contains("memoryplaced.olang:19:9: note: made here - a copy of what is kept"), "no note at t", dir)
@@ -2161,7 +2525,7 @@ fn memoryplaced(r mut report&) ? Failed {
     try r.expect(sh(dir, "./build/dtor > run.txt 2>&1 && grep -q 'end 2-file' run.txt && tail -n 1 run.txt | grep -qx 'end 0-file'") == 0, "dtor printed otherwise", dir)
     # (S21: what a become hands on, and a destructor value in a block it closes, built in the chain's tail scope)
     try r.expect(sh(dir, "\"$OLANG\" build -memory tail.olang > out.txt 2>&1") == 0, "tail did not build", dir)
-    t := outOf(dir)
+    t :~ outOf(dir)
     try r.expect(t.Contains("tail.olang:8:12: memory: 'b' is built in the tail scope of its become chain, a new one each time it is made, for the become here, kept until its chain's first caller lets go of the result"), "no row for b", dir)
     try r.expect(t.Contains("tail.olang:12:12: memory: a temporary is built in the tail scope of its become chain"), "no row for the text", dir)
     try r.expect(t.Contains("tail.olang:15:10: memory: a temporary is built in the tail scope of its become chain, a new one each time it is made, for a become closing its block, kept until the chain's first caller lets go of the result - its destructor runs as that scope closes"), "no row for the instance", dir)
@@ -2170,7 +2534,7 @@ fn memoryplaced(r mut report&) ? Failed {
 }
 
 fn widealign(r mut report&) ? Failed {
-    dir := fresh("widealign")
+    dir :~ fresh("widealign")
     os.Run("cp checks/fixtures/widealign/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build widealign.olang > out.txt 2>&1 && ./build/widealign") == 0, "widealign", dir)
     try r.expect(sh(dir, "\"$OLANG\" build -debug widealign.olang > out.txt 2>&1 && ./build/widealign.debug") == 0, "widealign -debug", dir)
@@ -2189,7 +2553,7 @@ fn bodyHas(dir String&, ll String&, name String&, re String&) Bool {
 }
 
 fn definit(r mut report&) ? Failed {
-    dir := fresh("definit")
+    dir :~ fresh("definit")
     os.Run("cp checks/fixtures/definit/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build definit.olang > out.txt 2>&1 && ./build/definit > out.txt 2>&1") == 0, "definit", dir)
     try r.expect(outOf(dir) == "1 Array<F32>[0, 1, 4, 9] Array<F32>[0, 0.5, 1, 1.5] Array<F32>[1, 1, 1, 0, 0] 7\n", "definit output", dir)
@@ -2212,7 +2576,7 @@ fn definit(r mut report&) ? Failed {
 test "every numeric primitive has its own alias tags" { assert passed("tbaa") }
 
 fn tbaa(r mut report&) ? Failed {
-    dir := fresh("tbaa")
+    dir :~ fresh("tbaa")
     os.Run("cp checks/fixtures/tbaa/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build narrow.olang > out.txt 2>&1 && ./build/narrow > out.txt 2>&1") == 0, "narrow", dir)
     try r.expect(outOf(dir) == "narrow: ok\n", "narrow output", dir)
@@ -2229,7 +2593,7 @@ fn tbaa(r mut report&) ? Failed {
 test "a private operator works only in its own module" { assert passed("opvis") }
 
 fn opvis(r mut report&) ? Failed {
-    dir := fresh("opvis")
+    dir :~ fresh("opvis")
     os.Run("cp checks/fixtures/opvis/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build use.olang > out.txt 2>&1 && ./build/use") == 0, "opvis", dir)
     try r.expect(sh(dir, "\"$OLANG\" build usepriv.olang > out.txt 2>&1") != 0, "usepriv.olang compiled", dir)
@@ -2241,7 +2605,7 @@ fn opvis(r mut report&) ? Failed {
 test "a private protocol method works in its own module, and is an error elsewhere" { assert passed("protopriv") }
 
 fn protopriv(r mut report&) ? Failed {
-    dir := fresh("protopriv")
+    dir :~ fresh("protopriv")
     os.Run("cp checks/fixtures/protopriv/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build use.olang > out.txt 2>&1 && ./build/use") == 0, "protopriv", dir)
     try r.expect(irHas(dir, "build/kk*.ll", $gsym("kk", "Baked") + " = .*(i1 true|c\"\\\\01\")"), "Inside() was not baked", dir)
@@ -2260,7 +2624,7 @@ fn protopriv(r mut report&) ? Failed {
 test "an enum's payload is held as words" { assert passed("enumwords") }
 
 fn enumwords(r mut report&) ? Failed {
-    dir := fresh("enumwords")
+    dir :~ fresh("enumwords")
     os.Run("cp checks/fixtures/enumwords/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build enumwords.olang > out.txt 2>&1 && ./build/enumwords") == 0, "enumwords", dir)
     try r.expect(sh(dir, "grep -q '{ i64, \\[2 x i64\\] }' build/enumwords.main.ll") == 0, "no payload of words", dir)
@@ -2271,7 +2635,7 @@ fn enumwords(r mut report&) ? Failed {
 test "a List is walked run by run, not by At" { assert passed("listloop") }
 
 fn listloop(r mut report&) ? Failed {
-    dir := fresh("listloop")
+    dir :~ fresh("listloop")
     os.Run("cp checks/fixtures/listloop/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build loop.olang > out.txt 2>&1 && ./build/loop") == 0, "listloop", dir)
     # the root's objects - the instances among them: stage 0's main, the port's main and inst - by either spelling of
@@ -2287,7 +2651,7 @@ fn listloop(r mut report&) ? Failed {
 test "editing the prelude rebuilds what uses it" { assert passed("preludestale") }
 
 fn preludestale(r mut report&) ? Failed {
-    dir := fresh("preludestale")
+    dir :~ fresh("preludestale")
     os.Run("cp checks/fixtures/preludestale/* " + $os.Quote(dir) + " && cp -r std " + $os.Quote($dir + "/std"))
     probe String& = "fn (v Vec<T>&) Probe() I64 { return v.Len() + 1 }"
     try r.expect(sh(dir, "echo " + $os.Quote(probe) + " >> std/prelude/vec.olang") == 0, "adding Probe", dir)
@@ -2319,7 +2683,7 @@ fn nested(head String&, open String&, middle String&, close String&, tail String
 test "nested lambdas and try-catch statements parse in time linear in their depth" { assert passed("nestparse") }
 
 fn nestparse(r mut report&) ? Failed {
-    dir := fresh("nestparse")
+    dir :~ fresh("nestparse")
     lambdas String& = nested("fn k() { }\nfn f(g fn&()) { g() }\nfn main() ? {\n    ", "f(fn() { ", "k()", " })", "\n}\n", 40)
     try os.WriteFile($dir + "/lambdas.olang", lambdas) catch { }
     try r.expect(sh(dir, "timeout 60 env OLANG_EVALUATE=1 \"$OLANG\" lambdas.olang > out.txt 2>&1") == 0, "nested lambdas", dir)
@@ -2329,12 +2693,24 @@ fn nestparse(r mut report&) ? Failed {
     try r.expect(sh(dir, "timeout 60 env OLANG_EVALUATE=1 \"$OLANG\" tries.olang > out.txt 2>&1") == 0, "nested try-catch", dir)
 }
 
+# T13b's walk of a body (typed.Landings) recorded which locals hold a unique value again each time it walked a statement
+# - twice for a loop's body, once for each catch clause - and a mention went through every record: eight catch-continue
+# blocks in one loop, a value with a destructor live across them, ran past 18 minutes where it now takes a fraction of a
+# second. Interpreted, so no native build is waited for
+test "catch-continue blocks in one loop beside a unique value check in time" { assert passed("catchcontinue") }
+
+fn catchcontinue(r mut report&) ? Failed {
+    dir :~ fresh("catchcontinue")
+    os.Run("cp checks/fixtures/catchcontinue.olang " + $os.Quote(dir))
+    try r.expect(sh(dir, "timeout 60 env OLANG_EVALUATE=1 \"$OLANG\" catchcontinue.olang > out.txt 2>&1") == 0, "catch-continue", dir)
+}
+
 # every pass recurses once per level of nesting, so a program nested past what the compiler's stack holds is refused by
 # the parser - one diagnostic - where it crashed the checker at about 2,000 parentheses. 5,000 is well within it
 test "nesting is bounded with a diagnostic, never a crash" { assert passed("nestdeep") }
 
 fn nestdeep(r mut report&) ? Failed {
-    dir := fresh("nestdeep")
+    dir :~ fresh("nestdeep")
     ok String& = nested("fn main() ? {\n    x := ", "(", "1", ")", "\n    assert x == 1\n}\n", 5000)
     try os.WriteFile($dir + "/ok.olang", ok) catch { }
     try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" ok.olang > out.txt 2>&1") == 0, "5000 parentheses", dir)
@@ -2352,7 +2728,7 @@ fn nestdeep(r mut report&) ? Failed {
 test "a function of many local ifs compiles in time linear in their number" { assert passed("manyifs") }
 
 fn manyifs(r mut report&) ? Failed {
-    dir := fresh("manyifs")
+    dir :~ fresh("manyifs")
     many String& = nested("fn g(x I32) I32 { return x }\nfn f(x I32) I64 {\n    s := 0\n"
                           "    if g(x) > 5 { s += 1 }\n", "", "", "    return s\n}\nfn main() ? { assert f(9) == 20000 }\n", 20000)
     try os.WriteFile($dir + "/many.olang", many) catch { }
@@ -2367,7 +2743,7 @@ fn manyifs(r mut report&) ? Failed {
 test "the code generator's review fixes, as whole builds" { assert passed("cgreview") }
 
 fn cgreview(r mut report&) ? Failed {
-    dir := fresh("cgreview")
+    dir :~ fresh("cgreview")
     os.Run("cp checks/fixtures/cgreview/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build matcharena.olang > out.txt 2>&1") == 0, "matcharena build", dir)
     try r.expect(sh(dir, "(ulimit -v 400000 && ./build/matcharena a b c d e) > out.txt 2>&1") == 0, "matcharena", dir)
@@ -2401,12 +2777,12 @@ test "the type checker's review fixes, across modules" { assert passed("typerevi
 # prog.olang must not build, with exactly one error: one saying "want"
 fn oneError(r mut report&, dir String&, prog String&, want String&) ? Failed {
     try r.expect(sh(dir, "\"$OLANG\" build " + $prog + ".olang > out.txt 2>&1") != 0, $prog + " compiled", dir)
-    out := outOf(dir)
+    out :~ outOf(dir)
     try r.expect(out.Contains(want) and out.Contains("compilation failed with 1 error\n"), $prog + ": expected one '" + $want + "'", dir)
 }
 
 fn typereview(r mut report&) ? Failed {
-    dir := fresh("typereview")
+    dir :~ fresh("typereview")
     os.Run("cp -r checks/fixtures/cases/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build good.olang > out.txt 2>&1 && ./build/good > out.txt") == 0, "good", dir)
     try r.expect(outOf(dir) == "14 1 3 true 4\n", "good output", dir)
@@ -2436,7 +2812,7 @@ fn typereview(r mut report&) ? Failed {
 test "a function value through an import alias is checked as one named bare" { assert passed("vecalias") }
 
 fn vecalias(r mut report&) ? Failed {
-    dir := fresh("vecalias")
+    dir :~ fresh("vecalias")
     os.Run("cp checks/fixtures/vecalias/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build good.olang > out.txt 2>&1 && ./build/good > out.txt") == 0, "good", dir)
     try r.expect(outOf(dir) == "30 60 7\n", "good output", dir)
@@ -2457,7 +2833,7 @@ fn vecalias(r mut report&) ? Failed {
 test "a Vec, built, sanitized and interpreted alike, and a stale view is caught" { assert passed("vechandle") }
 
 fn vechandle(r mut report&) ? Failed {
-    dir := fresh("vechandle")
+    dir :~ fresh("vechandle")
     os.Run("cp checks/fixtures/vechandle/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build handle.olang > out.txt 2>&1 && ./build/handle > b.txt") == 0, "handle", dir)
     try r.expect(sh(dir, "\"$OLANG\" build -debug handle.olang > out.txt 2>&1 && ./build/handle.debug > d.txt") == 0
@@ -2492,7 +2868,7 @@ fn vechandle(r mut report&) ? Failed {
 test "failing tasks agree built, sanitized and interpreted" { assert passed("spawnerr") }
 
 fn spawnerr(r mut report&) ? Failed {
-    dir := fresh("spawnerr")
+    dir :~ fresh("spawnerr")
     os.Run("cp checks/fixtures/spawnerr/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build tasks.olang > out.txt 2>&1") == 0, "tasks", dir)
     try r.expect(sh(dir, "./build/tasks > b.txt 2>&1") == 1, "tasks did not end in its error", dir)
@@ -2509,7 +2885,7 @@ fn spawnerr(r mut report&) ? Failed {
 test "generators agree built, sanitized and interpreted" { assert passed("generators") }
 
 fn generators(r mut report&) ? Failed {
-    dir := fresh("generators")
+    dir :~ fresh("generators")
     os.Run("cp checks/fixtures/generators/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build walks.olang > out.txt 2>&1 && ./build/walks > b.txt 2>&1") == 0, "walks", dir)
     try r.expect(sh(dir, "\"$OLANG\" build -debug -sanitize walks.olang > out.txt 2>&1") == 0, "walks -d -s", dir)
@@ -2561,7 +2937,7 @@ fn generators(r mut report&) ? Failed {
 test "the evaluator, the run time and -i agree" { assert passed("agree") }
 
 fn agree(r mut report&) ? Failed {
-    dir := fresh("agree")
+    dir :~ fresh("agree")
     os.Run("cp checks/fixtures/agree/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build agree.olang > out.txt 2>&1 && ./build/agree > b.txt 2>&1") == 0, "agree", dir)
     try r.expect(sh(dir, "\"$OLANG\" build -debug agree.olang > out.txt 2>&1 && ./build/agree.debug > d.txt 2>&1") == 0, "agree -d", dir)
@@ -2624,9 +3000,9 @@ test "a view from a module found after the caller's holds the caller's array" { 
 test "every benchmark program compiles" { assert passed("bench") }
 
 fn benchmarks(r mut report&) ? Failed {
-    dir := fresh("bench")
+    dir :~ fresh("bench")
     os.Run("cp bench/*.olang " + $os.Quote(dir))
-    files := try os.ReadDir(dir) catch default Array<String&>(0)
+    files :~ try os.ReadDir(dir) catch default Array<String&>(0)
     n I64 = 0
     for f in files {
         if f.EndsWith(".olang") {
@@ -2643,7 +3019,7 @@ fn benchmarks(r mut report&) ? Failed {
 test "-bench reports the time and use of a run (B19b)" { assert passed("benchrun") }
 
 fn benchrun(r mut report&) ? Failed {
-    dir := fresh("benchrun")
+    dir :~ fresh("benchrun")
     os.Run("cp checks/fixtures/benchrun/* " + $os.Quote(dir))
     once := "^bench: built in [0-9.]+ [a-zµ]+, ran in [0-9.]+ [a-zµ]+ \\([0-9.]+ [a-zµ]+ user, [0-9.]+ [a-zµ]+ sys, [0-9]+ MB peak\\)$"
     many := "^bench: built in [0-9.]+ [a-zµ]+, ran in [0-9.]+ [a-zµ]+ ± [0-9.]+ [a-zµ]+ \\(median of 3 runs; [0-9.]+ [a-zµ]+ user, [0-9.]+ [a-zµ]+ sys, [0-9]+ MB peak\\)$"
@@ -2660,7 +3036,7 @@ fn benchrun(r mut report&) ? Failed {
 }
 
 fn latermodule(r mut report&) ? Failed {
-    dir := fresh("latermodule")
+    dir :~ fresh("latermodule")
     os.Run("cp checks/fixtures/latermodule/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build -debug -sanitize view.olang > out.txt 2>&1") == 0, "view build", dir)
     try r.expect(sh(dir, "./build/view.debug.san > out.txt 2>&1") == 0 and outOf(dir) == "1.5 2\n", "view", dir)
@@ -2676,7 +3052,7 @@ fn latermodule(r mut report&) ? Failed {
 test "the arena's chunk pool gives memory back beyond its bound" { assert passed("chunkpool") }
 
 fn chunkpool(r mut report&) ? Failed {
-    dir := fresh("chunkpool")
+    dir :~ fresh("chunkpool")
     os.Run("cp checks/fixtures/chunkpool/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$CLANG\" -shared -fPIC -o sysconf.so sysconf.c -ldl > out.txt 2>&1") == 0, "sysconf.so", dir)
     try r.expect(sh(dir, "\"$OLANG\" build budget.olang > out.txt 2>&1") == 0, "budget.olang did not build", dir)
@@ -2711,7 +3087,7 @@ CtypesScript := ("import ctypes, sys\n" + $
     "print('mid', m.x, m.y)\n")
 
 fn cinterop(r mut report&) ? Failed {
-    dir := fresh("cinterop")
+    dir :~ fresh("cinterop")
     os.Run("cp checks/fixtures/cinterop/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$CLANG\" -c -O2 abi.c -o abi.o > out.txt 2>&1") == 0, "abi.c did not compile", dir)
     try r.expect(sh(dir, "\"$OLANG\" build abi.olang > out.txt 2>&1 && ./build/abi > abi.txt") == 0, "abi.olang", dir)
@@ -2770,7 +3146,7 @@ fn cinterop(r mut report&) ? Failed {
     if sh(dir, "command -v python3 > /dev/null 2>&1") != 0: return
     try os.WriteFile($dir + "/use_ctypes.py", CtypesScript) catch os.Error { try r.failed("use_ctypes.py", dir) }
     try r.expect(sh(dir, "python3 -I use_ctypes.py build/libmylib.so > py.txt 2>&1") == 0, "ctypes", dir)
-    py := try os.ReadFile($dir + "/py.txt") catch default ""
+    py :~ try os.ReadFile($dir + "/py.txt") catch default ""
     try r.expect(py == "add 5\nsum 10\ngreet hello, python!\ncheck 0 42 131073\nmid 2.0 3.0\n", "ctypes printed " + $py, dir)
 }
 
@@ -2779,7 +3155,7 @@ fn cinterop(r mut report&) ? Failed {
 test "a small function of another module is inlined at the link" { assert passed("linkinline") }
 
 fn linkinline(r mut report&) ? Failed {
-    dir := fresh("linkinline")
+    dir :~ fresh("linkinline")
     os.Run("cp checks/fixtures/linkinline/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build kernel.olang > out.txt 2>&1 && ./build/kernel > run.txt") == 0, "kernel", dir)
     try r.expect((try os.ReadFile($dir + "/run.txt") catch default "") == "total 692080\n", "kernel printed", dir)
@@ -2792,15 +3168,15 @@ fn linkinline(r mut report&) ? Failed {
 test "a build is for this machine unless -a names another target" { assert passed("target") }
 
 fn target(r mut report&) ? Failed {
-    dir := fresh("target")
+    dir :~ fresh("target")
     os.Run("cp checks/fixtures/target/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build loop.olang > out.txt 2>&1 && ./build/loop > native.txt") == 0, "native", dir)
     try r.expect(sh(dir, "stat -c '%n %.9Y' build/*.o | grep -v olang_build | sort > objects.txt") == 0, "objects", dir)
-    native := try os.ReadFile($dir + "/native.txt") catch default ""
+    native :~ try os.ReadFile($dir + "/native.txt") catch default ""
     nl := try native.FindByte('\n') catch default -1
     try r.expect(nl > 0, "native printed " + $native, dir)
-    first := native[:nl]
-    results := native[nl + 1:]
+    first :~ native[:nl]
+    results :~ native[nl + 1:]
     # this machine's vectors, when it has wider ones than SSE's, and its FMA instruction for x.Fma(a, b), not a call
     if not first.EndsWith(" 128 false") {
         try r.expect(sh(dir, "objdump -d build/loop | grep -qE 'ymm|zmm'") == 0, "no wide vectors in " + $first, dir)
@@ -2841,19 +3217,19 @@ fn target(r mut report&) ? Failed {
     refused := sh(dir, "\"$OLANG\" -target aarch64-linux-gnu loop.olang > out.txt 2>&1") != 0
     try r.expect(refused and outOf(dir).Contains("error[B12a]"), "running a file for aarch64 not refused", dir)
     try r.expect(sh(dir, "\"$OLANG\" run -target aarch64-linux-gnu loop.olang > arm.txt 2>&1") == 0, "aarch64 run", dir)
-    arm := try os.ReadFile($dir + "/arm.txt") catch default ""
+    arm :~ try os.ReadFile($dir + "/arm.txt") catch default ""
     try r.expect(arm.StartsWith("generic ") and arm.EndsWith($"\n" + $results), "aarch64 printed " + $arm, dir)
 }
 
 # whether the C library of arch's Linux is installed where clang finds a cross one, or OLANG_SYSROOT names one (B12a)
 fn crossLibc(arch String&) Bool {
-    sysroot := try os.Env("OLANG_SYSROOT") catch default ""
+    sysroot :~ try os.Env("OLANG_SYSROOT") catch default ""
     return sysroot != "" or os.Exists($"/usr/" + $arch + "-linux-gnu/lib/libc.so")
 }
 
 # whether an emulator olang would run arch's programs through is here (B12a)
 fn hasEmulator(arch String&) Bool {
-    e := try os.Env("OLANG_EMULATOR") catch default ""
+    e :~ try os.Env("OLANG_EMULATOR") catch default ""
     return e != "" or os.Run($"command -v qemu-" + $arch + " > /dev/null 2>&1 || command -v qemu-" + $arch + "-static > /dev/null 2>&1") == 0
 }
 
@@ -2868,14 +3244,14 @@ test "a generic type first reached from another module's signature" { assert pas
 test "a ':=' field read before its constructor's body is built" { assert passed("inferfield") }
 
 fn inferfield(r mut report&) ? Failed {
-    dir := fresh("inferfield")
+    dir :~ fresh("inferfield")
     os.Run("cp checks/fixtures/inferfield/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" test b.olang > out.txt 2>&1") == 0, "b.olang's tests", dir)
     try r.expect(sh(dir, "\"$OLANG\" test a.olang > out.txt 2>&1") == 0, "a.olang's tests", dir)
 }
 
 fn lazytype(r mut report&) ? Failed {
-    dir := fresh("lazytype")
+    dir :~ fresh("lazytype")
     os.Run("cp checks/fixtures/lazytype/* " + $os.Quote(dir))
     os.Run("yes '# padding' | head -n 20000 >> " + $os.Quote($dir + "/b.olang"))
     try r.expect(sh(dir, "\"$OLANG\" test b.olang > out.txt 2>&1") == 0, "b.olang's tests", dir)
@@ -2886,19 +3262,19 @@ fn lazytype(r mut report&) ? Failed {
 # and the functions are one to one, each function's Kind its own case. Their arguments need no counting: they are typed
 # parameters.
 test "every message of compiler/msgs.olang names rules the specification states, and is its own Diag" {
-    msgs := try os.ReadFile("compiler/msgs.olang") catch default ""
-    spec := try os.ReadFile("SPEC.md") catch default ""
+    msgs :~ try os.ReadFile("compiler/msgs.olang") catch default ""
+    spec :~ try os.ReadFile("SPEC.md") catch default ""
     assert msgs.Len() > 0 and spec.Len() > 0
     bad := 0
     # the enum's cases, in order
     from := try msgs.Find("\ntype Diag enum {\n") catch default -1
     assert from >= 0
-    body := msgs[from + 18:]
+    body :~ msgs[from + 18:]
     to := try body.Find("\n}\n") catch default -1
     assert to >= 0
     cases := Map<String&, Bool>()
     for line in body[:to].Split("\n") {
-        name := line.Trim()
+        name :~ line.Trim()
         if name.Len() == 0: continue
         if name in cases {
             try io.PutErr("check FAIL: msgs.olang's Diag names " + $name + " twice\n") catch io.Error { }
@@ -2911,16 +3287,16 @@ test "every message of compiler/msgs.olang names rules the specification states,
     rest String& = msgs
     for {
         at := try rest.Find("\nfn ") catch { break }
-        rest = rest[at + 4:]
+        rest ~ rest[at + 4:]
         open := try rest.FindByte('(') catch default 0
-        name := rest[:open]
+        name :~ rest[:open]
         call := try rest.Find(") r.Msg { return r.Msg(Diag.") catch default -1
         eol := try rest.FindByte('\n') catch default rest.Len()
         if call < 0 or call > eol: continue
         functions++
         kindAt I64 = call + 28
         kindEnd I64 = kindAt + (try rest[kindAt:].FindByte(',') catch default 0)
-        kind := rest[kindAt:kindEnd]
+        kind :~ rest[kindAt:kindEnd]
         if kind != name {
             try io.PutErr("check FAIL: msgs.olang's " + $name + " gives Diag." + $kind + "\n") catch io.Error { }
             bad++
@@ -2936,7 +3312,7 @@ test "every message of compiler/msgs.olang names rules the specification states,
             cases.Put(name, true)
         }
         rs, re := literalAfter(rest, kindEnd)
-        rules := rest[rs:re]
+        rules :~ rest[rs:re]
         for r in rules.Split(", ") {
             if r.Len() > 0 and not spec.Contains("**" + $r + ".**") and not spec.Contains("**" + $r + " (") {
                 try io.PutErr("check FAIL: msgs.olang's " + $name + " names rule " + $r + ", which SPEC.md does not state\n") catch io.Error { }
@@ -2959,7 +3335,7 @@ test "every message of compiler/msgs.olang names rules the specification states,
 test "the differential fuzzer finds nothing on its fixed seeds" { assert passed("fuzz") }
 
 fn fuzz(r mut report&) ? Failed {
-    dir := fresh("fuzz")
+    dir :~ fresh("fuzz")
     os.Run("cp fuzz/fuzz.olang fuzz/gen.olang fuzz/scopegen.olang fuzz/editgen.olang " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build -debug fuzz.olang > out.txt 2>&1") == 0, "fuzz did not build", dir)
     # the compiler it tests is this one, handed on: fuzz's own default is under the directory it runs in
@@ -2977,7 +3353,7 @@ fn fuzz(r mut report&) ? Failed {
 test "the scope sanitizer reports a use after a scope closed, and nothing else" { assert passed("scopesan") }
 
 fn scopesan(r mut report&) ? Failed {
-    dir := fresh("scopesan")
+    dir :~ fresh("scopesan")
     os.Run("cp checks/fixtures/scopesan/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build -debug -sanitize stub.olang > out.txt 2>&1") == 0, "stub.olang did not build", dir)
     # main renamed, and Touch named stub_Touch as drive.c declares it, whatever symbol the compiler gave it (B3b)
@@ -3018,7 +3394,7 @@ fn scopesan(r mut report&) ? Failed {
 # which the shell may say how it ended - and report no use after a scope closed unless want does
 fn driven(r mut report&, dir String&, mode String&, status I32, want String&) ? Failed {
     st := sh(dir, "./drive " + $mode + " > out.txt 2>&1")
-    out := outOf(dir)
+    out :~ outOf(dir)
     ok := st == status and out.StartsWith(want) and (want.Contains("use after") or not out.Contains("use after"))
     try r.expect(ok, "drive " + $mode + " ended " + $st, dir)
 }
@@ -3036,7 +3412,7 @@ test "os.OnCrash reports a crash on every thread, and os.RunOnStack makes room" 
 test "a failure leaves no core, and a core leaves out the reserved range" { assert passed("nodump") }
 
 fn nodump(r mut report&) ? Failed {
-    dir := fresh("nodump")
+    dir :~ fresh("nodump")
     os.Run("cp checks/fixtures/nodump/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build dump.olang > out.txt 2>&1") == 0, "dump did not build", dir)
     seen := "reserved: left out of a core\nslots in use: in a core\nitems 1000\n"
@@ -3046,13 +3422,13 @@ fn nodump(r mut report&) ? Failed {
     try r.expect(f.Status == 2 and f.Stderr == "dump.olang:37: assertion failed: asked to fail\n", "dump fail: status " + $f.Status + ", " + $f.Stderr, dir)
     c := crashRun(dir, "env OLANG_CORE=1 ./build/dump fail")
     try r.expect(c.Status == 134, "dump fail under OLANG_CORE=1: status " + $c.Status, dir)
-    compiler := olang()
+    compiler :~ olang()
     i := crashRun(dir, "env OLANG_EVALUATE=1 " + $os.Quote(compiler) + " dump.olang fail")
     try r.expect(i.Status == 2 and i.Stderr.Contains("dump.olang:37: assertion failed: asked to fail\n"), "dump fail -i: status " + $i.Status, dir)
     ic := crashRun(dir, "env OLANG_CORE=1 OLANG_EVALUATE=1 " + $os.Quote(compiler) + " dump.olang fail")
     try r.expect(ic.Status == 134, "dump fail -i under OLANG_CORE=1: status " + $ic.Status, dir)
     # where a core goes to a file of that name in the working directory, one is written - and it is small (64MB at most)
-    pattern := try os.ReadFile("/proc/sys/kernel/core_pattern") catch default ""
+    pattern :~ try os.ReadFile("/proc/sys/kernel/core_pattern") catch default ""
     if pattern.Trim() != "core": return
     dumped := sh(dir, "(ulimit -c unlimited && OLANG_CORE=1 exec ./build/dump fail) > out.txt 2>&1; test -f core && test $(stat -c %s core) -lt 67108864")
     sh(dir, "rm -f core")
@@ -3065,7 +3441,7 @@ fn crashRun(dir String&, args String&) os.Output {
 }
 
 fn crashes(r mut report&) ? Failed {
-    dir := fresh("crash")
+    dir :~ fresh("crash")
     os.Run("cp checks/fixtures/crash/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build crash.olang > out.txt 2>&1") == 0, "crash did not build", dir)
     for how in Array<String&>["overflow", "small", "task", "shallow"] {
@@ -3078,7 +3454,7 @@ fn crashes(r mut report&) ? Failed {
                  "crash assert: status " + $a.Status + ", " + $a.Stderr, dir)
     d := crashRun(dir, "./build/crash deep")
     try r.expect(d.Status == 0 and d.Stdout == "deep 1000000\n", "RunOnStack deep: status " + $d.Status + ", " + $d.Stdout, dir)
-    compiler := olang()
+    compiler :~ olang()
     i := crashRun(dir, "env OLANG_EVALUATE=1 " + $os.Quote(compiler) + " crash.olang deep 20000")
     try r.expect(i.Status == 0 and i.Stdout == "deep 20000\n", "RunOnStack -i: " + $i.Stdout + $i.Stderr, dir)
     f := crashRun(dir, "env OLANG_EVALUATE=1 " + $os.Quote(compiler) + " foreign.olang")
@@ -3106,7 +3482,7 @@ fn crashes(r mut report&) ? Failed {
     try r.expect(sh(dir, "\"$OLANG\" compile -race nullpeek.olang > out.txt 2>&1") == 0, "nullpeek -c -r did not build", dir)
     # the crash handler is the runtime's, compiled once for the build (B3)
     try r.expect(sh(dir, "cat build/olang_runtime.*.race.ll > runtime.race.ll 2> out.txt") == 0, "no -r runtime IR", dir)
-    ll := try os.ReadFile($dir + "/runtime.race.ll") catch default ""
+    ll :~ try os.ReadFile($dir + "/runtime.race.ll") catch default ""
     try r.expect(ll.Contains("@__olang_crash_handler(i32 %sig) #1 {") and ll.Contains("attributes #0 = { null_pointer_is_valid sanitize_thread") and
                  ll.Contains("attributes #1 = { null_pointer_is_valid \"target-cpu\""), "crash handler instrumented under -r", dir)
 }
@@ -3121,7 +3497,7 @@ fn crashes(r mut report&) ? Failed {
 test "a closure that may build asks for the scopes it captured" { assert passed("capscope") }
 
 fn capscope(r mut report&) ? Failed {
-    dir := fresh("capscope")
+    dir :~ fresh("capscope")
     os.Run("cp checks/fixtures/capscope/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build capscope.olang > out.txt 2>&1 && ./build/capscope > out.txt 2>&1") == 0, "capscope", dir)
     try r.expect(outOf(dir) == "capscope: ok\n", "capscope output", dir)
@@ -3158,7 +3534,7 @@ StrheldNotInterpreted Array<String&>& = Array<String&>["earlyexits", "manyplaces
                                                 "regbattery", "regreturns", "g9deval", "g9dcontainers"]
 
 fn strheldProgram(r mut report&, n String&) ? Failed {
-    dir := fresh($"strheld/" + $n)
+    dir :~ fresh($"strheld/" + $n)
     os.Run("cp checks/fixtures/strheld/" + $n + ".olang checks/fixtures/strheld/" + $n + ".want " + $os.Quote(dir))
     try r.expect(sh(dir, $store() + " \"$OLANG\" build " + $n + ".olang > out.txt 2>&1 && ./build/" + $n + " > b.txt 2>&1 && cmp -s b.txt " + $n + ".want") ==
                  0, n, dir)
@@ -3171,7 +3547,7 @@ fn strheldProgram(r mut report&, n String&) ? Failed {
 }
 
 fn strheld(r mut report&) ? Failed {
-    dir := fresh("strheld/tail")
+    dir :~ fresh("strheld/tail")
     os.Run("cp checks/fixtures/strheld/* " + $os.Quote(dir))
     #S16, S18b: a test failing inside a Str unwinds what the Str made, and the next test runs
     try r.expect(sh(dir, "\"$OLANG\" test donenested.olang > out.txt 2>&1") != 0, "donenested", dir)
@@ -3193,7 +3569,7 @@ fn strheld(r mut report&) ? Failed {
 test "a local lambda only ever called keeps its environment in the frame, and no other" { assert passed("frameenv") }
 
 fn frameenv(r mut report&) ? Failed {
-    dir := fresh("frameenv")
+    dir :~ fresh("frameenv")
     os.Run("cp checks/fixtures/frameenv/* " + $os.Quote(dir))
     for n in Array<String&>["frameonly", "frameescapes"] {
         try r.expect(sh(dir, "\"$OLANG\" build " + $n + ".olang > out.txt 2>&1 && ./build/" + $n + " > out.txt 2>&1") == 0, n, dir)
@@ -3215,13 +3591,13 @@ fn frameenv(r mut report&) ? Failed {
 test "the runtime's regions make, release and hand back what they hold" { assert passed("regions") }
 
 fn regions(r mut report&) ? Failed {
-    dir := fresh("regions")
+    dir :~ fresh("regions")
     os.Run("cp checks/fixtures/regions/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build -debug stub.olang > out.txt 2>&1") == 0, "stub.olang did not build", dir)
     try r.expect(sh(dir, "\"$CLANG\" -O0 drive.c build/olang_runtime.*.debug.o -o drive -lpthread -ldl -lm > out.txt 2>&1") == 0
                  "drive.c did not link", dir)
     for want in Array<String&>["small 2 0", "large 2 0", "null 0 0", "kept 4 0", "chain 200000 0", "part 6 0"] {
-        mode := want[:try want.FindByte(' ') catch default 0]
+        mode :~ want[:try want.FindByte(' ') catch default 0]
         try r.expect(sh(dir, "./drive " + $mode + " > out.txt 2>&1") == 0 and outOf(dir) == $want + "\n", "drive " + $mode, dir)
     }
 }
@@ -3232,7 +3608,7 @@ fn regions(r mut report&) ? Failed {
 test "the runtime finds a scope from an address" { assert passed("scopefind") }
 
 fn scopefind(r mut report&) ? Failed {
-    dir := fresh("scopefind")
+    dir :~ fresh("scopefind")
     os.Run("cp checks/fixtures/scopefind/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build -debug stub.olang > out.txt 2>&1") == 0, "stub.olang did not build", dir)
     try r.expect(sh(dir, "\"$CLANG\" -O0 drive.c build/olang_runtime.*.debug.o -o drive -lpthread -ldl -lm > out.txt 2>&1") == 0
@@ -3251,7 +3627,7 @@ fn scopefind(r mut report&) ? Failed {
 test "a checked build stops on an index, a division or a shift out of range; a release build checks none" { assert passed("checkedbuild") }
 
 fn checkedbuild(r mut report&) ? Failed {
-    dir := fresh("checkedbuild")
+    dir :~ fresh("checkedbuild")
     os.Run("cp checks/fixtures/checkedbuild/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build release.olang > out.txt 2>&1 && ./build/release > out.txt") == 0 and
                  outOf(dir) == "20 0 2 10\n", "the release build", dir)
@@ -3269,12 +3645,19 @@ fn checkedbuild(r mut report&) ? Failed {
                  outOf(dir).StartsWith("release.olang:10:20: index out of range\n"), "the debug build out of range", dir)
     try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" release.olang a b c > out.txt 2>&1") != 0 and
                  outOf(dir).StartsWith("release.olang:10:20: index out of range\n"), "interpret out of range", dir)
+    # a Vec's index is checked against its count, not its buffer's room (v[i], SetAt, Ref, RefMut)
+    try r.expect(sh(dir, "\"$OLANG\" build -checked vecpast.olang > out.txt 2>&1 && ./build/vecpast.checked > out.txt 2>&1") == 0 and
+                 outOf(dir) == "7\n8\n", "a Vec index in range, checked", dir)
+    for w in Array<String&>["a", "a b"] {
+        try r.expect(sh(dir, "./build/vecpast.checked " + $w + " > out.txt 2>&1") != 0 and outOf(dir).Contains("index out of range\n")
+                     "a Vec index past its count but inside its buffer, checked", dir)
+    }
 }
 
 test "tests that fail on purpose, and where an error went" { assert passed("testends") }
 
 fn testends(r mut report&) ? Failed {
-    dir := fresh("testends")
+    dir :~ fresh("testends")
     os.Run("cp checks/fixtures/testends/* " + $os.Quote(dir))
     # (OLANG_AUTORACE=0: some of these tests read what the one before left in a global - one that starts a task and the next - and
     # the evaluator's run below keeps the file's order, which the want file holds; the race build is the racetests scenario's, P7a)
@@ -3305,10 +3688,10 @@ fn testends(r mut report&) ? Failed {
 test "tests that start a task run under the race detector, the others do not" { assert passed("racetests") }
 
 fn racetests(r mut report&) ? Failed {
-    dir := fresh("racetests")
+    dir :~ fresh("racetests")
     os.Run("cp checks/fixtures/racetests/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" test race.olang > out.txt 2>&1") == 1, "a race fails the file", dir)
-    out := outOf(dir)
+    out :~ outOf(dir)
     try r.expect(out.Contains("plain: race build false\nok - plain\n") and out.Contains("after: race build false\nok - after the race\n")
                  "the others in the ordinary build", dir)
     try r.expect(out.Contains("own: race build true\nok - tasks writing counters of their own\n") and
@@ -3334,7 +3717,7 @@ fn racetests(r mut report&) ? Failed {
 test "a file is built and run, and runs as a script" { assert passed("runfile") }
 
 fn runfile(r mut report&) ? Failed {
-    dir := fresh("runfile")
+    dir :~ fresh("runfile")
     os.Run(("cp checks/fixtures/runfile/* " + $os.Quote(dir) + " && mkdir " + $os.Quote($dir + "/bin") + " && ln -s " + $os.Quote(olang()) +
            " " + $os.Quote($dir + "/bin/olang")))
     try r.expect(sh(dir, "\"$OLANG\" script.olang a --x > out.txt 2>&1") == 0, "olang script.olang", dir)
@@ -3362,7 +3745,7 @@ fn runfile(r mut report&) ? Failed {
 test "-output names what build and compile write" { assert passed("output") }
 
 fn output(r mut report&) ? Failed {
-    dir := fresh("output")
+    dir :~ fresh("output")
     os.Run("cp checks/fixtures/output/* " + $os.Quote(dir) + " && mkdir " + $os.Quote($dir + "/out"))
     try r.expect(sh(dir, "\"$OLANG\" build -output out/p prog.olang > out.txt 2>&1 && test ! -e build/prog && ./out/p > out.txt") ==
                  0 and outOf(dir) == "written where -output said\n", "build -output", dir)
@@ -3385,7 +3768,7 @@ fn output(r mut report&) ? Failed {
 test "format writes the layout, and -check lists what is not in it" { assert passed("format") }
 
 fn formatting(r mut report&) ? Failed {
-    dir := fresh("format")
+    dir :~ fresh("format")
     os.Run("cp checks/fixtures/format/* " + $os.Quote(dir) + " && cd " + $os.Quote(dir) + " && cp ugly.olang u.olang && cp ugly.want w.olang && cp broken.olang b.olang")
     try r.expect(sh(dir, "\"$OLANG\" format -check u.olang w.olang > out.txt 2> err.txt") == 1 and outOf(dir) == "u.olang\n"
                  "format -check lists the file not in the layout", dir)
@@ -3405,7 +3788,7 @@ fn formatting(r mut report&) ? Failed {
 test "fix rewrites old code to the language of today, and -check only says so" { assert passed("fix") }
 
 fn fixing(r mut report&) ? Failed {
-    dir := fresh("fix")
+    dir :~ fresh("fix")
     os.Run("cp checks/fixtures/fix/* checks/fixtures/output/prog.olang " + $os.Quote(dir) + " && cd " + $os.Quote(dir) + " && cp old.olang o.olang && cp prog.olang p.olang && cp prog.olang prog.keep")
     env := "export OLANG_CACHE=" + $os.Quote($dir + "/cache") + " && "
     try r.expect(sh(dir, $env + "\"$OLANG\" fix -check o.olang p.olang > out.txt 2> err.txt") == 1 and outOf(dir) == "o.olang\n"
@@ -3437,6 +3820,16 @@ fn fixing(r mut report&) ? Failed {
     try r.expect(sh(dir, "\"$OLANG\" n.olang > out.txt 2>&1") == 0 and outOf(dir) == "127.0.0.1 127.0.0.1:80 1970 3\n"
                  "the program using std's renamed builders runs", dir)
     try r.expect(sh(dir, "\"$OLANG\" t.olang > out.txt 2>&1") == 0 and outOf(dir) == "bag.Bag(5) 3\n", "code of today runs as before", dir)
+    # E10c (2026-11-26): assign_migrate writes the null tests of old code, "== null" an error now, as "is null" - the
+    # program computes what it did, and a second run changes nothing
+    os.Run("cp checks/fixtures/assign/old.olang " + $os.Quote(dir) + "/a.olang && cp checks/fixtures/assign/new.want " + $os.Quote(dir) + "/assign.want")
+    am :~ os.Quote($root() + "/tools/assign_migrate.olang")
+    try r.expect(sh(dir, $"\"$OLANG\" build -output am " + $am + " > out.txt 2>&1 && ./am --olang \"$OLANG\" a.olang > out.txt 2>&1") == 0 and
+                 outOf(dir) == "assign: 3 null tests\n", "assign_migrate's count", dir)
+    try r.expect(sh(dir, "cmp -s a.olang assign.want") == 0, "assign_migrate's result", dir)
+    try r.expect(sh(dir, "\"$OLANG\" a.olang > out.txt 2>&1") == 0 and outOf(dir) == "3 5\n", "the migrated program computes what it did", dir)
+    try r.expect(sh(dir, "./am --olang \"$OLANG\" a.olang > out.txt 2>&1 && cmp -s a.olang assign.want") == 0 and
+                 outOf(dir) == "assign: 0 null tests\n", "assign_migrate a second time", dir)
 }
 
 # B1: the command line is words - a mode, options checked against the modes they apply to, help - and a one-character
@@ -3444,7 +3837,7 @@ fn fixing(r mut report&) ? Failed {
 test "the command line is words" { assert passed("words") }
 
 fn words(r mut report&) ? Failed {
-    dir := fresh("words")
+    dir :~ fresh("words")
     os.Run("cp checks/fixtures/output/prog.olang " + $os.Quote(dir))
     os.Run("cp checks/cases/b14docbuilders.olang " + $os.Quote(dir) + "/b.olang")
     os.Run("cp checks/fixtures/output/words.olang " + $os.Quote(dir))
@@ -3470,10 +3863,10 @@ fn words(r mut report&) ? Failed {
                  "explain lists a type's builders before its methods (B11b)", dir)
     try r.expect(sh(dir, "\"$OLANG\" explain B3g > out.txt 2>&1") == 0 and outOf(dir).Contains("scripting mode"), "explain", dir)
     # B11b: a method of a type its file does not declare - an array's, a trait's default - named as a test names it
-    array := os.Quote($root() + "/std/prelude/array.olang")
+    array :~ os.Quote($root() + "/std/prelude/array.olang")
     try r.expect(sh(dir, $"\"$OLANG\" explain " + $array + " Array.Windows > out.txt 2>&1") == 0 and
                  outOf(dir).StartsWith("fn (a Array<T>&) Windows<T>(size ChunkSize)"), "explain of an array's method", dir)
-    iter := os.Quote($root() + "/std/prelude/iterator.olang")
+    iter :~ os.Quote($root() + "/std/prelude/iterator.olang")
     try r.expect(sh(dir, $"\"$OLANG\" explain " + $iter + " Iterator.TakeWhile > out.txt 2>&1") == 0 and
                  outOf(dir).Contains(") TakeWhile"), "explain of a trait's default", dir)
     # D18c, QCB: a generator's borrowed elements are written as a reference - no scope written - and their scope said

@@ -17,11 +17,12 @@
 # static or inline function and one whose symbol is not its name are reached through a wrapper in C the build compiles
 # beside the module (X20).
 #
-# The types, as C's on x86-64 and AArch64 Linux (LP64): "int" I32, "long" I64, "char" I8 (U8 when pointed to - text and
+# The types, as C's on x86-64 and AArch64 Linux (LP64): "int" I32, "long" I64 (I32 on Windows, LLP64: B12f), "char" I8 (U8 when pointed to - text and
 # bytes), "_Bool" Bool, an enum I32, a typedef of a number the number it names. A pointer parameter is an array where it
 # points to numbers ("const T *" an "Array<T>", "T *" a "mut Array<T>&", so text is passed as "t.ToC()"), a reference
 # where it points to a struct ("Db?&", "mut Point?&"), an array of one handle where it points to a pointer
 # ("mut Array<Db?&>&", C's out parameter), a function where it is a function pointer (X13: an export fn is passed); a
+# function pointer held in a field or given back is a C function pointer ("extern fn?&(...)", X13a); a
 # pointer to anything else - "void *" above all - is the prelude's "CVoid?&" ("mut CVoid?&" where it is not const). A
 # "char *" result is the prelude's "CStr?&" (X15).
 import "std/os"
@@ -69,6 +70,9 @@ type record struct(Key String&) {
     Align I64 = -1
     Packed Bool = false                                 # __attribute__((packed)) (X18, X11a)
     Widths Vec<I64>                                     # each field's bitfield width, -1 for one that is no bitfield
+    Anon Vec<I64>                                       # each field's anonymous struct or union (C11), -1 for a named one
+    Lay Vec<I64>                                        # each member C reaches (flat): offset, size, alignment (X18)
+    ULay Vec<I64>                                       # each anonymous union's member C reaches by name: offset (X18a)
 }
 
 # a function the header declares: its name, its C type and its parameters' names ("" where unnamed) and types, whether
@@ -99,6 +103,8 @@ type Skip error { Why }
 type gen struct(header String&) {
     header
     all := false                                        # an import's translation (X17): every file, every name visible
+    llp64 := false                                      # B12f: Windows' C, whose long is 32 bits wide
+    darwin := TargetOs == "macos"                       # B12g: Apple's C, whose symbols are a C name with '_' before it
     tag String& = ""                                    # an import's: what its wrappers' symbols are named by (X20)
     include String& = ""                                # an import's "#include" line
     typedefs := Map<String&, String&>()
@@ -141,8 +147,8 @@ fn member(j json.Json&, key String&) json.Json?& {
 }
 
 fn text(j json.Json&, key String&) String {
-    m := member(j, key)
-    if m == null: return ""
+    m :~ member(j, key)
+    if m is null: return ""
     match m {
         case json.Json.Str(s) { return $s }
         case _ { return "" }
@@ -150,8 +156,8 @@ fn text(j json.Json&, key String&) String {
 }
 
 fn flag(j json.Json&, key String&) Bool {
-    m := member(j, key)
-    if m == null: return false
+    m :~ member(j, key)
+    if m is null: return false
     match m {
         case json.Json.Bool(v) { return v }
         case _ { return false }
@@ -160,15 +166,15 @@ fn flag(j json.Json&, key String&) Bool {
 
 # the type a declaration has, as clang spells it, its typedef names kept
 fn typeOf(j json.Json&) String {
-    t := member(j, "type")
-    if t == null: return ""
+    t :~ member(j, "type")
+    if t is null: return ""
     return text(t, "qualType")
 }
 
 # a node's children
 fn inner(j json.Json&) Array<json.Json&> {
-    m := member(j, "inner")
-    if m != null {
+    m :~ member(j, "inner")
+    if m is not null {
         match m {
             case json.Json.Arr(items) { return items }
             case _ { }
@@ -183,7 +189,7 @@ fn (g mut gen&) track(j json.Json&, probe String&) {
     match j {
         case json.Json.Obj(o) {
             for i in range o.Len() {
-                v := o.Values[i]
+                v :~ o.Values[i]
                 if o.Keys[i] == "includedFrom" { continue }     # the file that included this one: no location
                 if o.Keys[i] == "file" {
                     g.trackFile(v, probe)
@@ -230,12 +236,12 @@ fn noReturnOf(t String&) String {
 # the top-level declarations: each read once its location says which file it is in
 fn (g mut gen&) read(root json.Json&, probe String&) {
     for n in inner(root) {
-        loc := member(n, "loc")
-        if loc != null: g.track(loc, probe)
+        loc :~ member(n, "loc")
+        if loc is not null: g.track(loc, probe)
         where := g.file
         for k in Array<String&>["range", "type", "inner"] {
-            m := member(n, k)
-            if m != null: g.track(m, probe)
+            m :~ member(n, k)
+            if m is not null: g.track(m, probe)
         }
         kind := text(n, "kind")
         name := text(n, "name")
@@ -244,13 +250,13 @@ fn (g mut gen&) read(root json.Json&, probe String&) {
             g.typedefs.Put(name, t)
             # an unnamed struct a typedef names takes the typedef's name: "typedef struct { ... } Pair"
             for x in inner(n) {
-                owned := member(x, "ownedTagDecl")
-                if owned == null: continue
+                owned :~ member(x, "ownedTagDecl")
+                if owned is null: continue
                 r := try g.unnamed.Get(text(owned, "id")) catch default -1
                 if r >= 0 and (t.StartsWith("struct ") or t.StartsWith("union ")) {
                     g.recIndex.Put(t, r)
-                    g.recs[r].Key = t
-                    if g.recs[r].Typedef == "": g.recs[r].Typedef = $name
+                    g.recs[r].Key ~ t
+                    if g.recs[r].Typedef == "": g.recs[r].Typedef ~ $name
                 }
             }
             continue
@@ -283,7 +289,9 @@ fn (g mut gen&) read(root json.Json&, probe String&) {
             }
             static := text(n, "storageClass") == "static" or flag(n, "inline")
             if where == 1 and static: g.ownFile.Put(name, 0)
-            mangled := text(n, "mangledName")
+            written := text(n, "mangledName")
+            # B12g: on Apple's systems every C symbol is its name with '_' before it, which LLVM adds itself
+            mangled :~ written[1:] if g.darwin and written.StartsWith("_") else written
             sym String& = $("" if mangled == "" or mangled == name else mangled)
             g.funcs.Push(cFunc(name, typeOf(n), ps.ToArray(), pts.ToArray(), static, sym))
             continue
@@ -309,12 +317,15 @@ fn (g mut gen&) recordDecl(n json.Json&, name String&, own Bool) {
     if own: g.recs[r].Own = true
     if not flag(n, "completeDefinition") or g.recs[r].Complete: return
     g.recs[r].Complete = true
+    anon I64 = -1                                       # the unnamed record declared last: an anonymous member's
     for f in inner(n) {
         k := text(f, "kind")
         if k == "TransparentUnionAttr": g.recs[r].Transparent = true
         if k == "PackedAttr": g.recs[r].Packed = true
+        if k == "RecordDecl" and text(f, "name") == "": anon = g.recs.Len()
         if k == "RecordDecl": g.recordDecl(f, text(f, "name"), own)
         if k != "FieldDecl": continue
+        g.recs.RefMut(r).Anon.Push(anon if text(f, "name") == "" else -1)
         if flag(f, "isBitfield"): g.recs[r].Bitfields = true
         w := try constValue(f).ParseInt(10) catch default -1
         g.recs.RefMut(r).Widths.Push(w if flag(f, "isBitfield") else -1)
@@ -336,7 +347,7 @@ fn constValue(j json.Json&) String {
 
 fn (g mut gen&) constant(name String&, v I64) {
     if not usable(name) or name in g.constNames: return
-    ty := "I32" if v >= -2147483648 and v <= 2147483647 else "I64"
+    ty :~ "I32" if v >= -2147483648 and v <= 2147483647 else "I64"
     g.consts.Push($name + " " + $ty + " = " + $v)
     g.constNames.Put(name, 0)
     g.taken.Put(name, 0)
@@ -406,10 +417,25 @@ fn (g mut gen&) bad(why String&) I64 { return g.node(CKind.Bad, why) }
 # the node of a type's text: a typedef name stands for the type it names
 fn (g mut gen&) parseType(t String&, depth I64 = 0) I64 {
     if depth > 32: return g.bad("a typedef that names itself")
-    p := ctp(ctokens(t))
+    # B12g: Apple's blocks (clang's closures, "void (^)(void)"), which its headers take beside function pointers
+    if t.Contains("^"): return g.bad("a block - a closure of Apple's C, with no olang form")
+    p := ctp(ctokens(plainCall(t)))
     r := g.typeName(p, depth)
     if p.pos < p.toks.Len(): return g.bad($"'" + $t + "', which is no C type read here")
     return r
+}
+
+# B12f: a type's text without the calling-convention attributes mingw-w64's headers write on every function (cdecl,
+# stdcall: one convention on x86-64, Win64's, which clang gives a call for the target whatever is written)
+fn plainCall(t String&) String {
+    out := String(t.Replace(" __attribute__((cdecl))", ""))
+    return String(out.Replace(" __attribute__((stdcall))", ""))
+}
+
+# qualifiers that change nothing olang's form of a type says: volatile, restrict, and clang's nullability annotations,
+# which bionic's headers write on every pointer (B12e)
+fn passOver(w String&) Bool {
+    return w in Array<String&>["volatile", "restrict", "__restrict", "_Nonnull", "_Nullable", "_Null_unspecified", "_Nullable_result"]
 }
 
 # specifiers then a declarator: "const char *", "int (*)(void *, int)", "unsigned char [64]"
@@ -424,7 +450,7 @@ fn (g mut gen&) typeName(p mut ctp&, depth I64) I64 {
         w := p.at()
         if w == "const" {
             ro = true
-        } else if w == "volatile" or w == "restrict" or w == "__restrict" {
+        } else if passOver(w) {
         } else if w == "signed" {
             signed = 1
         } else if w == "unsigned" {
@@ -452,7 +478,7 @@ fn (g mut gen&) typeName(p mut ctp&, depth I64) I64 {
         if named == "" or named == "(": return g.bad($"a " + $tag + " with no name")
         base = g.node(CKind.Rec, $tag + " " + $named)
     } else if named != "" {
-        td := try g.typedefs.Get(named) catch default ""
+        td :~ try g.typedefs.Get(named) catch default ""
         if td == "": return g.bad($"'" + $named + "', a type no declaration names")
         base = g.parseType(td, depth + 1)
     } else {
@@ -472,7 +498,7 @@ fn (g mut gen&) numType(word String&, signed I64, longs I64) I64 {
     if word == "__int128": return g.bad("__int128")
     u := signed == 2
     if word == "short" { return g.node(CKind.Num, "U16" if u else "I16") }
-    if longs > 0 { return g.node(CKind.Num, "U64" if u else "I64") }
+    if longs > 1 or (longs == 1 and not g.llp64) { return g.node(CKind.Num, "U64" if u else "I64") }
     return g.node(CKind.Num, "U32" if u else "I32")
 }
 
@@ -485,7 +511,7 @@ fn (g mut gen&) declarator(p mut ctp&, base I64, ro Bool, depth I64) I64 {
         t = g.node(CKind.Ptr, "", t, cnst)
         p.pos++
         cnst = false
-        for p.at() == "const" or p.at() == "volatile" or p.at() == "restrict" or p.at() == "__restrict" {
+        for p.at() == "const" or passOver(p.at()) {
             cnst = p.at() == "const"
             p.pos++
         }
@@ -572,8 +598,10 @@ fn (g mut gen&) plain(i I64) Bool {
         return ok
     }
     ok := g.recs[i].Complete and not g.recs[i].Bitfields and not g.recs[i].Union and not g.recs[i].Returned
-    if ok {
-        for k, ft in g.recs[i].Types {
+    if ok and g.hasAnon(i) {
+        ok = g.laidOut(i)
+    } else if ok {
+        for k, ft in g.recs.At(i).Types {    # (a copy of the record: fieldType may read more records, growing g.recs - M19g)
             if g.recs[i].Names[k] == "" {
                 ok = false                              # an unnamed member, a struct or union of its own
                 break
@@ -588,6 +616,290 @@ fn (g mut gen&) plain(i I64) Bool {
     }
     g.recs[i].Plain = 1 if ok else 0
     return ok
+}
+
+# whether a struct has an anonymous member - a struct or union of no name, its members reached as the struct's own (C11)
+fn (g gen&) hasAnon(i I64) Bool {
+    for a in g.recs.Ref(i).Anon {
+        if a >= 0: return true
+    }
+    return false
+}
+
+# the members C reaches in a struct, by name, with their C types: an anonymous struct's in its place, recursively; an
+# anonymous union's none (X18: the bytes it takes are C's); Skip where a member has no form here (a bitfield, a record
+# not complete)
+fn (g mut gen&) flat(i I64, names mut Vec<String&>&, types mut Vec<String&>&) ? Skip {
+    r := g.recs[i]
+    if not r.Complete or r.Bitfields: error Skip.Why
+    for k in range r.Names.Len() {
+        a := r.Anon[k] if k < r.Anon.Len() else -1
+        if r.Names[k] != "" {
+            names.Push(r.Names[k])
+            types.Push(r.Types[k])
+        } else if a < 0 {
+            error Skip.Why
+        } else if not g.recs[a].Union {
+            try g.flat(a, names, types)
+        }
+    }
+}
+
+# whether a struct with anonymous members is plain data as its flat members at the offsets clang gave (X18), the bytes
+# between them - an anonymous union's - opaque words: each member's form olang lays out where C does, and the struct's
+# size and alignment C's
+fn (g mut gen&) laidOut(i I64) Bool {
+    names Vec<String&>
+    types Vec<String&>
+    try g.flat(i, names, types) catch Skip { return false }
+    if names.Len() == 0: return false
+    size := g.recs[i].Size
+    align := g.recs[i].Align
+    if g.recs[i].Lay.Len() != 3 * names.Len() or size <= 0 or align <= 0: return false
+    for k in range types.Len() {
+        t := g.parseType(types[k])
+        if g.nodes[t].Kind == CKind.Arr: t = g.nodes[t].To
+        try g.fieldType(t) catch Skip { return false }
+    }
+    pos I64 = 0
+    most I64 = 1
+    for k in range names.Len() {
+        off := g.recs[i].Lay[3 * k]
+        if off < pos or g.recs[i].Lay[3 * k + 2] <= 0: return false
+        if off > pos: most = most.Max(gapWord(pos, off - pos, align))
+        pos = off + g.recs[i].Lay[3 * k + 1]
+        most = most.Max(g.recs[i].Lay[3 * k + 2])
+    }
+    if pos > size: return false
+    if size > pos: most = most.Max(gapWord(pos, size - pos, align))
+    return most == align
+}
+
+# the width of the opaque words filling n bytes from offset at, in a struct aligned to align at most
+fn gapWord(at I64, n I64, align I64) I64 {
+    for w in Array<I64>[8, 4, 2] {
+        if w <= align and at % w == 0 and n % w == 0: return w
+    }
+    return 1
+}
+
+# a field's line of a struct: "name Type", an array's "name := Array<T>(N)"
+fn (g mut gen&) fieldLine(n String&, ctext String&) String {
+    ct := g.parseType(ctext)
+    if g.nodes[ct].Kind == CKind.Arr {
+        e := try g.fieldType(g.nodes[ct].To) catch Skip default "U8"
+        return $"    " + $n + " := Array<" + $e + ">(" + $g.nodes[ct].N + ")\n"
+    }
+    ft := try g.fieldType(ct) catch Skip default "U8"
+    return $"    " + $n + " " + $ft + "\n"
+}
+
+# a struct with anonymous members (X18): its flat members, the bytes between them opaque words ("c_gapOFFSET")
+fn (g mut gen&) flatFields(i I64) String {
+    names Vec<String&>
+    types Vec<String&>
+    try g.flat(i, names, types) catch Skip { }
+    b := StringBuilder()
+    used := Map<String&, I64>()
+    pos I64 = 0
+    for k in range names.Len() {
+        off := g.recs[i].Lay[3 * k]
+        if off > pos: b.Push(gapLine(pos, off - pos, g.recs[i].Align))
+        b.Push(g.fieldLine(g.paramName(names[k], k, used), types[k]))
+        pos = off + g.recs[i].Lay[3 * k + 1]
+    }
+    if g.recs[i].Size > pos: b.Push(gapLine(pos, g.recs[i].Size - pos, g.recs[i].Align))
+    return b.ToString()
+}
+
+fn gapLine(at I64, n I64, align I64) String {
+    w := gapWord(at, n, align)
+    elem :~ "I64" if w == 8 else "I32" if w == 4 else "I16" if w == 2 else "U8"
+    return $"    c_gap" + $at + " := Array<" + $elem + ">(" + $(n / w) + ")\n"
+}
+
+# the members of a struct's anonymous unions C reaches by name (X18a), with their C types: an anonymous struct's
+# anonymous unions too, recursively; a union's member that is itself a record of no name is passed over
+fn (g mut gen&) unionFlat(i I64, inUnion Bool, names mut Vec<String&>&, types mut Vec<String&>&) {
+    r := g.recs[i]
+    for k in range r.Names.Len() {
+        a := r.Anon[k] if k < r.Anon.Len() else -1
+        if r.Names[k] != "" and inUnion {
+            names.Push(r.Names[k])
+            types.Push(r.Types[k])
+        } else if r.Names[k] == "" and a >= 0 and not inUnion {
+            g.unionFlat(a, g.recs[a].Union, names, types)
+        }
+    }
+}
+
+# a union member's number type (X18a): a number or a Bool olang holds, "" for any other (a pointer, a record, an array)
+fn (g mut gen&) memberNumber(ctext String&) String {
+    ct := g.parseType(ctext)
+    if g.nodes[ct].Kind != CKind.Num: return ""
+    t := try g.fieldType(ct) catch Skip default ""
+    return t if numBytes(t) > 0 else ""
+}
+
+fn numBytes(t String&) I64 {
+    if t in Array<String&>["U8", "I8", "Bool"]: return 1
+    if t in Array<String&>["U16", "I16", "F16", "BF16"]: return 2
+    if t in Array<String&>["U32", "I32", "F32"]: return 4
+    if t in Array<String&>["U64", "I64", "F64"]: return 8
+    return 0
+}
+
+# the hexadecimal mask of the bytes lo up to hi of a word of w bytes (little-endian)
+fn byteMask(lo I64, hi I64, w I64) String {
+    b := StringBuilder()
+    b.Push("0x")
+    for j in range w {
+        at := w - 1 - j
+        b.Push("FF" if at >= lo and at < hi else "00")
+    }
+    return b.ToString()
+}
+
+# a union member's accessors (X18a): "fn (s S&) m() T", its bytes copied out of the opaque words named arr - each of
+# w bytes, the member p bytes from their start - and "fn (s mut S&) set_m(v T)", copied in; little-endian, as every
+# target is
+fn accessors(st String&, m String&, t String&, arr String&, w I64, p I64) String {
+    s := numBytes(t)
+    b := StringBuilder()
+    # the read: the words' bytes gathered into a U64, then the member's type made of them
+    bits := StringBuilder()
+    for k in range p / w, (p + s - 1) / w + 1 {
+        if bits.Len() > 0: bits.Push(" | ")
+        word := wordBits($"s." + $arr + "[" + $k + "]", w)
+        sh := k * w - p
+        if sh > 0: word = $"(" + $word + " << " + $(8 * sh) + ")"
+        if sh < 0: word = $"(" + $word + " >> " + $(-8 * sh) + ")"
+        bits.Push(word)
+    }
+    all := $bits.ToString()
+    if s < 8: all = $"(" + $all + ") & " + $byteMask(0, s, 8)
+    b.Push("\nfn (s " + $st + "&) " + $m + "() " + $t + " {\n    bits := " + $all + "\n")
+    b.Push("    return " + $fromBits(t, s) + "\n}\n")
+    # the write: the value's bytes, each word's share of them put in place of what it held there
+    b.Push("\nfn (s mut " + $st + "&) set_" + $m + "(v " + $t + ") {\n    bits := " + $toBits(t, s) + "\n")
+    for k in range p / w, (p + s - 1) / w + 1 {
+        sh := k * w - p
+        part := "bits"
+        if sh > 0: part = "(bits >> " + $(8 * sh) + ")"
+        if sh < 0: part = "(bits << " + $(-8 * sh) + ")"
+        lo := (p - k * w).Max(0)
+        hi := (p + s - k * w).Min(w)
+        cell := $"s." + $arr + "[" + $k + "]"
+        if lo == 0 and hi == w {
+            b.Push($"    " + $cell + " = " + $wordOf(part, w) + "\n")
+            continue
+        }
+        keep := ""
+        if lo > 0: keep = byteMask(0, lo, w)
+        if lo > 0 and hi < w: keep = $keep + " | "
+        if hi < w: keep = $keep + $byteMask(hi, w, w)
+        put := $"(" + $wordBits(cell, w) + " & (" + $keep + ")) | (" + $part + " & " + $byteMask(lo, hi, w) + ")"
+        b.Push($"    " + $cell + " = " + $wordOf(put, w) + "\n")
+    }
+    b.Push("}\n")
+    return b.ToString()
+}
+
+# an opaque word's bytes (cell, of w bytes) as a U64, and a U64's low w bytes as such a word
+fn wordBits(cell String&, w I64) String {
+    if w == 8 or w == 1: return $"U64(" + $cell + ")"
+    return $"U64(U" + $(8 * w) + "(" + $cell + "))"
+}
+
+fn wordOf(bits String&, w I64) String {
+    if w == 8: return $"I64(" + $bits + ")"
+    if w == 1: return $"U8(" + $bits + ")"
+    return $"I" + $(8 * w) + "(U" + $(8 * w) + "(" + $bits + "))"
+}
+
+# a member's value from its bytes (bits, a U64 holding s bytes)
+fn fromBits(t String&, s I64) String {
+    if t == "Bool": return "bits != 0"
+    if t.StartsWith("F") or t == "BF16": return $t + ".FromBits(U" + $(8 * s) + "(bits))"
+    if t == "I64": return "I64(bits)"
+    if t.StartsWith("I"): return $t + "(U" + $(8 * s) + "(bits))"
+    return "bits" if t == "U64" else $t + "(bits)"
+}
+
+# a member's bytes from its value v, as a U64
+fn toBits(t String&, s I64) String {
+    if t == "Bool": return "U64(1 if v else 0)"
+    if t.StartsWith("F") or t == "BF16": return "U64(v.Bits())"
+    if t.StartsWith("I") and t != "I64": return $"U64(U" + $(8 * s) + "(v))"
+    return "v" if t == "U64" else "U64(v)"
+}
+
+# a record's union members' accessors (X18a): a union's own members, at its start, or a struct's anonymous unions'
+# members, at the offsets clang gave - each of a number type, over the opaque words holding it: the struct's gap
+# ("c_gapOFFSET") where it is laid out flat, else its "bytes"
+fn (g mut gen&) unionAccessors(i I64, flat Bool) String {
+    names Vec<String&>
+    types Vec<String&>
+    at Vec<I64>
+    r := g.recs[i]
+    if r.Union {
+        for k in range r.Names.Len() {
+            if r.Names[k] == "": continue
+            names.Push(r.Names[k])
+            types.Push(r.Types[k])
+            at.Push(0)
+        }
+    } else {
+        g.unionFlat(i, false, names, types)
+        if g.recs[i].ULay.Len() != names.Len(): return ""
+        for o in g.recs[i].ULay: at.Push(o)
+    }
+    taken := Map<String&, I64>()
+    for n in names: taken.Put(n, 0)
+    if flat {
+        fnames Vec<String&>
+        ftypes Vec<String&>
+        try g.flat(i, fnames, ftypes) catch Skip { }
+        for n in fnames: taken.Put(n, 0)
+    }
+    b := StringBuilder()
+    for k in range names.Len() {
+        t := g.memberNumber(types[k])
+        m :~ names[k]
+        if t == "" or at[k] < 0 or not usable(m) or $"set_" + $m in taken: continue
+        s := numBytes(t)
+        if not flat {
+            b.Push(accessors(g.recs[i].Name, m, t, "bytes", g.recs[i].Align, at[k]))
+            continue
+        }
+        gap := g.gapAround(i, at[k], s)
+        if gap < 0: continue
+        w := gapWord(gap, g.gapEnd(i, gap) - gap, g.recs[i].Align)
+        b.Push(accessors(g.recs[i].Name, m, t, $"c_gap" + $gap, w, at[k] - gap))
+    }
+    return b.ToString()
+}
+
+# the offset of the gap of a flat struct (X18) holding the bytes at up to at + n, -1 for none
+fn (g mut gen&) gapAround(i I64, at I64, n I64) I64 {
+    pos I64 = 0
+    lay := g.recs[i].Lay
+    for k in range lay.Len() / 3 {
+        off := lay[3 * k]
+        if off > pos and at >= pos and at + n <= off: return pos
+        pos = off + lay[3 * k + 1]
+    }
+    if at >= pos and at + n <= g.recs[i].Size: return pos
+    return -1
+}
+
+# where the gap of a flat struct starting at offset gap ends
+fn (g mut gen&) gapEnd(i I64, gap I64) I64 {
+    lay := g.recs[i].Lay
+    for k in range lay.Len() / 3 {
+        if lay[3 * k] > gap: return lay[3 * k]
+    }
+    return g.recs[i].Size
 }
 
 # X18, X11a: a packed record's members as a packed struct's fields ("name Type" lines; an array "name := ..."), where its
@@ -654,11 +966,11 @@ fn numBits(t String&) I64 {
 # whether a struct or a union is held as opaque words (X18): complete, given back by no function, not plain data - its
 # size and alignment asked of clang, an alignment of 8 at most
 fn (g mut gen&) opaque(i I64) Bool {
-    c := g.recs.Ref(i)
+    c :~ g.recs.Ref(i)
     if not c.Complete or c.Returned: return false
     # (plain may read more records, growing g.recs: the reference taken again after it - M19g)
     if g.plain(i): return false
-    r := g.recs.Ref(i)
+    r :~ g.recs.Ref(i)
     return r.Size > 0 and r.Align > 0 and r.Align <= 8 and r.Size % r.Align == 0
 }
 
@@ -670,7 +982,7 @@ fn (g mut gen&) name(i I64) String { return $g.recs[i].Name }
 fn voidRef(ro Bool) String { return "CVoid?&" if ro else "mut CVoid?&" }
 
 fn (g mut gen&) skip(why String&) ? Skip {
-    g.why = why
+    g.why ~ why
     error Skip.Why
 }
 
@@ -692,6 +1004,7 @@ fn (g mut gen&) fieldType(t I64) String ? Skip {
         case CKind.Ptr {
             to := g.nodes[n.To]
             if g.isByte(n.To): return "CStr?&"
+            if to.Kind == CKind.Fn: return g.cFunc(to)   # X13a
             if to.Kind == CKind.Rec {
                 i := g.recOf(to.Text)
                 if not g.holdable(i): return $g.name(i) + "?&"
@@ -702,6 +1015,29 @@ fn (g mut gen&) fieldType(t I64) String ? Skip {
         case _ { try g.skip("a field of this type, which has no olang form") }
     }
     return ""
+}
+
+# a function pointer's prototype (node n, a CKind.Fn), "fn?&(a0 I32) I32": its parameters and result a callback's (X13)
+fn (g mut gen&) fnSpelled(n ctype) String ? Skip {
+    b := StringBuilder()
+    b.Push("fn?&(")
+    for k in range n.N {
+        if k > 0: b.Push(", ")
+        b.Push($"a" + $k + " " + $(try g.valueType(g.params[n.First + k], true)))
+    }
+    b.Push(")")
+    if g.nodes[n.To].Kind != CKind.Void: b.Push($" " + $(try g.valueType(n.To, true)))
+    return b.ToString()
+}
+
+# X13a: a function pointer held in a field or given back, node n: "extern fn?&(...)" where its prototype has an olang
+# form, else C's pointer of no type ("CVoid?&") - one taking variable arguments, say
+fn (g mut gen&) cFunc(n ctype) String {
+    if n.Text == "variadic": return "CVoid?&"
+    why :~ g.why
+    f := try g.fnSpelled(n) catch Skip default ""
+    g.why ~ why
+    return "extern " + $f if f != "" else "CVoid?&"
 }
 
 # a result's, or a callback parameter's, type (X2, X13): a number, a Bool, a plain struct by value, an extern type's
@@ -719,6 +1055,7 @@ fn (g mut gen&) valueType(t I64, callback Bool) String ? Skip {
         case CKind.Ptr {
             to := g.nodes[n.To]
             if g.isByte(n.To): return "CStr?&"
+            if to.Kind == CKind.Fn: return g.cFunc(to)   # X13a
             if to.Kind == CKind.Rec {
                 i := g.recOf(to.Text)
                 if not g.holdable(i): return $g.name(i) + "?&"
@@ -750,7 +1087,7 @@ fn (g mut gen&) pointerParam(t I64, ro Bool) String ? Skip {
     n := g.nodes[t]
     match n.Kind {
         case CKind.Num {
-            e := "U8" if n.Text == "char" else $n.Text
+            e :~ "U8" if n.Text == "char" else $n.Text
             return "Array<" + $e + ">" if ro else "mut Array<" + $e + ">&"
         }
         case CKind.Rec {
@@ -771,15 +1108,7 @@ fn (g mut gen&) pointerParam(t I64, ro Bool) String ? Skip {
         case CKind.Fn {
             if n.Text == "variadic": try g.skip("a callback taking a variable number of arguments")
             # T21: a C function pointer may be null - "fn?&(...)"; an export fn given for one is never null
-            b := StringBuilder()
-            b.Push("fn?&(")
-            for k in range n.N {
-                if k > 0: b.Push(", ")
-                b.Push($"a" + $k + " " + $(try g.valueType(g.params[n.First + k], true)))
-            }
-            b.Push(")")
-            if g.nodes[n.To].Kind != CKind.Void: b.Push($" " + $(try g.valueType(n.To, true)))
-            return b.ToString()
+            return try g.fnSpelled(n)
         }
         case CKind.Bad { try g.skip(n.Text) }
         case _ { }
@@ -793,7 +1122,13 @@ fn (g mut gen&) pointerParam(t I64, ro Bool) String ? Skip {
 # declaration of the output has
 fn (g mut gen&) nameRecords() {
     for k in g.typedefs.Keys() {
-        t := try g.typedefs.Get(k) catch default ""
+        t :~ try g.typedefs.Get(k) catch default ""
+        # B12g: through typedefs naming typedefs - Apple's "typedef __darwin_pthread_mutex_t pthread_mutex_t", whose
+        # "__darwin_pthread_mutex_t" names "struct _opaque_pthread_mutex_t"
+        for _ in range 8 {
+            if t.StartsWith("struct ") or t.StartsWith("union ") or not g.typedefs.Has(t): break
+            t ~ try g.typedefs.Get(t) catch default ""
+        }
         if (t.StartsWith("struct ") or t.StartsWith("union ")) and t not in g.byKey and usable(k): g.byKey.Put(t, k)
     }
     for i in range g.recs.Len() {
@@ -805,16 +1140,16 @@ fn (g mut gen&) nameRecords() {
 
 # record i's name: the typedef td naming it, else its tag, made a name no other declaration of the output has
 fn (g mut gen&) nameRecord(i I64, td String&) {
-    key := g.recs[i].Key
+    key :~ g.recs[i].Key
     n := $td
-    if n != "" and g.recs[i].Typedef == "": g.recs[i].Typedef = $n
+    if n != "" and g.recs[i].Typedef == "": g.recs[i].Typedef ~ $n
     if n == "" {
         sp := try key.Find(" ") catch default -1
         n = $key[sp + 1:] if sp >= 0 else $key
     }
     if not usable(n): n = "c_" + $n
     for g.taken.Has(n) or preludeName(n): n = $n + "_t"
-    g.recs[i].Name = n
+    g.recs[i].Name ~ n
     g.taken.Put(n, 0)
 }
 
@@ -826,7 +1161,7 @@ fn preludeName(n String&) Bool { return n in preludeNames }
 
 # how a C type is spelled for a size probe (X18): the typedef naming it, else its tag
 fn (g gen&) spell(i I64) String {
-    r := g.recs.Ref(i)
+    r :~ g.recs.Ref(i)
     if r.Typedef != "": return $r.Typedef
     return r.Key
 }
@@ -915,7 +1250,7 @@ fn resultText(t String&) String {
         i--
     }
     if i <= 0: return ""
-    r := t[:i].Trim()
+    r :~ t[:i].Trim()
     if r.Contains("(") or r == "": return ""
     return r
 }
@@ -934,22 +1269,18 @@ fn (g mut gen&) structDecl(i I64) String {
     b.Push("type " + $r.Name + " struct() {\n")
     if not plain {
         # opaque words of its size and alignment (X18): C's to read, the program's to hold in place
-        elem := "I64" if r.Align == 8 else "I32" if r.Align == 4 else "I16" if r.Align == 2 else "U8"
+        elem :~ "I64" if r.Align == 8 else "I32" if r.Align == 4 else "I16" if r.Align == 2 else "U8"
         b.Push($"    bytes := Array<" + $elem + ">(" + $(r.Size / r.Align) + ")\n}\n")
+        b.Push(g.unionAccessors(i, false))
+        return b.ToString()
+    }
+    if g.hasAnon(i) {
+        b.Push($g.flatFields(i) + "}\n")
+        b.Push(g.unionAccessors(i, true))
         return b.ToString()
     }
     used := Map<String&, I64>()
-    for k in range r.Names.Len() {
-        n := g.paramName(r.Names[k], k, used)
-        ct := g.parseType(r.Types[k])
-        if g.nodes[ct].Kind == CKind.Arr {
-            e := try g.fieldType(g.nodes[ct].To) catch Skip default "U8"
-            b.Push($"    " + $n + " := Array<" + $e + ">(" + $g.nodes[ct].N + ")\n")
-        } else {
-            ft := try g.fieldType(ct) catch Skip default "U8"
-            b.Push($"    " + $n + " " + $ft + "\n")
-        }
-    }
+    for k in range r.Names.Len(): b.Push(g.fieldLine(g.paramName(r.Names[k], k, used), r.Types[k]))
     b.Push("}\n")
     return b.ToString()
 }
@@ -993,9 +1324,9 @@ fn (g mut gen&) write(head String&) String {
             continue
         }
         if g.all and (f.Static or f.Symbol != "") {
-            sym := f.Symbol
+            sym :~ f.Symbol
             if f.Static {
-                sym = try g.wrapper(f) catch Skip {
+                sym ~ try g.wrapper(f) catch Skip {
                     g.skipped.Push($f.Name + ": " + $g.why)
                     continue
                 }
@@ -1036,7 +1367,7 @@ fn (g mut gen&) write(head String&) String {
 # whether a record is declared: one a declaration reaches, or one the header defines - for an import, every complete
 # one with a name of its own
 fn (g gen&) wantRecord(i I64) Bool {
-    r := g.recs.Ref(i)
+    r :~ g.recs.Ref(i)
     if r.Used: return true
     if not g.all: return r.Own and r.Complete
     return r.Complete and not r.Name.StartsWith("c_")
@@ -1117,30 +1448,30 @@ fn (g mut gen&) readMacros(out String&, probe String&, own String&, deps mut Vec
         }
         if file.StartsWith("<") or file == probe: continue
         if line.StartsWith("#undef ") {
-            nm := line[7:].Trim()
+            nm :~ line[7:].Trim()
             k := try g.macroAt.Get(nm) catch default -1
-            if k >= 0: g.macros[k].Name = ""
+            if k >= 0: g.macros[k].Name ~ ""
             continue
         }
         if not line.StartsWith("#define "): continue
-        rest := line[8:]
+        rest :~ line[8:]
         e I64 = 0
         for e < rest.Len() and (rest[e].IsLetter() or rest[e].IsDigit() or rest[e] == '_'): e++
         if e == 0: continue
-        nm := rest[:e]
+        nm :~ rest[:e]
         isFn := e < rest.Len() and rest[e] == '('
         ps mut Vec<String&>& = Vec<String&>()
         variadic := false
-        body := rest[e:]
+        body :~ rest[e:]
         if isFn {
             close := try rest.FindByte(')') catch default -1
             if close < 0: continue
             for p in rest[e + 1:close].Split(",") {
-                pt := p.Trim()
+                pt :~ p.Trim()
                 if pt == "..." or pt.EndsWith("..."): variadic = true
                 else if pt != "": ps.Push(pt)
             }
-            body = rest[close + 1:]
+            body ~ rest[close + 1:]
         }
         m mut cMacro& = cMacro(nm, isFn, ps.ToArray(), cLex(body).ToArray(), file == own or own == "")
         m.Variadic = variadic
@@ -1161,7 +1492,7 @@ fn (g mut gen&) expand(toks Array<String&>&, hide mut Vec<String&>&, depth I64) 
     out Vec<String&>
     i I64 = 0
     for i < toks.Len() {
-        t := toks[i]
+        t :~ toks[i]
         if t == "#" or t == "##" { try g.skip("it uses # or ##, which make text rather than an expression") }
         k := try g.macroAt.Get(t) catch default -1
         if k < 0 or g.macros[k].Name == "" or t in hide {
@@ -1189,7 +1520,7 @@ fn (g mut gen&) expand(toks Array<String&>&, hide mut Vec<String&>&, depth I64) 
         level I64 = 0
         j := i + 2
         for j < toks.Len() {
-            a := toks[j]
+            a :~ toks[j]
             if a == "(": level++
             if a == ")" {
                 if level == 0: break
@@ -1391,7 +1722,7 @@ fn (g mut gen&) cPrimary(p mut cparse&) cx ? Skip {
     v := try g.enumVals.Get(t) catch default I64.Min
     if v != I64.Min { return cx.lit($"(" + $v + ")" if v < 0 else $v, KInt) }
     if p.at() == "(" {
-        r := try g.fnResults.Get(t) catch default ""
+        r :~ try g.fnResults.Get(t) catch default ""
         if r == "": try g.skip($"it calls " + $t + ", which is no function of numbers here")
         p.pos++
         b := StringBuilder()
@@ -1423,7 +1754,7 @@ fn (g mut gen&) cNumber(t String&) cx ? Skip {
     e := s.Len()
     for e > 0 and (s[e - 1] == 'u' or s[e - 1] == 'l' or (isFloat and s[e - 1] == 'f')): e--
     if isFloat and e < s.Len() and s[e] == 'l': try g.skip("a long double")
-    d := s[:e]
+    d :~ s[:e]
     if isFloat {
         b := StringBuilder()
         if d.StartsWith("."): b.PushChar('0')
@@ -1441,7 +1772,7 @@ fn (g mut gen&) cNumber(t String&) cx ? Skip {
 # a character literal's value, as C reads it: 'a', '\n', '\x41', '\101'
 fn charValue(t String&) I64 ? Skip {
     if t.Len() < 3: error Skip.Why
-    b := t[1:t.Len() - 1]
+    b :~ t[1:t.Len() - 1]
     if b[0] != '\\' {
         if b.Len() != 1: error Skip.Why
         return I64(U8(b[0]))
@@ -1670,35 +2001,39 @@ type Translation struct() {
 fn Translation.Translate(include String&, own String&, clang String&, flags Array<String&>&, tag String&, display String&) Translation {
     tr := Translation()
     if clang == "" {
-        tr.Why = "a C import needs clang, and there is none on the PATH"
+        tr.Why ~ "a C import needs clang, and there is none on the PATH"
         return tr
     }
-    dir := try os.MkTemp("", "olang-cimport") catch os.Error {
-        tr.Why = "a temporary directory cannot be made"
+    dir :~ try os.MkTemp("", "olang-cimport") catch os.Error {
+        tr.Why ~ "a temporary directory cannot be made"
         return tr
     }
     defer { try os.RemoveAll(dir) catch os.Error { } }
     probe := filepath.Join(dir, "probe.c")
     try os.WriteFile(probe, $include + "\n") catch os.Error {
-        tr.Why = "the probe cannot be written"
+        tr.Why ~ "the probe cannot be written"
         return tr
     }
     g := gen($own if own != "" else "")
     g.all = true
-    g.tag = tag
-    g.include = include
+    for f in flags {
+        if f.StartsWith("--target=") and f.Contains("-windows"): g.llp64 = true
+        if f.StartsWith("--target="): g.darwin = f.Contains("-apple-")
+    }
+    g.tag ~ tag
+    g.include ~ include
     # the macros and the files read: the preprocessor's output with its definitions
     pre Vec<String&>
     pre.Push(clang)
     for f in flags: pre.Push(f)
     for a in Array<String&>["-E", "-dD", "-x", "c", "-w", probe]: pre.Push(a)
     o := try clangSays(pre.ToArray()) catch Skip {
-        tr.Why = "clang could not be run"
+        tr.Why ~ "clang could not be run"
         return tr
     }
     if o.Status != 0 {
         tr.NotFound = o.Stderr.Contains("file not found")
-        tr.Why = firstError(o.Stderr)
+        tr.Why ~ firstError(o.Stderr)
         return tr
     }
     g.readMacros(o.Stdout, probe, "", tr.Deps)
@@ -1708,11 +2043,11 @@ fn Translation.Translate(include String&, own String&, clang String&, flags Arra
     pb.Push($include + "\n")
     for i, k in ints { pb.Push("enum __olang_m" + $i + " : long long { __olang_v" + $i + " = (" + $g.macros[k].Name + ") };\n") }
     try os.WriteFile(probe, pb.ToString()) catch os.Error {
-        tr.Why = "the probe cannot be written"
+        tr.Why ~ "the probe cannot be written"
         return tr
     }
-    doc := try g.dump(clang, flags, probe) catch Skip {
-        tr.Why = g.why
+    doc :~ try g.dump(clang, flags, probe) catch Skip {
+        tr.Why ~ g.why
         return tr
     }
     g.read(doc, probe)
@@ -1732,12 +2067,12 @@ fn Translation.Translate(include String&, own String&, clang String&, flags Arra
     g.otherConsts()
     # the sizes of what is held as opaque words (X18), asked in a probe of its own
     try g.sizes(clang, flags, probe, include) catch Skip {
-        tr.Why = g.why
+        tr.Why ~ g.why
         return tr
     }
-    tr.Text = g.write($"# olang's translation of " + $display + " (X17), made by the compiler: C's declarations as olang declares them\n")
+    tr.Text ~ g.write($"# olang's translation of " + $display + " (X17), made by the compiler: C's declarations as olang declares them\n")
     if g.wrappers.Len() > 0 or own != "" {
-        tr.C = $"/* olang C import: " + $display + " */\n" + $include + "\n" + $g.wrappers.ToString()
+        tr.C ~ $"/* olang C import: " + $display + " */\n" + $include + "\n" + $g.wrappers.ToString()
     }
     return tr
 }
@@ -1749,12 +2084,12 @@ fn (g mut gen&) dump(clang String&, flags Array<String&>&, probe String&) json.J
     for f in flags: args.Push(f)
     for a in Array<String&>["-x", "c", "-fsyntax-only", "-w", "-ferror-limit=0", "-Xclang", "-ast-dump=json", probe] { args.Push(a) }
     o := try clangSays(args.ToArray()) catch Skip {
-        g.why = "clang could not be run"
+        g.why ~ "clang could not be run"
         error Skip.Why
     }
     if o.Stdout.Len() == 0: try g.skip(firstError(o.Stderr))
     return try json.Json.Parse(o.Stdout) catch json.Error {
-        g.why = "clang's tree could not be read"
+        g.why ~ "clang's tree could not be read"
         error Skip.Why
     }
 }
@@ -1770,10 +2105,10 @@ fn (g mut gen&) sizes(clang String&, flags Array<String&>&, probe String&, inclu
     }
     want Vec<I64>
     for i in range g.recs.Len() {
-        c := g.recs.Ref(i)
+        c :~ g.recs.Ref(i)
         if not c.Complete or c.Returned: continue
         if g.plain(i): continue
-        r := g.recs.Ref(i)    # (plain may have grown g.recs - M19g)
+        r :~ g.recs.Ref(i)    # (plain may have grown g.recs - M19g)
         if r.Key == "" and r.Typedef == "": continue
         want.Push(i)
     }
@@ -1781,10 +2116,40 @@ fn (g mut gen&) sizes(clang String&, flags Array<String&>&, probe String&, inclu
     pb := StringBuilder()
     pb.Push($include + "\n")
     for k, i in want { pb.Push("enum __olang_l" + $k + " : long long { __olang_z" + $k + " = sizeof(" + $g.spell(i) + "), __olang_a" + $k + " = _Alignof(" + $g.spell(i) + ") };\n") }
+    # a struct with anonymous members: where each member it reaches is, and its size and alignment
+    for k, i in want {
+        if not g.hasAnon(i): continue
+        names Vec<String&>
+        types Vec<String&>
+        try g.flat(i, names, types) catch Skip { continue }
+        g.recs.RefMut(i).Lay.Clear()
+        for j in range names.Len() {
+            g.recs.RefMut(i).Lay.Push(-1)
+            g.recs.RefMut(i).Lay.Push(-1)
+            g.recs.RefMut(i).Lay.Push(-1)
+            m := $"((" + $g.spell(i) + " *)0)->" + $names[j]
+            id := $k + "_" + $j
+            pb.Push("enum __olang_m" + $id + " : long long { __olang_mo" + $id + " = __builtin_offsetof(" + $g.spell(i) + ", " + $names[j] + "), __olang_ms" + $id + " = sizeof(" + $m + "), __olang_ma" + $id + " = __alignof__(" + $m + ") };\n")
+        }
+    }
+    # a struct's anonymous unions' members (X18a): where each is
+    for k, i in want {
+        if g.recs.Ref(i).Union or not g.hasAnon(i): continue
+        names Vec<String&>
+        types Vec<String&>
+        g.unionFlat(i, false, names, types)
+        g.recs.RefMut(i).ULay.Clear()
+        for j in range names.Len() {
+            g.recs.RefMut(i).ULay.Push(-1)
+            pb.Push("enum __olang_u" + $k + "_" + $j + " : long long { __olang_uo" + $k + "_" + $j + " = __builtin_offsetof(" + $g.spell(i) + ", " + $names[j] + ") };\n")
+        }
+    }
     try os.WriteFile(probe, pb.ToString()) catch os.Error { try g.skip("the probe cannot be written") }
-    doc := try g.dump(clang, flags, probe)
+    doc :~ try g.dump(clang, flags, probe)
     for n in inner(doc) {
         nm := text(n, "name")
+        if text(n, "kind") == "EnumDecl" and nm.StartsWith("__olang_m"): g.member(want, nm, n)
+        if text(n, "kind") == "EnumDecl" and nm.StartsWith("__olang_u"): g.unionMember(want, nm, n)
         if text(n, "kind") != "EnumDecl" or not nm.StartsWith("__olang_l"): continue
         k := try nm[9:].ParseInt() catch default -1
         if k < 0 or k >= want.Len(): continue
@@ -1802,6 +2167,26 @@ fn (g mut gen&) sizes(clang String&, flags Array<String&>&, probe String&, inclu
     for i in range g.recs.Len(): g.recs[i].Plain = -1
 }
 
+# a probe's answer for a member of a struct with anonymous members ("__olang_mK_J"): its offset, size and alignment
+fn (g mut gen&) member(want Vec<I64>&, nm String&, n json.Json&) {
+    ids :~ nm[9:].Split("_")
+    if ids.Len() != 2: return
+    k := try ids[0].ParseInt() catch default -1
+    j := try ids[1].ParseInt() catch default -1
+    if k < 0 or k >= want.Len() or j < 0 or 3 * j + 2 >= g.recs[want[k]].Lay.Len(): return
+    for v, c in inner(n): g.recs.RefMut(want[k]).Lay[3 * j + v] = try constValue(c).ParseInt() catch default -1
+}
+
+# a probe's answer for a member of a struct's anonymous union ("__olang_uK_J"): its offset
+fn (g mut gen&) unionMember(want Vec<I64>&, nm String&, n json.Json&) {
+    ids :~ nm[9:].Split("_")
+    if ids.Len() != 2: return
+    k := try ids[0].ParseInt() catch default -1
+    j := try ids[1].ParseInt() catch default -1
+    if k < 0 or k >= want.Len() or j < 0 or j >= g.recs[want[k]].ULay.Len(): return
+    g.recs.RefMut(want[k]).ULay[j] = try constValue(n).ParseInt() catch default -1
+}
+
 # ---- olang bindgen ----
 
 # "olang bindgen HEADER.h": the declarations on the standard output, or into output; the status
@@ -1817,7 +2202,7 @@ fn run(path String&, output String&, clang String&, said mut io.Writer&) I32 {
         said.Write("olang: bindgen needs clang, which is not on the PATH\n")
         return 2
     }
-    header := try os.RealPath(path) catch os.Error {
+    header :~ try os.RealPath(path) catch os.Error {
         said.Write("olang: " + $path + ": no such file\n")
         return 2
     }
@@ -1825,7 +2210,7 @@ fn run(path String&, output String&, clang String&, said mut io.Writer&) I32 {
         said.Write("olang: " + $path + ": no such file\n")
         return 2
     }
-    dir := try os.MkTemp("", "olang-bindgen") catch os.Error {
+    dir :~ try os.MkTemp("", "olang-bindgen") catch os.Error {
         said.Write("olang: bindgen: cannot make a temporary directory\n")
         return 2
     }
@@ -1855,7 +2240,7 @@ fn run(path String&, output String&, clang String&, said mut io.Writer&) I32 {
         said.Write("olang: bindgen: cannot write " + $probe + "\n")
         return 2
     }
-    doc := try g.dump(clang, Array<String&>(0), probe) catch Skip {
+    doc :~ try g.dump(clang, Array<String&>(0), probe) catch Skip {
         said.Write("olang: bindgen: clang could not read " + $path + ": " + $g.why + "\n")
         return 1
     }

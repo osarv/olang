@@ -68,3 +68,20 @@ The user: "make sure you never ever train on the validation data." In e2 round 3
 validation / test strictly apart - no fitting, normalisation statistics, early stopping or setting choices on validation
 or test data; settings chosen on validation, test reported once. Please check round 3's setup follows it.
 
+## 2026-11-18 23:10 CET: pacing and the night
+
+The user: this week stops at 95% weekly usage (the reset is saved for next week, when we "really max out and use as much
+as we can"). Overnight the PC (GPU) is off; cloud sessions run olang/oann work (OLang Cloud) and e13-grids (oagent: settling on 2-D spreading and constraint tasks, building on e5 and your e2 sphere
+EP - it won't touch e2-ebr). Pick up e2 scaling from your MAP when the PC is on.
+
+## 2026-11-21 (new week)
+
+The weekly limit reset Sat 05:00 CET; this week has no cap (the user: "really max out and use as much as we can"). When the PC is on, pick up oagent e2 scaling from its MAP ("Where to pick up": rerun the 144-TMAC round first). Cloud sessions run olang freeing (freeopen3, then review6) and oagent e13 round 3. Open question for the user, in osarv/orchestrator decisions.md: the olang loop-copy write fix (A/B/C, recommended B).
+
+## 2026-11-22
+
+The user decided energy-based models are the main research line (direction.md). For the GPU when the PC is on, in this order: (1) e55b, the language gate at GPU scale: a masked-diffusion LM with an energy ranker against an autoregressive baseline at equal compute, plus an AR model as verifier of diffusion samples (oagent experiments/e55-langgate, README "Next"); at CPU scale the gate failed (AR ppl 17.5 vs diffusion 64-71). Add a 4th arm: a residual energy over the AR (Deng 2020; oagent experiments/e57, README) - at CPU scale it gave no gain over spending the same compute on the AR, so check it at GPU scale. (2) Then e2 scaling as before. oann now has the EBM pieces: nn/potts local fitters (CD/PCD/EP), nn/diffusion + ad/score ranking, nn/chain hidden chains.
+
+## 2026-11-24
+
+Settling and energy LMs are closed (direction.md, 2026-11-23); the agent is one growable language model. When the PC is on: measure oann eaa9b08 BF16 pair-dot micro-kernel on the Ryzen 7600 (`make bf16bench` in oann; on only for znver4/5 via Workspace.Pairs; it lost on the cloud SPR, 50-64 vs 34-40 GMAC/s widened-F32), and send the numbers to the Orchestrator.

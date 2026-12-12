@@ -1,0 +1,228 @@
+# A for loop's name is the element's value (S9a): what the array holds there. A struct or a row held by value is a
+# snapshot taken when the turn begins - the slot is written as a[i] or a[i].f; a reference element, or a reference
+# held inside a by-value element, is followed as it is, so a write through it reaches its referent, even the slot the
+# name was read from
+
+type P struct(x I64, name String) {
+    x
+    name
+}
+
+type Link struct(n I64, to mut P&) {
+    n
+    to
+}
+
+# storage made and dropped, so a reference to reclaimed storage would read it overwritten
+fn churn() I64 {
+    n I64 = 0
+    for i in range 100 {
+        s := $"xyzw" + $i
+        n += s.Len()
+    }
+    return n
+}
+
+test "a struct element is a copy over a ViewMut: the index form writes the slot" {
+    ps := Vec<P>[]
+    ps.Push(P(1, $"a"))
+    ps.Push(P(2, $"b"))
+    w :~ ps.ViewMut()
+    for i, p in w {
+        q := p
+        q.x = 99            # a copy of the copy, read after
+        assert q.x == 99
+        w[i].x = p.x * 10 + churn()
+        w[i].name = $p.name + "!"
+        assert p.x == i + 1 # the snapshot
+    }
+    m := churn()
+    assert ps[0].x == 10 + m and ps[1].x == 20 + m and ps[1].name == "b!"
+}
+
+test "a reference element is the reference: a write through it reaches the referent" {
+    a := P(1, $"a")
+    b := P(2, $"b")
+    refs := Array<P&>[a, b]
+    total I64 = 0
+    for r in refs: total += r.x
+    assert total == 3
+    ws := Vec<Link>()
+    ws.Push(Link(1, a))
+    ws.Push(Link(2, b))
+    for l in ws: l.to.x += l.n * churn()
+    n := churn()
+    assert a.x == 1 + n and b.x == 2 + 2 * n
+}
+
+type Node struct(v I64, self mut Node?&) {
+    v
+    self
+}
+
+test "a write through a held reference to the very slot: the name is the snapshot, the slot changes" {
+    a := Array<Node>[Node(1, null), Node(2, null)]
+    a[0].self ~ a[0]
+    a[1].self ~ a[0]    # the other slot
+    seen I64 = 0
+    for x in a {
+        x.self!.v += 10
+        seen = seen * 100 + x.v
+    }
+    assert churn() > 0
+    assert seen == 102 and a[0].v == 21 and a[1].v == 2
+}
+
+test "rows are copies: the index form writes them" {
+    m := [[1, 2], [3, 4]]
+    rows mut Array<Array<I64>>& = m
+    for i, r in rows {
+        r[0] = 9            # the copy, read after
+        rows[i][1] = r[0] + churn()
+    }
+    n := churn()
+    assert m[0][0] == 1 and m[1][0] == 3 and m[0][1] == 9 + n and m[1][1] == 9 + n
+}
+
+fn snapshot() I64 {
+    a := Array<P>[P(1, "a"), P(2, "b")]
+    w mut Array<P>& = a
+    s I64 = 0
+    for i, p in w {
+        w[i].x = p.x * 7
+        s = s * 10 + p.x
+    }
+    return s * 100 + a[0].x + a[1].x
+}
+
+# decided while compiling (S18c): the evaluator walks values as the build does
+assert snapshot() == 1221
+Snapshot I64 = snapshot()
+
+test "the baked global agrees" {
+    assert Snapshot == 1221 and snapshot() == 1221
+}
+
+type Named struct(n I64, name String, me mut Named?&) {
+    n
+    name
+    me
+}
+
+test "an element holding text, written through its own reference: the name keeps what the slot held" {
+    a := Array<Named>[Named(1, $"one", null), Named(2, $"two", null)]
+    a[0].me ~ a[0]
+    a[1].me ~ a[1]
+    for x in a {
+        was := $x.name
+        x.me!.name = $x.name + "!" + $churn()
+        x.me!.n += 10
+        assert x.name == was and x.n < 10
+    }
+    n := churn()
+    assert a[0].name == "one!" + $n and a[1].name == "two!" + $n and a[0].n == 11 and a[1].n == 12
+}
+
+fn selfSlot() I64 {
+    a := Array<Node>[Node(1, null), Node(2, null)]
+    a[0].self ~ a[0]
+    a[1].self ~ a[0]
+    seen I64 = 0
+    for x in a {
+        x.self!.v += 10
+        seen = seen * 100 + x.v
+    }
+    return seen * 1000 + a[0].v * 10 + a[1].v
+}
+
+# the evaluator snapshots the element as the build does
+assert selfSlot() == 102212
+SelfSlot I64 = selfSlot()
+
+test "the self-slot snapshot, baked, agrees" {
+    assert SelfSlot == 102212 and selfSlot() == 102212
+}
+
+# a walk's name and a match binding of a value owning storage and holding a reference beside it are copies of their own
+# (S9a, S13b, O25h: the copy's references stay where the element's are, its own storage is its block): growing the
+# name's Vec grows the copy, never the element's or the payload's, whose text reads back after a churn
+type Tagged struct(v Vec<String>, tag String&) {
+    v
+    tag
+}
+
+type Held enum {
+    Some(t Tagged)
+    None
+}
+
+fn grownCopies() I64 {
+    label := $"tag" + $churn()
+    rows := Array<Tagged>[Tagged(Vec<String>[$"a0", $"a1"], label), Tagged(Vec<String>[$"b0"], label)]
+    n I64 = 0
+    for row in rows {
+        for i in range 50: row.v.Push($"x" + $i)
+        n += row.v.Len()
+    }
+    h := Held.Some(Tagged(Vec<String>[$"c0"], label))
+    match h {
+        case Held.Some(x) {
+            for i in range 50: x.v.Push($"y" + $i)
+            n += x.v.Len() * 10
+        }
+        case _ { }
+    }
+    c := churn()
+    n = n * 10 + rows[0].v.Len() + rows[1].v.Len()
+    if rows[0].v[1] != "a1" or rows[1].v[0] != "b0" or rows[1].tag != "tag" + $c: return -1
+    match h {
+        case Held.Some(x) { if x.v.Len() != 1 or x.v[0] != "c0" or x.tag != rows[0].tag: return -2 }
+        case _ { return -3 }
+    }
+    return n
+}
+
+# the evaluator copies as the build does
+assert grownCopies() == 6133
+GrownCopies I64 = grownCopies()
+
+test "a walk's name and a binding holding a reference beside their own storage are copies" {
+    assert GrownCopies == 6133 and grownCopies() == 6133
+}
+
+# A struct built from a walk's name and kept: the instance views the element's text where nothing could tell (D9h), but
+# where early freeing builds it in a region of its own and lets go of it at each turn's end, it is a copy made there -
+# never a view of the array's storage released as the local's own (`Label(String(x))` over `["i", "n"]` crashed in
+# __olang_region_settle_in in a build; checks' d9hwalkctorfree builds and runs it)
+type Label struct(Name String) {
+    Name
+    W I64 = 0
+}
+
+fn keptLabels() String {
+    ns := Vec<Label>()
+    for x in ["i", "n"] {
+        nm := Label(String(x))
+        ns.Push(nm)
+    }
+    ws := Vec<String>()
+    ws.Push($"w" + $churn())
+    ws.Push($"v" + $churn())
+    for x in ws {
+        nm := Label(x)
+        ns.Push(nm)
+    }
+    for x in ws {
+        y := x
+        nm := Label(y)
+        if nm.Name.Len() == 0: return "empty"
+    }
+    one := ws[0]
+    nm := Label(one)
+    c := churn()
+    return ns[0].Name + ns[1].Name + $ns.Len() + nm.Name + $c + ws[1]
+}
+
+test "a struct built from a walk's name, kept or dropped each turn, holds its own copy of the text" {
+    assert keptLabels() == "in4w590590v590"
+}

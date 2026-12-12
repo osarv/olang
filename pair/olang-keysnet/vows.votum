@@ -1,0 +1,10 @@
+votum 1
+import "crypto.votum"
+import "net.votum"
+import "flows.votum"
+
+# olang keys and network code (retrofit slice 1): std/sha256, std/chacha, x25519, ed25519, tls,
+# http, http1, https. Written blind, from requirements.md and the modules' documentation only.
+# Rn names the requirement a promise comes from. Owned by the spec side: never edited by the code side.
+# Split per area so each file can be checked on its own: crypto.votum (the four crypto modules),
+# net.votum (tls, http, http1, https), flows.votum (data flow of keys and secrets, program-wide).

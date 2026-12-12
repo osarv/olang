@@ -10,7 +10,7 @@ written `import "std/name"`; a module is one file, and a directory only groups f
 | `io.olang` | file descriptors, `Print`/`Println`, `Show` (a value written with its place and given back), buffered `Writer`, `Lines`, buffered `Reader` (`Line`, `Word`, `Next<T>`, `Bytes`, `All`) |
 | `os.olang` | arguments, environment, files and directories, `Exec`/`Start` without a shell, `Exit` |
 | `filepath.olang` | path text: `Dir`, `Base`, `Ext`, `Join`, `Clean`, `Rel` |
-| `time.olang` | monotonic and wall clocks, `Duration` and `Sleep`, `Date` with RFC 3339 `Format`/`Parse`, `After`'s timers, and `Virtual(f)` - a virtual clock for tests |
+| `time.olang` | monotonic and wall clocks, `Duration` and `Sleep`, `Date` with RFC 3339 `Format`/`Parse`, the local zone (`LocalOffset`, `Date.Local`), `After`'s timers, and `Virtual(f)` - a virtual clock for tests |
 | `rand.olang` | seeded xoshiro256** generator; draws over arrays: `Normals`, `Uniforms`, `Choice`, `Choices`, `Sample`, `Shuffle` |
 | `list.olang` | `List<T>`: a growable sequence that never moves what it stores (chunks doubling in size) - for when a `Vec`'s growth copying its elements is what is to be avoided; `list.List.Of(a)`, `list.List.FromIter(it)`, `list.Error`, `list.Iter` |
 | `set.olang`, `deque.olang`, `heap.olang` | `Set<T>` over Map, a double-ended ring `Deque<T>`, a binary `Heap<T>` ordered by a function |
@@ -22,18 +22,33 @@ written `import "std/name"`; a module is one file, and a directory only groups f
 | `stats.olang` | mean, variance, percentiles, histograms (sums, minima and maxima are the arrays' own, E39); `Bins(a, k)` - k equal bins over the values, counts and edges |
 | `frame.olang` | data frames: tables of records as `ColumnVec<R>` (T7e) - `Read`/`ReadJson` (CSV, JSON), `Csv`/`Json`, `Head`, `Tail`, `Filter`, `SortBy`/`SortByDescending`, `GroupBy` (a `Group<K, V>` per key: count, sum, mean, min, max), `Join` (`Joined<L, R>`), `Describe` (a `Summary` per number column), `Table` (aligned text); a notebook shows a table as HTML |
 | `plot.olang` | SVG charts: `p := plot.Plot(title = "T")`, `try p.Line(xs, ys, name = "a")`, `Scatter`, `Histogram(v, bins = 10)`, `Heatmap(cells, columns)`, `XRange`/`YRange`; `p.Svg()`, `try p.Save("a.svg")`, `try p.Show()` (temp file, default viewer); shows inline in Jupyter (`Display`) |
+| `tile.olang` | `tile.AddDot(c, cld, rows, cols, a, ald, depth, b)`: `C += A . B` with BF16 operands summed in F32 (B in E39's pair layout), rows and columns multiples of 16, depth of 32 (`tile.Error.Shape`) - AMX's tdpbf16ps where the target has it, the same bits everywhere (SPEC E39a) |
 | `arith.olang` | arithmetic that fails instead of wrapping: `try arith.Add(a, b)`, `Sub`, `Mul`, `Div`, `Rem`, `Neg`, shifts, `Pow`, and `Checked<T>` whose operators are these - `arith.Error`; `Saturating<T>`, an integer whose operators clamp at its limits instead of wrapping |
 | `utf8.olang` | Unicode code points: `Rune`, `Decode`/`Encode`, `Valid`, `Count`, `Runes` |
 | `base64.olang`, `hex.olang` | RFC 4648 base64 (standard and URL-safe) and hex, strict decoding |
+| `image.olang`, `imgdecode.olang` | `image.Image` (Width, Height, Channels 1/3/4, row-major 8-bit Pixels) and `image.Format.Of(bytes)`, which tells PNG from JPEG by the first bytes; `try imgdecode.Decode(bytes)` picks the decoder; `imgdecode.Error` |
+| `png.olang` | PNG decoding: `try png.Decode(bytes)` - every colour type, bit depths 1/2/4/8/16 (16 reduced to 8), all filters, Adam7, CRCs checked, tRNS ignored; `png.Error` |
+| `jpeg.olang` | JPEG decoding: `try jpeg.Decode(bytes)` - baseline and progressive Huffman, any sampling up to 4, restart intervals, greyscale, libjpeg's IDCT, fancy upsampling and YCbCr formula (pixels match libjpeg); arithmetic, 12-bit and CMYK are `jpeg.Error.Unsupported` |
+| `wav.olang` | RIFF WAVE audio: read PCM 8/16/24/32-bit and float 32/64 (incl. extensible) to interleaved F32, write 16-bit PCM or 32-bit float |
+| `uuid.olang` | UUIDs (RFC 9562): version 4 random and version 7 time-ordered, canonical text, strict Parse |
 | `sha256.olang`, `crc32.olang` | the SHA-256 digest (`Sum`, `Hex`, a streaming `Hasher`, `Hmac`) and the IEEE CRC-32 |
+| `sha512.olang`, `sha1.olang` | the SHA-512 and SHA-1 digests (`Sum`, `Hex`, a streaming `Hasher`, `Hmac`, as sha256); SHA-1 is broken for collision resistance, kept for protocols that fix it (WebSocket, git) |
+| `chacha.olang` | ChaCha20-Poly1305 authenticated encryption (RFC 8439 `Seal`/`Open`) and XChaCha20-Poly1305 (`XSeal`/`XOpen`), constant time |
+| `subtle.olang` | constant-time `Equal` and `IsZero` for tags and secrets |
+| `curve25519.olang`, `x25519.olang`, `ed25519.olang` | the GF(2^255 - 19) field, X25519 key agreement (RFC 7748) and Ed25519 signatures (RFC 8032), constant time on secrets |
+| `flate.olang` | DEFLATE both ways (`Deflate(data, level = 6)`, `try Inflate(data)`: LZ77 with hash chains, dynamic Huffman, stored blocks when smaller), the zlib container (`Zlib`, `try Unzlib`, `Adler32`) and gzip (`Gzip`, `try Gunzip`, every member, CRC-32 checked); `flate.Error` |
+| `zip.olang` | .zip archives in memory: `zip.Write(entries, level = 6)`, `try zip.Read(bytes)` - stored and deflate entries, CRC-32 checked, UTF-8 names, `time.Date` modification times, no zip64 or encryption; `zip.Error` |
 | `flags.olang` | command-line flags declared with types, defaults and help, or read from a struct's parameters (`Read<T>`, `@flags.Help`, `@flags.Short`); `--help` text; `flags.Error` |
 | `regex.olang` | RE2-style regular expressions, linear time (a lazy DFA and a Pike VM): `Compile`, `Matches`, `Find`, `FindAll`, `Replace`, `Split`, groups |
 | `json.olang` | JSON parse into an immutable tree, and encode; `Encode`/`Decode<T>` of any value by reflection, keys by a `Naming` policy, `@json.Key`, `@json.Skip` |
 | `csv.olang` | RFC 4180 records, read and written; structs as records (`Encode`, `Decode<T>`, `@csv.Column`, `@csv.Skip`) |
-| `net.olang` | blocking TCP (`Listen`, `Accept`, `Dial`, `Conn`) and UDP sockets, IPv4 and IPv6 addresses, names resolved (`Lookup`, `Resolve`), `net.Error`; `Readable` waits on several descriptors at once |
-| `tls.olang` | a verified TLS client session over a TCP one (`tls.Conn.Dial(host, port)`, `Read`, `Write`, `SetTimeout`), through OpenSSL; opt-in - only a program importing it links libssl and libcrypto; `tls.Error` |
+| `net.olang` | blocking TCP (`Listen`, `Accept`, `Dial`, `Conn`), unix domain sockets (`Listener.ListenUnix`, `Conn.DialUnix`, `RemoveUnix`; Linux and macOS) and UDP sockets, IPv4 and IPv6 addresses, names resolved (`Lookup`, `Resolve`), `net.Error`; `Readable` waits on several descriptors at once; the C library's sockets, Winsock's on Windows |
+| `tls.olang` | a verified TLS client session over a TCP one (`tls.Conn.Dial(host, port)`, or pinned to a certificate's SHA-256 fingerprint with `pin`, learned on first use by `DialToLearn` and `Fingerprint()`, `Read`, `Write`, `SetTimeout`), through OpenSSL, on Windows through Schannel; opt-in - only a program importing it links libssl and libcrypto (secur32 and crypt32 on Windows); `tls.Error` |
 | `zmtp.olang` | ZeroMQ's wire protocol (ZMTP 3.0, NULL mechanism) over TCP, no libzmq: a `Socket` per connection (`Accept`, `Dial`, `Send`, `Recv`) - what the Jupyter kernel speaks (B23) |
 | `http.olang` | requests by running `curl` |
+| `http1.olang` | HTTP/1.1 over `std/net`, no curl: `Request`/`Response` with header fields (`Header`, `Set`, case-insensitive), `Parse`/`ParseHead`/`Format` with head and body limits, `Dechunk`/`Chunked`; a client (`Response.Get`, `Post`, `Send`; redirects, `Connection: close`, http only - https is `std/https`); `Serve(listener, handler)`, a task per connection; `http1.Error` |
+| `https.olang` | `std/http1`'s client over http and https (TLS by `std/tls`, so it links libssl): `https.Get`, `Post`, `Send`, redirects across both schemes, `ca` for a PEM bundle |
+| `url.olang` | URLs (RFC 3986): `Url.Parse` into scheme, user info, host (IPv6 unbracketed), port, path, query, fragment and `$u` back; `PortNumber` (the scheme's default), `Target`; `EscapePath`/`EscapeQuery`, `Unescape`/`UnescapeQuery`; `ParseQuery`/`EncodeQuery` (form encoding) and `Lookup`; `u.Resolve(ref)` (5.2); `url.Error` |
 | `chan.olang`, `cancel.olang` | bounded blocking channel, `Select` over two to four channels, sends (`SendOf`) and timers, cancellation tokens and deadlines |
 | `sync.olang` | `Mutex<T>` (reached only inside `With`), `RWLock<T>`, `Once` - no `Mutex<I64>`: a number is guarded by its atomic methods (`x.AtomicAdd(1)`), or kept in a struct a `Mutex` holds |
 | `fuzz.olang` | fuzz targets: `fuzz.Check(fn(data Array<U8>&) { })`, run per input by `olang test -fuzz NAME FILE` (libFuzzer; `-fuzztime`, `-sanitize`), and on every saved input in `testdata/fuzz/SLUG/` by a plain `olang test` - which also takes words naming the tests to run (`olang test FILE Target`, B7a) (B19) |

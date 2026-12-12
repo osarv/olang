@@ -62,7 +62,8 @@ type context struct(at Where, text String&) {
     text
 }
 
-# the diagnostics of one compilation. color: write the terminal's colours (ColorWanted says whether to)
+# the diagnostics of one compilation. color: write the terminal's colours (ColorWanted says whether to). Every field is
+# copied by SetFrom: a field added here is added there too
 type Diagnostics struct(Color Bool) {
     Color
     paths := Vec<String&>()
@@ -141,7 +142,7 @@ fn (d mut Diagnostics&) shown(file I64, line I64) String, I64 {
 fn (d mut Diagnostics&) lineOf(file I64, at I64) I64, I64 {
     if d.startsFrom[file] < 0 {
         d.startsFrom[file] = d.starts.Len()
-        made := source.LineStarts(d.texts[file])
+        made :~ source.LineStarts(d.texts[file])
         for s in made: d.starts.Push(I64(s))
         d.startsLen[file] = made.Len()
     }
@@ -278,10 +279,10 @@ fn (d mut Diagnostics&) Yield(rec I64) {
 fn (d mut Diagnostics&) Fatal(at Where, m diagmsg.Msg) {
     d.fatal = true
     d.fatalAt = at
-    d.fatalRule = m.Rule
-    d.fatalText = m.Text
-    d.fatalNote = m.Note
-    d.fatalHelp = m.Help
+    d.fatalRule ~ m.Rule
+    d.fatalText ~ m.Text
+    d.fatalNote ~ m.Note
+    d.fatalHelp ~ m.Help
 }
 
 # the rules about where something lives: a statement reports the first error of these (B11) - a scope found wrong is
@@ -416,18 +417,50 @@ fn (d mut Diagnostics&) Hold() I64 {
     return g
 }
 
+# drops the diagnostics numbered from to to: what a module's earlier parse said, the module parsed again (M13)
+fn (d mut Diagnostics&) DropRecords(from I64, to I64) {
+    g := d.groupParent.Len()
+    d.groupParent.Push(-1)
+    d.groupState.Push(Dropped)
+    for i in range from, to {
+        if i < d.records.Len(): d.records[i].group = g
+    }
+}
+
 # closes the group opened last
 fn (d mut Diagnostics&) EndHold() { try d.held.Pop() catch { } }
 
 # how many diagnostics have been reported, held ones included - whether a step reported one
 fn (d Diagnostics&) Count() I64 { return d.records.Len() }
 
-# how many diagnostics there are but those said only alone (ErrorAlone)
-fn (d Diagnostics&) Firm() I64 { return d.records.Len() - d.alone.Len() }
+# how many warnings interpret has said (B3e) - Forget's second mark: a check done again says its own
+fn (d Diagnostics&) WarnCount() I64 { return d.warns.Len() }
+
+# how many diagnostics there are but those said only alone (ErrorAlone) and those a branch not taken holds, which are
+# never reported (Drop) - std/os's Windows and macOS externs, unknown names in a Linux build, are no reason to judge
+# nothing more of a program (M19g's views were left unjudged in every program importing std/os)
+fn (d Diagnostics&) Firm() I64 {
+    n := d.records.Len() - d.alone.Len()
+    for i in range d.records.Len() {
+        if d.inDropped(d.records[i].group) and not (i in d.alone): n--
+    }
+    return n
+}
+
+# whether group g, or a group it is inside, was dropped: what it holds is never reported
+fn (d Diagnostics&) inDropped(group I64) Bool {
+    g := group
+    for g >= 0 and g < d.groupState.Len() {
+        if d.IsDropped(g): return true
+        g = d.groupParent[g]
+    }
+    return false
+}
 
 # forgets every diagnostic reported since Count gave mark, and the notes on them - a step done again from the start
-# (the checker's attempts, R1a)
-fn (d mut Diagnostics&) Forget(mark I64) {
+# (the checker's attempts, R1a) - and the warnings said since WarnCount gave warned
+fn (d mut Diagnostics&) Forget(mark I64, warned I64 = -1) {
+    if warned >= 0 and warned < d.warns.Len(): d.warns.Truncate(warned)
     if mark >= d.records.Len(): return
     d.records.Truncate(mark)
     k I64 = 0
@@ -491,6 +524,60 @@ fn (d mut Diagnostics&) Replay(t Taken&) {
 
 fn (t Taken&) Count() I64 { return t.records.Len() }
 
+# d made what o is, every text in it a copy of o's: a pass that reports to diagnostics of its own, made in its own scope
+# from the caller's and handed back by this as it ends, so what the pass builds - its texts and everything holding them -
+# goes with the pass rather than living as long as the caller's diagnostics (the front end's, olang.Passes.Analyze)
+fn (d mut Diagnostics&) SetFrom(o Diagnostics&) {
+    d.Color = o.Color
+    d.paths.Clear()
+    d.texts.Clear()
+    for x in o.paths: d.paths.Push($x)
+    for x in o.texts: d.texts.Push($x)
+    d.library.Clear()
+    d.starts.Clear()
+    d.startsFrom.Clear()
+    d.startsLen.Clear()
+    for b in o.library: d.library.Push(b)
+    for n in o.starts: d.starts.Push(n)
+    for n in o.startsFrom: d.startsFrom.Push(n)
+    for n in o.startsLen: d.startsLen.Push(n)
+    d.records.Clear()
+    d.notes.Clear()
+    for r in o.records: d.records.Push(record(r.at, $r.rule, $r.text, r.kind, r.group, r.oncePerLine))
+    for n in o.notes: d.notes.Push(note(n.rec, n.at, $n.text, n.help, n.plain))
+    d.groupParent.Clear()
+    d.groupState.Clear()
+    d.held.Clear()
+    for n in o.groupParent: d.groupParent.Push(n)
+    for n in o.groupState: d.groupState.Push(n)
+    for n in o.held: d.held.Push(n)
+    d.contexts.Clear()
+    for c in o.contexts: d.contexts.Push(context(c.at, $c.text))
+    d.ctxFrom = o.ctxFrom
+    d.scopeOn = o.scopeOn
+    d.scopeSeen = o.scopeSeen
+    d.yielding.Clear()
+    d.alone.Clear()
+    for n in o.yielding: d.yielding.Push(n)
+    for n in o.alone: d.alone.Push(n)
+    d.fatalAt = o.fatalAt
+    d.fatalRule ~ $o.fatalRule
+    d.fatalText ~ $o.fatalText
+    d.fatalNote ~ $o.fatalNote
+    d.fatalHelp ~ $o.fatalHelp
+    d.fatal = o.fatal
+    d.Quiet = o.Quiet
+    d.Lenient = o.Lenient
+    d.warns.Clear()
+    for r in o.warns: d.warns.Push(record(r.at, $r.rule, $r.text, r.kind, r.group, r.oncePerLine))
+    d.shownFrom.Clear()
+    d.shownPaths.Clear()
+    d.shownLines.Clear()
+    for n in o.shownFrom: d.shownFrom.Push(n)
+    for x in o.shownPaths: d.shownPaths.Push($x)
+    for n in o.shownLines: d.shownLines.Push(n)
+}
+
 # whether two takings say the same: their records' rules, texts and places, in order
 fn (t Taken&) Same(o Taken&) Bool {
     if t.records.Len() != o.records.Len() or t.notes.Len() != o.notes.Len(): return false
@@ -508,7 +595,7 @@ fn (d mut Diagnostics&) Reopen(g I64) { d.held.Push(g) }
 # an error held by no group, whatever groups are open: what ends more than the branch it is met in (a nesting limit, a
 # block left open) is reported whichever branch is taken
 fn (d mut Diagnostics&) ErrorUnheld(at Where, m diagmsg.Msg) I64 {
-    saved := d.held.ToArray()
+    saved :~ d.held.ToArray()
     d.held.Clear()
     rec := d.report(at, m, false)
     for g in saved: d.held.Push(g)
@@ -571,7 +658,7 @@ fn ColorWanted() Bool {
 }
 
 fn termAllowsColor() Bool {
-    term := try os.Env("TERM") catch { return false }
+    term :~ try os.Env("TERM") catch { return false }
     return term != "dumb"
 }
 
@@ -649,7 +736,7 @@ fn (d mut Diagnostics&) written() Array<I64> {
             next++
         }
     }
-    order := keep.ToArray()
+    order :~ keep.ToArray()
     order.Sort(fn(a I64, b I64) Bool {
         if rank[file[a] + 1] != rank[file[b] + 1]: return rank[file[a] + 1] < rank[file[b] + 1]
         if line[a] != line[b]: return line[a] < line[b]
@@ -864,7 +951,7 @@ fn (d mut Diagnostics&) putExcerpt(b mut StringBuilder&, at Where) {
         }
         case _ { return }
     }
-    text := d.texts[f]
+    text :~ d.texts[f]
     line, lineStart := d.lineOf(f, start)
     lineEnd := start
     for lineEnd < text.Len() and text[lineEnd] != '\n': lineEnd++
@@ -907,12 +994,12 @@ fn (d mut Diagnostics&) putExcerpt(b mut StringBuilder&, at Where) {
 
 # the specification beside the compiler - found from where the compiler itself is, as the standard library is (B3)
 fn SpecPath() String& {
-    exe := try os.ReadLink("/proc/self/exe") catch { return "SPEC.md" }
+    exe :~ try os.Executable() catch { return "SPEC.md" }
     slash := try exe.FindLast("/") catch { return "SPEC.md" }
     return $exe[:slash] + "/../SPEC.md"
 }
 
-# the section sign, which olang source (ASCII, L1) cannot write: U+00A7 in UTF-8
+# the section sign: U+00A7 in UTF-8, built from its bytes
 fn section() String {
     b := StringBuilder()
     b.PushChar(Char(194))
@@ -922,7 +1009,7 @@ fn section() String {
 
 # the rule a line defines - "**B1.**", "- **O25a.**", "**T6b (a title).**" - or "" when it defines none
 fn ruleIdAt(line String&) String& {
-    l := line[2:] if line.StartsWith("- ") else line[:]
+    l :~ line[2:] if line.StartsWith("- ") else line[:]
     if l.Len() < 4 or not l.StartsWith("**") or not l[2].IsUpper() or not l[3].IsDigit(): return line[0:0]
     p I64 = 3
     for p < l.Len() and l[p].IsDigit(): p++
@@ -944,19 +1031,19 @@ fn Explain(spec String&, rule String&) String ? {
     for i, c in rule { want.PushChar(c.ToUpper() if i == 0 else c) }
     wanted := want.ToString()
     out := StringBuilder()
-    heading := spec[0:0]
+    heading :~ spec[0:0]
     inside, found := false, false
     blanks I64 = 0
-    rest := spec[:]
+    rest :~ spec[:]
     for rest.Len() > 0 {
         nl := try rest.FindByte('\n') catch default (rest.Len() - 1)
-        line := rest[:nl + 1]
-        rest = rest[nl + 1:]
-        id := ruleIdAt(line)
+        line :~ rest[:nl + 1]
+        rest ~ rest[nl + 1:]
+        id :~ ruleIdAt(line)
         head := line[0] == '#'
         if inside and (id.Len() > 0 or head): break
         if head {
-            heading = line
+            heading ~ line
             continue
         }
         if not inside and id == wanted {
@@ -995,6 +1082,14 @@ test "a span is written as path:line:col, with its line and a caret under it" {
     d.Error(Where.Span(f, 26, 29), msgs.Expected("I32", msgs.Tok("1.5")))
     assert d.Render() == "a.olang:2:13: error: expected I32, found '1.5'\n    2 |     x I32 = 1.5\n      |             ^~~\n"
     assert d.Summary() == "compilation failed with 1 error\n"
+}
+
+test "on a line holding UTF-8 text the column counts bytes and the caret stands under the token (B11, L1)" {
+    src := "s := \"påö\" + zz\n"
+    d := Diagnostics(false)
+    f := d.AddFile("u.olang", src)
+    d.Error(Where.Span(f, 15, 17), msgs.Expected("a name", msgs.Tok("zz")))
+    assert d.Render() == "u.olang:1:16: error: expected a name, found 'zz'\n    1 | s := \"påö\" + zz\n      |              ^~\n"
 }
 
 test "a rule is written in brackets, and an error with no rule has none" {

@@ -13,7 +13,10 @@ import "msgs"
 import "diagmsg"
 
 import unistd "unistd.h"
-import utsname "sys/utsname.h"
+# B12f: no uname(2) on Windows, where Host names the one machine the target builds for
+if TargetOs != "windows" {
+    import utsname "sys/utsname.h"
+}
 
 # a resolved target. Triple is LLVM's, as clang normalizes it; Arch and Os the build constants TargetArch and TargetOs;
 # Cpu TargetCpu, the CPU clang resolved the spec to; Attrs what every generated function carries - CPU, features and
@@ -30,6 +33,131 @@ type Target struct() {
     VectorBits I64 = 0
     Fma Bool = false
     Foreign Bool = false
+    # E39, B12c: the processor has vdpbf16ps (avx512bf16, turned off in Attrs as IEEE-unsafe) - the BF16 pair dot's
+    # instruction, written by the compiler where it means it
+    PairDot Bool = false
+    # tile.AddDot: the processor has AMX's BF16 tile product (amx-bf16, amx-tile) - the runtime's __olang_tile_bf16 runs
+    # it there (runtime.Ir) and computes nothing elsewhere, where std/tile computes the same itself
+    TileDot Bool = false
+    # B12e: Android - its API level (29 and up) and the NDK's clang, which builds for it with the NDK's linker and
+    # sysroot; "" for every other target, built with the build's own clang
+    Api I64 = 0
+    Clang String& = ""
+}
+
+# B12e: the API level "-target aarch64-linux-android" builds for, where the triple names none: Android 10, the first
+# whose C library (bionic) has ELF thread-local storage, which the runtime uses
+AndroidApi I64 = 29
+
+# B12e: the Android NDK's directory - ANDROID_NDK_HOME, else ANDROID_NDK_ROOT - and its clang ("" where neither names a
+# directory holding one)
+fn NdkClang() String {
+    for name in Array<String&>["ANDROID_NDK_HOME", "ANDROID_NDK_ROOT"] {
+        dir :~ try os.Env(name) catch default ""
+        if dir == "": continue
+        clang := $dir + "/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
+        if executable(clang): return clang
+    }
+    return ""
+}
+
+# B12e: the API level an Android triple's operating system part names ("linux-android" 29, "linux-android35" 35), 0
+# where it is not Android's, -1 where the level is not a number
+fn androidLevel(triple String&) I64 {
+    at := try triple.Find("-linux-android") catch default -1
+    if at < 0: return 0
+    digits :~ triple[at + 14:]
+    if digits == "": return AndroidApi
+    level I64 = 0
+    for ch in digits {
+        if ch < '0' or ch > '9': return -1
+        level = level * 10 + I64(ch - '0')
+    }
+    return level
+}
+
+# B12g: whether a triple's operating system part names macOS: aarch64-macos, arm64-apple-macos, arm64-apple-macos14,
+# aarch64-apple-darwin, arm64-apple-macosx11.0.0 (Apple's own C library, libSystem, on Apple silicon)
+fn macosTriple(triple String&) Bool {
+    for part in Array<String&>["-macos", "-macosx", "-darwin"] {
+        at := try triple.Find(part) catch default -1
+        if at < 0: continue
+        if versionOnly(triple[at + part.Len():]): return true
+    }
+    return false
+}
+
+# whether text is a version alone (digits and dots), or nothing
+fn versionOnly(text String&) Bool {
+    for ch in text {
+        if (ch < '0' or ch > '9') and ch != '.': return false
+    }
+    return true
+}
+
+# B12g: the oldest macOS a program built for Apple silicon runs on: macOS 11, the first that runs on it
+MacosVersion := "11.0.0"
+
+# B12g: the symbols every object built for macOS reaches otherwise than it names them, and what it reaches instead:
+# glibc's standard streams are libSystem's __stdinp, __stdoutp and __stderrp, and each call taking or waiting on a
+# lock goes through the runtime's macOS part (std/runtime/macos.ll), which signs a lock still all zero first
+MacSymFrom := Array<String&>["stdin", "stdout", "stderr", "pthread_mutex_lock", "pthread_mutex_trylock", "pthread_cond_wait"
+    "pthread_cond_timedwait", "pthread_cond_signal", "pthread_cond_broadcast", "pthread_rwlock_rdlock", "pthread_rwlock_wrlock"
+    "pthread_rwlock_tryrdlock", "pthread_rwlock_trywrlock"]
+MacSymTo := Array<String&>["__stdinp", "__stdoutp", "__stderrp", "__olang_mac_mutex_lock", "__olang_mac_mutex_trylock"
+    "__olang_mac_cond_wait", "__olang_mac_cond_timedwait", "__olang_mac_cond_signal", "__olang_mac_cond_broadcast"
+    "__olang_mac_rwlock_rdlock", "__olang_mac_rwlock_wrlock", "__olang_mac_rwlock_tryrdlock", "__olang_mac_rwlock_trywrlock"]
+
+# B12g: ir with each of MacSymFrom's symbols, written @NAME and not continued by a name's character, as MacSymTo's
+fn MacosRenames(ir String&) String {
+    if not ir.Contains("@pthread_") and not ir.Contains("@std"): return $ir
+    b := StringBuilder()
+    from I64 = 0      # the start of what is copied as it is
+    n := ir.Len()
+    i I64 = 0
+    for i < n {
+        if ir[i] == '"' {
+            # a quoted name or a text constant (c"..."): its quote is escaped as \22 inside, and nothing in it is renamed
+            i++
+            for i < n and ir[i] != '"': i++
+            i++
+            continue
+        }
+        if ir[i] != '@' {
+            i++
+            continue
+        }
+        j := i + 1
+        for j < n and nameChar(ir[j]): j++
+        for m, sym in MacSymFrom {
+            if not sameAt(ir, i + 1, j, sym): continue
+            b.Push(ir[from:i + 1])
+            b.Push(MacSymTo[m])
+            from = j
+        }
+        i = j
+    }
+    b.Push(ir[from:])
+    return b.ToString()
+}
+
+# whether ir's bytes from at to end are name's
+fn sameAt(ir String&, at I64, end I64, name String&) Bool {
+    if end - at != name.Len(): return false
+    for k in range name.Len() {
+        if ir[at + k] != name[k]: return false
+    }
+    return true
+}
+
+fn nameChar(c U8) Bool {
+    return (c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z') or (c >= '0' and c <= '9') or c == '_' or c == '.' or c == '$'
+}
+
+# B12f: whether a triple's operating system part names Windows with mingw-w64's C runtime: x86_64-windows,
+# x86_64-windows-gnu, x86_64-w64-windows-gnu, x86_64-w64-mingw32 (MSVC's own C runtime, "-windows-msvc", is not built for)
+fn windowsTriple(triple String&) Bool {
+    return triple.EndsWith("-windows") or triple.EndsWith("-windows-gnu") or triple.EndsWith("-mingw32")
 }
 
 # a target that could not be resolved - its diagnostic said
@@ -59,9 +187,16 @@ fn archIndex(a String&) I64 {
 
 # the operating system (lowercase) and the architecture this machine runs, as uname(2) names them: "linux", "x86_64"
 fn Host() String, String {
-    u utsname.utsname
-    if utsname.uname(u) != 0: return "unknown", "unknown"
-    return cField(u.sysname).ToLower(), cField(u.machine)
+    if TargetOs == "windows" {
+        return "windows", "x86_64"
+    } else {
+        u utsname.utsname
+        if utsname.uname(u) != 0: return "unknown", "unknown"
+        sys := cField(u.sysname).ToLower()
+        arch := cField(u.machine)
+        # B12g: a Mac's uname says "Darwin" and "arm64", which olang names macos and aarch64
+        return ("macos" if sys == "darwin" else sys), ("aarch64" if arch == "arm64" else arch)
+    }
 }
 
 # the NUL-terminated text of one of utsname's fields
@@ -78,9 +213,9 @@ fn cField(buf Array<U8>&) String {
 # release bundles beside the compiler (its directory's "../llvm/bin/clang"); else the newest of clang-20, clang-19,
 # clang-18 and clang found on PATH, by name (os.Exec looks it up the same way); "" when there is none
 fn FindClang() String {
-    env := try os.Env("OLANG_CLANG") catch default ""
+    env :~ try os.Env("OLANG_CLANG") catch default ""
     if env != "" { return $env if executable(env) else "" }
-    exe := try os.ReadLink("/proc/self/exe") catch default ""
+    exe :~ try os.ReadLink("/proc/self/exe") catch default ""
     slash := try exe.FindLast("/") catch default -1
     if slash >= 0 {
         bundled := $exe[:slash] + "/../llvm/bin/clang"
@@ -107,12 +242,32 @@ fn executable(name String&) Bool { return whereIs(name) != "" }
 # the file a command's name runs - a path, or a name found on PATH as the system finds it - "" where there is none
 # this process may run
 fn whereIs(name String&) String {
+    if TargetOs == "windows": return whereIsWindows(name)
     if name.Contains("/") { return $name if unistd.access($name + "\0", unistd.X_OK) == 0 else "" }
-    path := try os.Env("PATH") catch default ""
-    dirs := path if path != "" else "/usr/local/bin:/usr/bin:/bin"
+    path :~ try os.Env("PATH") catch default ""
+    dirs :~ path if path != "" else "/usr/local/bin:/usr/bin:/bin"
     for dir in dirs.Split(":") {
         cand := $dir + "/" + $name if dir != "" else $name
         if unistd.access($cand + "\0", unistd.X_OK) == 0: return cand
+    }
+    return ""
+}
+
+# B12f: on Windows PATH's directories are joined by ";", a program's file ends in ".exe" when its name does not say
+# so, a path may be written with "\\" or "/", and access(2) knows no X_OK (MSVCRT refuses it), so being there is enough
+fn whereIsWindows(name String&) String {
+    exts := Array<String&>[".exe", ""]
+    if name.Contains("/") or name.Contains("\\") {
+        for ext in exts { if unistd.access($name + ext + "\0", 0) == 0: return $name + ext }
+        return ""
+    }
+    path :~ try os.Env("PATH") catch default ""
+    for dir in path.Split(";") {
+        if dir == "": continue
+        for ext in exts {
+            cand := $dir + "\\" + $name + ext
+            if unistd.access($cand + "\0", 0) == 0: return cand
+        }
     }
     return ""
 }
@@ -123,13 +278,25 @@ fn whereIs(name String&) String {
 # installed where the distribution puts one (Debian's /usr/aarch64-linux-gnu) by itself
 fn Sysroot() String { return try os.Env("OLANG_SYSROOT") catch default "" }
 
+# B12g: the macOS SDK a build for macOS reads its C headers from and links against (usr/include, usr/lib/libSystem.tbd):
+# OLANG_SYSROOT where it names one, else the SDK Xcode's command-line tools have (xcrun --show-sdk-path), "" where there
+# is none
+fn MacosSdk() String {
+    root := Sysroot()
+    if root != "": return root if os.IsDir($root + "/usr/include") else ""
+    if whereIs("xcrun") == "": return ""
+    out := try os.Output.Exec("xcrun", "--show-sdk-path") catch os.Error { return "" }
+    if out.Status != 0: return ""
+    return String(out.Stdout.TrimEnd())
+}
+
 # how a program built for t is run here: nothing before it for this machine's; for another architecture an emulator -
 # OLANG_EMULATOR (a command, its words split at spaces), else qemu-ARCH or qemu-ARCH-static found on PATH, told where the
 # architecture's C library is (OLANG_SYSROOT, else /usr/ARCH-linux-gnu where that exists). Fails where there is none
 fn (t Target&) Runner() Array<String&> ? Bad {
     out Vec<String&>
     if not t.Foreign: return out.ToArray()
-    env := try os.Env("OLANG_EMULATOR") catch default ""
+    env :~ try os.Env("OLANG_EMULATOR") catch default ""
     if env != "" {
         for w in env.Split(" ") {
             if w != "": out.Push(w)
@@ -138,10 +305,13 @@ fn (t Target&) Runner() Array<String&> ? Bad {
         out[0] = whereIs(out[0]) # run by its path: the program is put in this process's place by it
         return out.ToArray()
     }
+    if t.Os == "windows": return try wine()
     for name in Array<String&>[$"qemu-" + $t.Arch, $"qemu-" + $t.Arch + "-static"] {
         at := whereIs(name)
         if at == "": continue
         out.Push(at)
+        # B12e: an Android program run here is linked statically (bionic's loader is not here): nothing to point at
+        if t.Os == "android": return out.ToArray()
         root := Sysroot()
         if root == "" and os.IsDir($"/usr/" + $t.Arch + "-linux-gnu"): root = $"/usr/" + $t.Arch + "-linux-gnu"
         if root != "" {
@@ -149,6 +319,19 @@ fn (t Target&) Runner() Array<String&> ? Bad {
             out.Push(root)
         }
         return out.ToArray()
+    }
+    error Bad.Target
+}
+
+# B12f: Wine running a Windows program here - wine64 on PATH, else Debian's /usr/lib/wine/wine64, else wine - through env,
+# which quiets Wine's own notes (WINEDEBUG=-all) so the program's standard error is its own
+fn wine() Array<String&> ? Bad {
+    for name in Array<String&>["wine64", "/usr/lib/wine/wine64", "wine"] {
+        at := whereIs(name)
+        if at == "": continue
+        envAt := whereIs("env")
+        if envAt == "": return Array<String&>[at]
+        return Array<String&>[envAt, "WINEDEBUG=-all", at]
     }
     error Bad.Target
 }
@@ -168,7 +351,7 @@ fn Target.Resolve(spec String&, clang String&, interpreting Bool, d mut diag.Dia
 fn Target.ResolveOn(spec String&, clang String&, interpreting Bool, hostOs String&, hostArch String&
     d mut diag.Diagnostics&, here String& = "") Target ? Bad {
     t := Target()
-    t.Spec = spec
+    t.Spec ~ spec
     # a triple begins with an architecture and a '-'; anything else is a CPU of this machine's architecture
     triple String& = ""
     cpu String& = spec
@@ -176,13 +359,35 @@ fn Target.ResolveOn(spec String&, clang String&, interpreting Bool, hostOs Strin
     ai I64 = -1
     dash := try spec.FindByte('-') catch default -1
     if dash >= 0: ai = archIndex(spec[:dash])
+    # B12g: Apple's name for the architecture, in its own triples
+    if dash >= 0 and spec[:dash] == "arm64": ai = archIndex("aarch64")
     if ai >= 0 {
         colon := try spec.FindByte(':') catch default -1
-        triple = $spec[:colon] if colon >= 0 else $spec
+        triple ~ $spec[:colon] if colon >= 0 else $spec
         hasCpu = colon >= 0
-        cpu = $spec[colon + 1:] if colon >= 0 else ""
-        # the operating system part: Linux with the GNU C library, the one whose facts the runtime knows
-        if not (triple.Len() > 10 and triple.EndsWith("-linux-gnu")): try refuse(d, msgs.TargetUnsupported(spec))
+        cpu ~ $spec[colon + 1:] if colon >= 0 else ""
+        # the operating system part: Linux with the GNU C library, or Android's bionic on aarch64 (B12e) - the C
+        # libraries whose facts the runtime knows
+        t.Api = androidLevel(triple)
+        if t.Api != 0 {
+            if Archs[ai] != "aarch64": try refuse(d, msgs.TargetUnsupported(spec))
+            if t.Api < AndroidApi: try refuse(d, msgs.TargetAndroidApi(spec))
+            at := try triple.Find("-linux-android") catch default 0
+            triple ~ $triple[:at] + "-linux-android" + $t.Api
+            t.Os ~ "android"
+        } else if windowsTriple(triple) {
+            # B12f: Windows on x86-64, with mingw-w64's C runtime and import libraries - one triple however it is spelled
+            if Archs[ai] != "x86_64": try refuse(d, msgs.TargetUnsupported(spec))
+            triple ~ "x86_64-w64-windows-gnu"
+            t.Os ~ "windows"
+        } else if macosTriple(triple) {
+            # B12g: macOS on Apple silicon, with the SDK's headers and libSystem - one triple however it is spelled
+            if Archs[ai] != "aarch64": try refuse(d, msgs.TargetUnsupported(spec))
+            triple ~ $"arm64-apple-macosx" + $MacosVersion
+            t.Os ~ "macos"
+        } else if not (triple.Len() > 10 and triple.EndsWith("-linux-gnu")) {
+            try refuse(d, msgs.TargetUnsupported(spec))
+        }
         if hasCpu and (cpu == "" or cpu.Contains(":")): try refuse(d, msgs.TargetUnknown(spec))
     } else {
         # a triple for an architecture olang does not build for, rather than a CPU
@@ -192,30 +397,45 @@ fn Target.ResolveOn(spec String&, clang String&, interpreting Bool, hostOs Strin
         if spec.Contains(":") or spec == "": try refuse(d, msgs.TargetUnknown(spec))
         ai = archIndex(hostArch)
         if ai < 0: try refuse(d, msgs.TargetUnsupported(hostArch))
+        if hostOs == "macos": t.Os ~ "macos"     # B12g: a CPU of this Mac, or native
+        if hostOs == "windows": t.Os ~ "windows" # B12f: a CPU of this Windows machine, or native
     }
-    t.Arch = $Archs[ai]
-    t.Foreign = Archs[ai] != hostArch or hostOs != "linux"
+    t.Arch ~ $Archs[ai]
+    # this machine is Linux, a Mac (B12g) or Windows (B12f, where olang's own programs run: Votum's analyzer reads
+    # olang there); every other system's programs are another machine's
+    t.Foreign = Archs[ai] != hostArch or t.Os != hostOs or (hostOs != "linux" and hostOs != "macos" and hostOs != "windows")
+    # B12g: the macOS SDK every build for macOS compiles and links against
+    if t.Os == "macos" and MacosSdk() == "": try refuse(d, msgs.TargetNoSdk(spec))
     # a triple naming this machine's architecture and system is this machine, with the triple's baseline CPU unless one
     # is given: built and linked as any other build for this machine
     if triple != "" and not t.Foreign {
-        triple = ""
+        triple ~ ""
         if not hasCpu {
-            cpu = $ArchDefaultCpus[ai]
+            cpu ~ $ArchDefaultCpus[ai]
             hasCpu = true
         }
     }
     if hasCpu and cpu == "native" and t.Foreign: try refuse(d, msgs.TargetNativeForeign(spec))
     if t.Foreign and interpreting: try refuse(d, msgs.TargetForeignMode("scripting mode", spec))
     if t.Foreign and here != "": try refuse(d, msgs.TargetForeignMode(here, spec))
+    # B12e: Android is built for by the NDK's clang alone, whatever clang the build would use
+    if t.Os == "android" {
+        t.Clang ~ NdkClang()
+        if t.Clang == "": try refuse(d, msgs.TargetNoNdk(spec))
+    }
+    cc :~ t.Clang if t.Clang != "" else clang
     # interpret runs the program without clang and needs one only to know the target: this machine's own CPU, or an
     # x86-64 level, it knows without - the level this processor supports standing for its CPU
-    if clang == "" {
+    if cc == "" {
         if not interpreting or not t.withoutClang(cpu, cpuFlags()): try refuse(d, msgs.TargetNoClang(spec))
         return t
     }
+    # B12f: on Windows the probe asks for mingw-w64's triple, never clang's default there (MSVC, whose headers and
+    # layouts olang does not build against)
+    if triple == "" and t.Os == "windows": triple ~ "x86_64-w64-windows-gnu"
     # the probe: one empty C function compiled to IR for the target, whose attributes say what clang made of it
     args Vec<String&>
-    args.Push(clang)
+    args.Push(cc)
     if triple != "": args.Push($"--target=" + $triple)
     if hasCpu: args.Push($ArchCpuFlags[ai] + $cpu)
     for a in Array<String&>["-S", "-emit-llvm", "-o", "-", "-x", "c", "-"]: args.Push(a)
@@ -228,8 +448,8 @@ fn Target.ResolveOn(spec String&, clang String&, interpreting Bool, hostOs Strin
     catch Probe.Unsupported { try refuse(d, msgs.TargetUnsupported(spec)) }
     # another architecture is built for only where this clang can generate all the code the runtime holds - BF16 among
     # it, which LLVM 18's AArch64 back end cannot select: an object it could not compile at the link is not built
-    if t.Foreign and not canCompileBf16(clang, t.Triple): try refuse(d, msgs.TargetNoBackend(spec))
-    t.CpuFlag = $ArchCpuFlags[ai] + $t.Cpu # resolved: native is looked up once
+    if t.Foreign and not canCompileBf16(cc, t.Triple): try refuse(d, msgs.TargetNoBackend(spec))
+    t.CpuFlag ~ $ArchCpuFlags[ai] + $t.Cpu # resolved: native is looked up once
     return t
 }
 
@@ -247,16 +467,19 @@ type Probe error {
 # the triple, CPU, features and the attributes every function carries, read from what clang compiled the probe to: its
 # "target triple", "target datalayout" and "attributes #0" lines
 fn (t mut Target&) FromProbe(out String&) ? Probe {
-    tl := try field(out, "target triple = \"") catch { error Probe.Unknown }
-    dl := try field(out, "target datalayout = \"") catch { error Probe.Unknown }
+    tl :~ try field(out, "target triple = \"") catch { error Probe.Unknown }
+    dl :~ try field(out, "target datalayout = \"") catch { error Probe.Unknown }
     at := try out.Find("attributes #0 = {") catch { error Probe.Unknown }
     nl := try out[at:].FindByte('\n') catch default (out.Len() - at)
-    al := out[at:at + nl]
+    al :~ out[at:at + nl]
     # the layouts the compiler gives its types assume a 64-bit, little-endian machine (T4)
     if dl.Len() == 0 or dl[0] != 'e' or dl.Contains("-p:32") or dl.Contains("-p:16"): error Probe.Unsupported
-    t.Triple = tl
-    t.Cpu = $(try attrValue(al, "target-cpu") catch { error Probe.Unknown })
-    features := StripUnsafe(try attrValue(al, "target-features") catch default "")
+    t.Triple ~ tl
+    t.Cpu ~ $(try attrValue(al, "target-cpu") catch { error Probe.Unknown })
+    raw :~ try attrValue(al, "target-features") catch default ""
+    features := StripUnsafe(raw)
+    t.PairDot = HasFeature(raw, "avx512bf16")
+    t.TileDot = HasFeature(raw, "amx-bf16") and HasFeature(raw, "amx-tile")
     # B10a: the width of the vectors the generated code uses for its loops, and whether it has fused multiply-add
     if t.Arch == "aarch64" {
         t.VectorBits = 128 if HasFeature(features, "neon") else 0
@@ -268,18 +491,26 @@ fn (t mut Target&) FromProbe(out String&) ? Probe {
     # what every generated function carries: the CPU and features (and how far a scalable vector may reach), and the
     # vector width - told to the code generator outright, so the width the program reads (TargetVectorBits) is the one
     # its loops are vectorized for, whatever a CPU's own tuning would have preferred
-    tune := try attrValue(al, "tune-cpu") catch default ""
-    tuneAttr := $" \"tune-cpu\"=\"" + $tune + "\"" if tune != "" else ""
+    tune :~ try attrValue(al, "tune-cpu") catch default ""
+    tuneAttr :~ $" \"tune-cpu\"=\"" + $tune + "\"" if tune != "" else ""
     vsAttr String& = ""
     vs := try al.Find("vscale_range(") catch default -1
     if vs >= 0 {
         close := try al[vs:].FindByte(')') catch default -1
-        if close >= 0: vsAttr = $" " + $al[vs:vs + close + 1]
+        if close >= 0: vsAttr ~ $" " + $al[vs:vs + close + 1]
     }
     width := t.VectorBits if t.VectorBits > 0 else 128
-    t.Attrs = ($"\"target-cpu\"=\"" + $t.Cpu + "\" \"target-features\"=\"" + $features + "\"" + $tuneAttr + $vsAttr +
+    t.Attrs ~ ($"\"target-cpu\"=\"" + $t.Cpu + "\" \"target-features\"=\"" + $features + "\"" + $tuneAttr + $vsAttr +
         " \"prefer-vector-width\"=\"" + $width + "\"")
+    if t.Arch == "aarch64": t.Attrs ~ $t.Attrs + BranchProtection
 }
+
+# what LLVM's linker (19 on) writes on every AArch64 function it moves from one module into another - a ThinLTO
+# import - where the module says nothing of branch protection: none. Written on every function of ours, so an imported
+# one carries the same as the function it is inlined into; without them the inliner held the two conflicting and kept
+# every small function a backend imported a call (oann's gemm called mulAdd per element, unvectorized: B3i, HISTORY)
+BranchProtection String& = (" \"branch-protection-pauth-lr\"=\"false\" \"branch-target-enforcement\"=\"false\"" + $
+    " \"guarded-control-stack\"=\"false\" \"sign-return-address\"=\"none\" \"sign-return-address-key\"=\"a_key\"")
 
 # the text after key up to the next '"'
 fn field(out String&, key String&) String& ? {
@@ -349,9 +580,9 @@ fn HasRaceRuntime(clang String&, arch String&) Bool {
 # Only an answer with status 0 is kept, and only where keep is (interpret writes no file)
 fn ClangSays(args Array<String&>&, input String&, keep Bool) os.Output ? os.Error {
     key := probeKey(args, input)
-    path := $probeDir() + "/" + $U64(key.Hash()).Format(16) if key != "" else ""
+    path :~ $probeDir() + "/" + $U64(key.Hash()).Format(16) if key != "" else ""
     if path != "" {
-        text := try os.ReadFile(path) catch default ""
+        text :~ try os.ReadFile(path) catch default ""
         if text.Len() > key.Len() and text.StartsWith(key): return os.Output(0, $text[key.Len():], "")
     }
     out := try os.Output.Exec(...args, input = input)
@@ -365,9 +596,9 @@ fn ClangSays(args Array<String&>&, input String&, keep Bool) os.Output ? os.Erro
 }
 
 fn probeDir() String {
-    c := try os.Env("OLANG_CACHE") catch default ""
+    c :~ try os.Env("OLANG_CACHE") catch default ""
     if c != "": return $c + "/probe"
-    home := try os.Env("HOME") catch default "."
+    home :~ try os.Env("HOME") catch default "."
     return $home + "/.cache/olang/probe"
 }
 
@@ -377,7 +608,7 @@ fn probeKey(args Array<String&>&, input String&) String {
     if args.Len() == 0: return ""
     exe := whereIs(args[0])
     if exe == "": return ""
-    real := try os.RealPath(exe) catch default ""
+    real :~ try os.RealPath(exe) catch default ""
     info := try os.FileInfo.Stat(real) catch os.Error { return "" }
     b := StringBuilder()
     b.Push($"olang probe 1\n" + $real + " " + $info.Size + " " + $info.ModTime + "\n")
@@ -388,7 +619,7 @@ fn probeKey(args Array<String&>&, input String&) String {
 
 # this processor's model, as /proc/cpuinfo names it ("" where it cannot be read)
 fn cpuModel() String {
-    info := try os.ReadFile("/proc/cpuinfo") catch os.Error { return "" }
+    info :~ try os.ReadFile("/proc/cpuinfo") catch os.Error { return "" }
     for line in info.Lines() {
         if line.StartsWith("model name"): return $line
     }
@@ -399,7 +630,7 @@ fn cpuModel() String {
 
 # the flags of this processor, as /proc/cpuinfo lists them ("" where it cannot be read)
 fn cpuFlags() String {
-    info := try os.ReadFile("/proc/cpuinfo") catch os.Error { return "" }
+    info :~ try os.ReadFile("/proc/cpuinfo") catch os.Error { return "" }
     for line in info.Lines() {
         if line.StartsWith("flags") {
             colon := try line.FindByte(':') catch { return "" }
@@ -428,10 +659,10 @@ fn X86Level(flags String&) I64 {
 # B12: the target without clang (interpret only): "native" or an x86-64 level on an x86_64 machine - native the level
 # the processor whose flags are given supports - and "native" or "generic" on an aarch64 one. False for any other
 fn (t mut Target&) withoutClang(cpu String&, flags String&) Bool {
-    t.Triple = $t.Arch + "-unknown-linux-gnu"
+    t.Triple ~ $t.Arch + "-unknown-linux-gnu"
     if t.Arch == "aarch64" {
         if cpu != "native" and cpu != "generic": return false
-        t.Cpu = "generic"
+        t.Cpu ~ "generic"
         t.VectorBits = 128
         t.Fma = true
         return true
@@ -445,7 +676,7 @@ fn (t mut Target&) withoutClang(cpu String&, flags String&) Bool {
         case _: 0
     }
     if level == 0: return false
-    t.Cpu = "x86-64" if level == 1 else $"x86-64-v" + $level
+    t.Cpu ~ "x86-64" if level == 1 else $"x86-64-v" + $level
     t.VectorBits = 512 if level == 4 else (256 if level == 3 else 128)
     t.Fma = level >= 3
     return true
@@ -463,13 +694,22 @@ fn quiet() diag.Diagnostics { return diag.Diagnostics(false) }
 
 test "a probe gives the triple, the CPU, the features without the IEEE-unsafe ones, and the vector width" {
     t := Target()
-    t.Arch = "x86_64"
+    t.Arch ~ "x86_64"
     try t.FromProbe(SkylakeProbe) catch { unreachable }
     assert t.Triple == "x86_64-pc-linux-gnu"
     assert t.Cpu == "skylake-avx512"
-    assert t.VectorBits == 512 and t.Fma
+    assert t.VectorBits == 512 and t.Fma and t.PairDot and not t.TileDot
+    amx := Target()
+    amx.Arch ~ "x86_64"
+    try amx.FromProbe(SkylakeProbe.Replace("+avx512f,", "+amx-bf16,+amx-tile,+avx512f,")) catch { unreachable }
+    assert amx.TileDot and amx.Attrs.Contains("+amx-bf16")
     assert t.Attrs == "\"target-cpu\"=\"skylake-avx512\" \"target-features\"=\"+avx,-avx512bf16,+avx512f,+fma," + $
         "-avxneconvert,+sse2\" \"tune-cpu\"=\"generic\" \"prefer-vector-width\"=\"512\""
+    # B3i: an AArch64 function carries what LLVM's linker writes on one it imports, so the one inlines into the other
+    arm := Target()
+    arm.Arch ~ "aarch64"
+    try arm.FromProbe(SkylakeProbe) catch { unreachable }
+    assert arm.Attrs.EndsWith(BranchProtection) and not t.Attrs.Contains("sign-return-address")
     # a 32-bit machine's layout, and no attributes at all
     assert probeOutcome(SkylakeProbe.Replace("e-m:e-p270", "e-m:e-p:32:32-p270")) == "unsupported"
     assert probeOutcome("target triple = \"x\"\n") == "unknown"
@@ -479,7 +719,7 @@ test "a probe gives the triple, the CPU, the features without the IEEE-unsafe on
 # what FromProbe makes of a probe's output, as a word
 fn probeOutcome(text String&) String {
     t := Target()
-    t.Arch = "x86_64"
+    t.Arch ~ "x86_64"
     try t.FromProbe(text) catch Probe.Unknown { return "unknown" } catch Probe.Unsupported { return "unsupported" }
     return "ok"
 }
@@ -494,12 +734,12 @@ test "features read as clang lists them, and the x86-64 levels read from /proc/c
     assert X86Level(v3) == 3
     assert X86Level($v3 + "avx512f avx512bw avx512cd avx512dq avx512vl ") == 4
     t := Target()
-    t.Arch = "x86_64"
+    t.Arch ~ "x86_64"
     assert t.withoutClang("native", v3) and t.Cpu == "x86-64-v3" and t.VectorBits == 256 and t.Fma
     assert t.withoutClang("x86-64", "") and t.Cpu == "x86-64" and t.VectorBits == 128 and not t.Fma
     assert not t.withoutClang("skylake", v3)
     a := Target()
-    a.Arch = "aarch64"
+    a.Arch ~ "aarch64"
     assert a.withoutClang("native", "") and a.Cpu == "generic" and a.Triple == "aarch64-unknown-linux-gnu"
 }
 
@@ -514,8 +754,8 @@ test "what cannot be built for is said as stage 0 says it, before clang is asked
     # no clang is named, so every one of these is decided from the spec alone
     assert mistake("mips-linux-gnu", "", false, "linux", "x86_64") ==
         "olang: error[B12]: olang does not build for 'mips-linux-gnu'\n" + $
-        "olang: note: it builds for x86_64 and aarch64 Linux with the GNU C library\n"
-    assert mistake("aarch64-apple-darwin", "", false, "linux", "x86_64").Contains("does not build for")
+        "olang: note: it builds for x86_64 and aarch64 Linux with the GNU C library, aarch64 Android (aarch64-linux-android), x86_64 Windows (x86_64-windows) and macOS on Apple silicon (aarch64-macos)\n"
+    assert mistake("x86_64-apple-darwin", "", false, "linux", "x86_64").Contains("does not build for")
     assert mistake("aarch64-linux-gnu:native", "", false, "linux", "x86_64").Contains("native is this machine's CPU")
     assert mistake("aarch64-linux-gnu:", "", false, "linux", "x86_64").Contains("unknown target")
     assert mistake("a:b", "", false, "linux", "x86_64").Contains("unknown target 'a:b'")
@@ -529,6 +769,37 @@ test "what cannot be built for is said as stage 0 says it, before clang is asked
     assert mistake("x86-64-v2", "", true, "linux", "x86_64") == ""
     assert mistake("x86_64-pc-linux-gnu", "", true, "linux", "x86_64") == ""
     assert mistake("skylake", "", true, "linux", "x86_64").Contains("clang not found")
+}
+
+test "B12e: an Android triple names its API level, 29 where it names none, and aarch64 alone" {
+    assert androidLevel("aarch64-linux-android") == 29 and androidLevel("aarch64-unknown-linux-android35") == 35
+    assert androidLevel("aarch64-linux-gnu") == 0 and androidLevel("aarch64-linux-android3x") == -1
+    assert mistake("aarch64-linux-android28", "", false, "linux", "x86_64").Contains("error[B12e]: 'aarch64-linux-android28' names an Android API level")
+    assert mistake("aarch64-linux-androidx", "", false, "linux", "x86_64").Contains("names an Android API level")
+    assert mistake("x86_64-linux-android", "", false, "linux", "x86_64").Contains("does not build for 'x86_64-linux-android'")
+    assert mistake("aarch64-linux-android", "", true, "linux", "x86_64").Contains("error[B12a]: scripting mode runs on this machine")
+    # the NDK is what builds for it: without one, that is what is said
+    if NdkClang() == "" {
+        assert mistake("aarch64-linux-android", "", false, "linux", "x86_64").Contains("error[B12e]: '-target aarch64-linux-android' needs the Android NDK")
+        return
+    }
+    d := quiet()
+    t := try Target.ResolveOn("aarch64-linux-android35", "", false, "linux", "x86_64", d) catch Bad { unreachable }
+    assert t.Os == "android" and t.Api == 35 and t.Foreign and t.Triple == "aarch64-unknown-linux-android35" and t.Clang != ""
+    run := try t.Runner() catch Bad { return } # no emulator on this machine
+    assert run.Len() == 1     # linked statically: qemu needs no C library pointed at
+}
+
+test "B12f: a Windows triple, however it is spelled, is x86_64-w64-windows-gnu, on x86-64 alone" {
+    assert windowsTriple("x86_64-windows") and windowsTriple("x86_64-pc-windows-gnu") and windowsTriple("x86_64-w64-mingw32")
+    assert not windowsTriple("x86_64-linux-gnu") and not windowsTriple("x86_64-pc-windows-msvc")
+    assert mistake("aarch64-windows", "", false, "linux", "x86_64").Contains("does not build for 'aarch64-windows'")
+    assert mistake("x86_64-windows", "", true, "linux", "x86_64").Contains("error[B12a]: scripting mode runs on this machine")
+    clang := FindClang()
+    if clang == "": return
+    d := quiet()
+    t := try Target.ResolveOn("x86_64-w64-mingw32", clang, false, "linux", "x86_64", d) catch Bad { return } # no mingw-w64 here
+    assert t.Os == "windows" and t.Arch == "x86_64" and t.Triple == "x86_64-w64-windows-gnu" and t.Foreign
 }
 
 test "with clang, native is this machine's CPU, a triple of this machine its baseline, and a bad CPU is unknown" {
@@ -555,7 +826,7 @@ test "B12a: this machine's programs run as they are, another architecture's thro
     here := Target()
     assert (try here.Runner() catch Bad { unreachable }).Len() == 0
     arm := Target()
-    arm.Arch = "aarch64"
+    arm.Arch ~ "aarch64"
     arm.Foreign = true
     run := try arm.Runner() catch Bad { return } # no emulator on this machine: nothing to run through
     assert run.Len() > 0 and run[0].Contains("/")
@@ -565,4 +836,10 @@ test "B12d: the clangs looked for on PATH, newest first, and a name found as a p
     assert Clangs[0] == "clang-20" and Clangs[Clangs.Len() - 1] == "clang"
     assert whereIs("sh").EndsWith("/sh") and whereIs("olang-no-such-program") == ""
     assert whereIs("/bin/sh") == "/bin/sh" and whereIs("/olang/no/such") == ""
+}
+
+test "macOS's renames leave text constants and quoted names alone" {
+    ir := "@.d = private constant [29 x i8] c\"@stderr = external global ptr\"\n  %v = load ptr, ptr @stderr\n"
+    r := MacosRenames(ir)
+    assert r.Contains("c\"@stderr = external global ptr\"") and r.Contains("ptr @__stderrp\n")
 }

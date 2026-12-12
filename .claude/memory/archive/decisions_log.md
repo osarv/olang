@@ -3856,3 +3856,88 @@ Answer: no new operator - the lane method Sum takes the type it works in, `(x * 
 
 1. (2026-11-17, from O43 noalias) Should a `mut` parameter's whole referent belong to the call alone, across tasks too (no other task may write any part of it during the call)? It would let codegen emit LLVM `writable`, closing the in-place accumulate gap (213 ms vs 123-136 ms for a local tile; with `writable` by hand 135 vs 133). Default in effect: no such rule; noalias only where O43 proves exclusivity, stores stay in the loop. Recommendation: no language rule (it would make a data race with a disjoint field a miscompile); instead hoist the slice-bounds exits out of such loops (an optimization, mine), and revisit if that falls short.
 Answered 2026-11-18 (the user, via the Orchestrator: "Go with B, yes"): no rule; hoist the slice-bounds exits out of such loops (wt-hoist), revisit if it falls short.
+
+1. (2026-11-19, docs/viewmut.md) `for x in v.ViewMut()` binds x as a copy (SPEC S9a), so `x = f(x)` or `x.f = 7` is silently lost. Options: A a dead store to a loop copy is an error (liveness; misses a write read later in the turn); B a for loop's names are read-only - any write to or through the copy is an error naming the index form `for i, x in w: w[i] = ...` (one rule, no flow analysis, matches unique elements; `olang fix` migrates code using x as scratch); C over a writable array x is a writable reference into the element (meaning change; could come later on top of B). Default in effect: no change. Recommendation: B.
+   Answered 2026-11-21 (the user, via the Orchestrator): "I want x to become what the iterator spits out. That can be a reference at times, although it should be a value. If we get a value and update it but never store it, that is an error. But loop variables get the type of what the iterator produces." Built as wt-loopref.
+
+1. (2026-11-22, asked via the Orchestrator) Freeing a joined task's results early: a value a task builds (a Vec grown by Push on the task's thread) can be freed by the spawner only if a region made on one thread may be released on another; today the pools are per thread. Options in docs/freeing.md 2.4 question 1: (a) keep as is (task results never freed early); (b) the spawner makes the result's regions before the spawn and the task's growth into them takes a lock; (c) hand the task's result regions to the spawner at the join's wait, pools taking releases from other threads via a lock-free return list. Default in effect: (a). Recommendation: (c) - no cost in the task, one step per join; section-8 design (Opus xhigh).
+   Answered (the user, 2026-11-23, via the Orchestrator): option (c) - hand the task's result regions to the spawner at the join's wait, pools taking cross-thread releases through a lock-free return list. Section-8 work, Opus xhigh, after the queue (condimport, exactlocal, full verify).
+
+2. (2026-11-23, asked via the Orchestrator) A writable reference parameter's referent held whole by the call, beside tasks: O43
+   already writes an exclusive `mut T&` parameter `noalias`; LLVM keeps its lanes in registers through a loop only
+   with `writable` too, which O43 adds only where no task can run beside the call - since by P8b another task may write
+   a part of the referent the call does not touch, and the stores LLVM adds would race with it. Measured: oann's
+   kernels/gemm groupWide accumulating into its `mut tile&` runs 130 GOPS vs 254-360 with a local accumulator at
+   512^3-1024^3 (a program with a task: 79-104 ms vs 26-36; without one, equal). Options: (a) keep - a local
+   accumulator copied out is the idiom; (b) extend P8b: while a call runs, the whole referent of each writable
+   reference parameter is the call's, another task touching any part of it is a data race - then `writable` goes on
+   every exclusive parameter. Default in effect: (a). Recommendation: (a) - (b) makes programs that are race-free
+   today undefined, against "unless the compiler proves we are the only one" (2026-11-18), for a cost the local
+   accumulator already avoids at no price.
+
+   Answered (the user, 2026-11-23, via the Orchestrator): (a), keep - P8b unchanged, `writable` only where no task can run
+   beside the call, the local accumulator the idiom.
+2. (2026-11-23, asked via the Orchestrator; review10 Q) A view of one Vec<T> keeps every Vec<T>'s growth program-wide: the freeing analysis's place for a library collection's buffer covers the whole type, so -memory -check (now reporting it, review10 F1) accepts it. Options: (a) keep as is (reported, not a gap); (b) count such a keep as a gap unless the view could be the let-go's own old storage (the free pass's value origins decide) - honest, more programs flagged; (c) (b) plus per-value buffer places so the keep goes away. Default in effect: (a). Recommendation: (b) now, (c) as section-8 work after.
+   Answered (the user, 2026-11-23, via the Orchestrator): option (c) - "We want to free when we can ... do vectors and views not per type, but per instance." Count such a keep as a gap now; buffer places per value. Section-8, Opus xhigh, after the task-results hand-off.
+
+3. (2026-11-23, asked via the Orchestrator; docs/fieldscopes.md question 1; the user, 2026-11-23, via the Orchestrator: "can we make B actually work?", worried it weakens memory safety - next: docs/fieldscopes.md for option B with a soundness argument (the field still cannot outlive its referent; only the exact-equality over-approximation goes), where the run-time lookup happens and its cost; no building until the user has seen it) A struct holding bare `mut X&` fields (the compiler's lower.lowering, emit.fnEm) gets its instance scope equal to X's (C2d/O25g), so what it holds and returns lives as long as X - the compiler's lower+emit peak 2.5 -> 4.3 GB. Options: (A) keep the rule, restructure lower/emit (output passed to every method); (B) a field that can be stored through gets a binding of its own (O28/O23a), passed by callers and found at run time (O29) only where no caller knows it; (C) scope parameters in struct types. Default in effect: (A). Recommendation: (B). Section-8 design.
+   Answered (the user, 2026-11-23, via the Orchestrator, after docs/fieldscopes.md "Option B in full"): "Yes, build this." Option B with O23b (equality kept for collections, globals, any); section-8, Opus xhigh; refusal checks, lower/emit peak measured before/after, bulk soundness review before merging.
+
+1. (2026-11-23, asked via the Orchestrator) AMX BF16 products (tdpbf16ps, 369 GMAC/s = 7.5x F32 at 2048x128x688 on one
+   thread) as one named std operation `tile.AddDot(...)` (C += A.B over the whole depth; runtime does the permission and
+   tile config; the pair-dot loop where the processor lacks it): its accumulation order matches no simple model (five
+   tested, 19-48% of elements differ), so a bit-exact fallback needs it reverse-engineered. Allow AddDot's result to
+   depend on the target (against B12c's one result on every target), or require bit-exact? Default in effect: nothing
+   built. Recommendation: allow it for this named operation, stated in SPEC (products exact, F32 accumulation, order
+   unspecified), as BLAS does.
+   Withdrawn (2026-11-23): the order was found (HISTORY "tdpbf16ps's arithmetic, found"), so AddDot can be bit-exact
+   on every target and B12c holds; nothing to decide.
+
+1. (2026-11-23, asked via the Orchestrator) `make emitdiff` (port-era acceptance tool, not in verify) runs again, but 5
+   of 152 files differ through its own harness only (emitdump links no C imports or libssl; lacks the driver's
+   whole-program twins/followed functions). Bring emitdump up to the driver, or retire emitdiff? Default: leave as is.
+   Recommendation: retire it - the suite and fixedpoint cover it; a second emit path costs more to keep than it catches.
+   Answered (the user, 2026-11-23, via the Orchestrator): retire it - emitdiff and emitdump removed.
+
+1. (2026-11-23, asked via the Orchestrator; from oagent home/'s GPIO debounce) An anonymous C union's own members
+   (gpio_v2_line_attribute's flags / values / debounce_period_us) stay unreachable from olang: fields of different types
+   over the same bytes are type punning (T36). Generate per-member accessors that copy the bytes (a get returning the
+   member's value, a set writing it), or leave the union's bytes C's only? Default: C's only. Recommendation: accessors
+   - memcpy semantics, no punning, and they let home/ request the kernel's hardware debounce.
+   Answered (the user, 2026-11-25, via the Orchestrator): accessors - supplied per-member methods for an anonymous C
+   union, `u.Member()` returning a copy of the member's bytes as its type and `u.SetMember(v)` writing them; copy
+   semantics only, no reference to a member, no punning; extern/C types only. First user: oagent home/'s GPIO debounce.
+
+2. (2026-11-24, asked via the Orchestrator; from oagent's chatview.View.Relay) Replacing a whole value through a
+   `mut T&` can only be written field by field (S4a: `p = v` repoints the parameter). Add a supplied method
+   (`p.Replace(v)`, running the old value's destructor) or keep field by field? Default: field by field (and S4e now
+   refuses pointing a reference parameter at a fresh value). Recommendation: the supplied method, so `=` keeps one meaning.
+   Answered (the user, 2026-11-26, via the Orchestrator; superseded): neither - `=` assigns contents through a
+   reference (ending the old value as a store does), `r ~ x` links a reference, `r :~ x` declares one (S4f); `==`
+   compares contents, `is` tests one object (E10d), `is null` the null test (E10c). HISTORY "links and contents".
+
+6. (2026-11-26, wt-assign stage 2; HISTORY "links and contents, stage 2") `r ~ x` with `x` a new value (a constructor's
+   call, a literal, a call giving a value): the decision said an error, but the compiler alone holds 351 such links
+   (`p ~ typed.Lvalue.Deref(...)`), and a local plus a link for each would double those statements. Default in effect:
+   `~` builds the new value where the reference is held (E12c, the old repoint's placement); `:~` of a new value stays
+   an error (`:=` declares it). Recommendation: keep the default.
+   Answered (the user, 2026-11-26: "I think both r ~ and r :~ should be fine"): `r ~ x` of a new value kept (built in
+   the linked storage); `r :~ x` of one made legal (held by the declaring block as `r := x` would be). HISTORY
+   "`:~` of a new value, and `~` of one kept".
+
+3. (2026-11-26, via the Orchestrator; docs/freeing.md 2.4 "O23b's equality, per declaration") Where an instance is
+   reached through an element, a global, an `any` or a capture, a shared field's scope binding is dropped for the whole
+   declaration, so storage built through that field lives as long as the longest-lived instance's (builtref). Freeing
+   it per instance needs a scope word carried in each instance of such a type (set at construction). Default: per
+   declaration (no word). Recommendation: carry the word, only for declarations O23b drops today - a cost per
+   construction, nothing per operation, nothing for other types.
+   Answered (the user, 2026-11-26, via the Orchestrator): build it - freeing per instance. Found building it (wt-o23b,
+   docs/freeing.md 2.4): a word cannot settle what O23b gives back for (a compile-time exactness), and builtref is no
+   O23b case; to be built as the compile-time per-instance equality of docs/fieldscopes.md B.1 (no run-time cost).
+4. (2026-11-26, same) A view of a value in use across that value's own let-go keeps the value's growth. Freeing it needs
+   a run-time pin checked at each store. Default and recommendation: keep (a cost per store breaks principle 2).
+   Answered (the user, 2026-11-26, via the Orchestrator): as recommended - record only.
+5. (2026-11-26, same) A view rooted at a parameter, field or global is judged per declaration (parameters of one type may
+   name one value). Per value needs per-call-site facts, so an edit recompiles callers (against B3i). Default and
+   recommendation: per declaration until a real program shows the growth; then measure both.
+   Answered (the user, 2026-11-26, via the Orchestrator, decided.md c0689f8): as recommended - record only.

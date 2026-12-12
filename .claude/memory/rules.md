@@ -73,7 +73,7 @@ slimming of 2026-11-08").
   unless the user says). A survey the user asked for runs to its end. Usage: `list_events` on the session id with
   `kinds: ["rate_limit_event"]`, `unifiedWindows.seven_day`. The five-hour window is gone. (why: archive/rules_log.md)
 - **Keep working while there is work (the user, 2026-11-18: "whenever there is OLang or OANN work to or OAgent experiments to do, just do them ... at least this week ... I do have a reset this week, so just burn through it ... as long as it can be token efficient. If we are risking wasting tokens on duplicate work, then you might want to hold back, because token efficiency is the most important thing")**: this week, start the next olang/oann/oagent item as soon as one is free, in parallel where it does not collide (claims.md first); hold back only where work could duplicate another session's. From next week the 0.92 weekly cap returns (no reset).
-- **The week ending 2026-11-21: no weekly stop (the user, 2026-11-15: "don't respect the weekly limit this week, because we're going to reset it either way")**; the 0.92 stop returns the week after.
+- **The week ending 2026-11-21: stop at 95% weekly (the user, 2026-11-18, via the Orchestrator, which will say when to commit and stop); no GPU overnight (the PC is off)**; the 0.92 stop returns the week after.
 - **Keep the loaded context small, always** ("the token context is kind of the biggest cost"): what every session loads
   (CLAUDE.md, PRINCIPLES.md, memory files) stays small continuously - an answered ledger entry moves to
   archive/decisions_log.md in the commit that records the answer; a finished plan.md entry to archive/next_steps_log.md; a
@@ -145,7 +145,12 @@ slimming of 2026-11-08").
 - **One-line bodies (the user, 2026-11-13: "a lot of places where we dont use the new : semantic for one-statement followups on conditions or loops blocks")**: a block of one simple statement after `if`, `else`, `for`, `catch` is written `if c: stmt` (S1b), always, in new code and in every refactor; the refactor pass converts the existing ones with a cheap tool ("just dont spend 10 percent of a week on it").
 - **Use the construct that fits**: the language's newer forms (guard clauses, narrowing, `case P: v`, conditional
   expressions, comprehensions, generators, `try` over a whole expression, named arguments, `become`, `defer`, reflection,
-  lane operators) over C-style habit.
+  lane operators) over C-style habit. **Every olang program, in every repo, uses the language as designed (the user,
+  2026-11-23: "Make sure you use weak references when it's appropriate ... whilst building. Use all the Olang features
+  as they are supposed to be used")**: `weak` for back links and peer links (parent, `prev`, observers, caches) with one
+  owning direction; `unique` where one owner is the point; errors as `?`/`try`, never a value beside a flag; generators,
+  comprehensions and `defer` where they fit; no C-style workarounds where a feature exists, and a missing feature or a
+  refusal that gets in the way goes to the olang session as a finding, not around it.
 - **Keep every dependent part in step**: walk DEPENDENTS.md for each change; a new edge found goes into the map in the
   same commit; `make consistency` checks the mechanical ones.
 - **Style and conciseness**: do exactly the refactor asked, to the destination named, without substituting; no leftover

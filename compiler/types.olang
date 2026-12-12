@@ -208,6 +208,7 @@ type Table struct(Names mut source.Names&) {
     promiseKeys Map<Array<I64>&, I64>
     refHolds Vec<U8>                    # HoldsRefs, once asked, by type: 1 being asked, 2 no, 3 yes (0 not asked)
     holdsUnsure Bool = false            # HoldsRefs met a part whose type is not known yet: nothing it found is kept
+    sharesWalk Vec<TypeId>              # the named types SharesRefs is walking, outermost first
     ints Vec<TypeId>                   # T4a: the integer type of each width, I1 .. I128 at 1 .. 128, U1 .. U128 above
     copyDecls Map<I64, Bool>           # E31d: the declared types (by DeclId) that declare their own Copy
     uniqueDecls Map<I64, Bool>         # T13b: the declared types (by DeclId) declared unique
@@ -462,7 +463,7 @@ fn (t Table&) PromiseWords(f TypeId) I64 { return t.promiseLists[t.PromisesOf(f)
 
 # the parameters its "borrows" names (empty where it writes none)
 fn (t Table&) BorrowsOf(f TypeId) Array<I64> {
-    p := t.promiseLists[t.PromisesOf(f)]
+    p :~ t.promiseLists[t.PromisesOf(f)]
     out := Array<I64>(p[1])
     for i in range p[1]: out[i] = p[2 + i]
     return out
@@ -471,7 +472,7 @@ fn (t Table&) BorrowsOf(f TypeId) Array<I64> {
 # its "keeps" promises, three numbers each: the kept parameter, the one it is kept in (KeepsHome: the value's home),
 # the field of that (a NameId, 0 none)
 fn (t Table&) KeepsOf(f TypeId) Array<I64> {
-    p := t.promiseLists[t.PromisesOf(f)]
+    p :~ t.promiseLists[t.PromisesOf(f)]
     from := 2 + p[1]
     out := Array<I64>(p.Len() - from)
     for i in range out.Len(): out[i] = p[from + i]
@@ -538,13 +539,13 @@ fn (t Table&) PromiseText(f TypeId) String {
 # one "keeps" promise as source writes it: "keeps b", "keeps b in a", "keeps b in a.f"
 fn (t Table&) KeepsText(f TypeId, kept I64, into I64, field I64) String {
     if into == KeepsHome: return "keeps " + $t.ParamName(f, kept)
-    fs := "." + $t.Names.Text(source.NameId(I32(field))) if field != 0 else ""
+    fs :~ "." + $t.Names.Text(source.NameId(I32(field))) if field != 0 else ""
     return "keeps " + $t.ParamName(f, kept) + " in " + $t.ParamName(f, into) + $fs
 }
 
 # parameter i of a function type by the name it was written with, else by position ("#1" the first)
 fn (t Table&) ParamName(f TypeId, i I64) String {
-    ns := t.NamesOf(f)
+    ns :~ t.NamesOf(f)
     if i < ns.Len(): return t.Names.Text(source.NameId(I32(ns[i])))
     return "#" + $(i + 1)
 }
@@ -614,7 +615,7 @@ fn (t Table&) DefaultsOf(f TypeId) Array<I64>& { return t.nameDflts[t.at(f).E] i
 
 # T21d: parameter i's default row in function type f, 0 for none
 fn (t Table&) DefaultAt(f TypeId, i I64) I64 {
-    ds := t.DefaultsOf(f)
+    ds :~ t.DefaultsOf(f)
     return ds[i] if i >= 0 and i < ds.Len() else 0
 }
 
@@ -644,7 +645,7 @@ fn (t mut Table&) Unnamed(id TypeId) TypeId {
 }
 
 fn (t mut Table&) unnamedList(l ListId) ListId {
-    xs := t.Items(l)
+    xs :~ t.Items(l)
     out := Array<TypeId>(xs.Len())
     same := true
     for i in range xs.Len() {
@@ -838,7 +839,7 @@ fn (t mut Table&) Unspread(id TypeId) TypeId {
 }
 fn (t Table&) SpreadAt(f TypeId) I64 {
     if t.KindOf(f) != Kind.Func: return -1
-    ps := t.Items(t.Params(f))
+    ps :~ t.Items(t.Params(f))
     for i in range ps.Len() {
         if t.IsSpread(ps[i]): return i
     }
@@ -911,7 +912,7 @@ fn (t mut Table&) Scopes(role I64, params Array<I64>&, results Array<I64>&) Scop
 
 # function type f as one of role: its parameters' and results' entries kept (S21's tail scope)
 fn (t mut Table&) WithRole(f TypeId, role I64) TypeId {
-    ps := t.Items(t.Params(f))
+    ps :~ t.Items(t.Params(f))
     shares := Array<I64>(ps.Len())
     for i in range ps.Len(): shares[i] = t.ShareOf(f, i)
     rs := t.Results(f)
@@ -922,19 +923,19 @@ fn (t mut Table&) WithRole(f TypeId, role I64) TypeId {
 
 # what a function type's scopes say: its role, the entry of parameter i, the entry of result k
 fn (t Table&) Role(f TypeId) I64 {
-    s := t.scopes[I64(t.ScopesOf(f))]
+    s :~ t.scopes[I64(t.ScopesOf(f))]
     return s[0] if s.Len() > 0 else RoleFn
 }
 
 # a parameter or result the record has no entry for - a result of a function with none, read as its first - is
 # OwnScope, as every entry of a plain record is (an index past the record read memory beyond it, E16e)
 fn (t Table&) ShareOf(f TypeId, i I64) I64 {
-    s := t.scopes[I64(t.ScopesOf(f))]
+    s :~ t.scopes[I64(t.ScopesOf(f))]
     return s[2 + i] if s.Len() > 0 and i >= 0 and 2 + i < s.Len() else OwnScope
 }
 
 fn (t Table&) ResultFrom(f TypeId, k I64) I64 {
-    s := t.scopes[I64(t.ScopesOf(f))]
+    s :~ t.scopes[I64(t.ScopesOf(f))]
     return s[2 + s[1] + k] if s.Len() > 0 and k >= 0 and 2 + s[1] + k < s.Len() else OwnScope
 }
 
@@ -943,7 +944,7 @@ fn (t Table&) Results(f TypeId) Array<TypeId> {
     r := t.Result(f)
     if r == VoidT: return Array<TypeId>(0)
     if t.KindOf(r) == Kind.Tuple {
-        xs := t.Items(t.Parts(r))
+        xs :~ t.Items(t.Parts(r))
         out := Array<TypeId>(xs.Len())
         for i in range xs.Len(): out[i] = xs[i]
         return out
@@ -955,7 +956,7 @@ fn (t Table&) Results(f TypeId) Array<TypeId> {
 fn (t Table&) Plain(id TypeId) TypeId { return t.plains[I64(id)] }
 
 fn (t mut Table&) PlainList(l ListId) ListId {
-    xs := t.Items(l)
+    xs :~ t.Items(l)
     same := true
     for x in xs: same = same and t.Plain(x) == x
     if same: return l
@@ -1046,11 +1047,17 @@ fn (t mut Table&) HoldsRefs(id TypeId) Bool {
 
 # X10: whether a type is a reference to an extern type ("Db&", "Db?&") - a C pointer olang holds and never reads: it
 # lives in no scope of olang's, so section 8 takes it for a value holding no reference, as a number is
+# and a C function pointer is one too (X13a)
 fn (t Table&) ForeignRef(id TypeId) Bool {
     if t.KindOf(id) != Kind.Ref: return false
     x := t.Referent(id)
+    if t.KindOf(x) == Kind.Func: return true
     return t.KindOf(x) == Kind.Named and t.DeclKindOf(t.DeclOf(x)) == DeclKind.Foreign
 }
+
+# X13a: whether a type is a C function pointer ("extern fn&(...)", "extern fn?&(...)"): a reference to a function type -
+# one word, C's pointer to the function, never an olang function value (T21's pair), which is no reference
+fn (t Table&) CFunc(id TypeId) Bool { return t.KindOf(id) == Kind.Ref and t.KindOf(t.Referent(id)) == Kind.Func }
 
 fn (t Table&) holdsState(id TypeId) U8 {
     i := I64(id)
@@ -1208,7 +1215,7 @@ fn CaseBits(n I64) I64 {
 
 # T13c: a packed struct's fields' bit offsets, in order
 fn (t Table&) BitOffsets(id TypeId) Array<I64> {
-    fs := t.Items(t.Fields(id))
+    fs :~ t.Items(t.Fields(id))
     out := Array<I64>(fs.Len())
     at I64 = 0
     for i in range fs.Len() {
@@ -1347,7 +1354,7 @@ fn (t mut Table&) anchorsInto(id TypeId, at Array<I64>&, out mut Vec<Array<I64>>
     r := t.Repr(id)
     if depth > 8 or t.KindOf(r) != Kind.Named or not t.HasBody(r) or t.DeclKindOf(t.DeclOf(r)) != DeclKind.Struct: error NoOwner
     if t.Destructs(r): error NoOwner
-    fs := t.Items(t.Fields(r))
+    fs :~ t.Items(t.Fields(r))
     for i in range fs.Len() {
         path := Array<I64>(at.Len() + 1)
         for j in range at.Len(): path[j] = at[j]
@@ -1373,12 +1380,20 @@ fn (t mut Table&) sharesRefs(id TypeId, depth I64) Bool {
     match k {
         case Kind.Named {
             if not t.HasBody(id): return true
-            return match t.DeclKindOf(t.DeclOf(id)) {
+            # (a type holding itself through an array - `T{a Vec<I64>, kids Vec<T>}` - adds nothing where it comes
+            # round again: what it shares is what one level of it shares, each value being finite)
+            for w in t.sharesWalk {
+                if w == id: return false
+            }
+            t.sharesWalk.Push(id)
+            r := match t.DeclKindOf(t.DeclOf(id)) {
                 case DeclKind.Struct: t.listShares(t.Fields(id), depth, false)
                 case DeclKind.Enum: t.listShares(t.Cases(id), depth, true)
                 case DeclKind.Over: t.sharesRefs(t.Base(id), depth + 1)
                 case _: false
             }
+            try t.sharesWalk.Pop() catch { }
+            return r
         }
         case Kind.Array { return t.sharesRefs(t.Elem(id), depth + 1) }
         case Kind.Tuple, Kind.Record { return t.listShares(t.Parts(id), depth, false) }
@@ -1420,7 +1435,8 @@ type codeWalk struct(T Table&, Writes Bool = false, Pure Bool = false) {
 }
 
 fn (w mut codeWalk&) reaches(id TypeId) Bool {
-    t := w.T
+    t :~ w.T
+    if t.CFunc(id): return true     # X13a: C's code, which may do anything
     if t.ForeignRef(id) or w.walking.Has(id): return false
     k := t.KindOf(id)
     if k == Kind.Func and w.Pure and t.PromisesPure(id): return false
@@ -1438,7 +1454,7 @@ fn (w mut codeWalk&) reaches(id TypeId) Bool {
 }
 
 fn (w mut codeWalk&) named(id TypeId) Bool {
-    t := w.T
+    t :~ w.T
     if not t.HasBody(id): return true
     return match t.DeclKindOf(t.DeclOf(id)) {
         case DeclKind.Struct: w.some(t.Fields(id))
@@ -1505,7 +1521,7 @@ type refWalk struct(T Table&, Into Vec<TypeId>&) {
 }
 
 fn (w mut refWalk&) reaches(id TypeId) Bool {
-    t := w.T
+    t :~ w.T
     if t.ForeignRef(id) or w.walking.Has(id): return false
     k := t.KindOf(id)
     if k == Kind.Func or k == Kind.Var or k == Kind.Any or k == Kind.Unknown: return true
@@ -1523,7 +1539,7 @@ fn (w mut refWalk&) reaches(id TypeId) Bool {
 # whether a reference to a referent of this type may name storage among Into: the same representation, or - an array
 # view - an array of the same elements, whatever its length
 fn (w mut refWalk&) lands(x TypeId) Bool {
-    t := w.T
+    t :~ w.T
     r := t.Repr(x)
     if w.Into.Has(r): return true
     if t.KindOf(r) != Kind.Array: return false
@@ -1535,7 +1551,7 @@ fn (w mut refWalk&) lands(x TypeId) Bool {
 }
 
 fn (w mut refWalk&) named(id TypeId) Bool {
-    t := w.T
+    t :~ w.T
     if not t.HasBody(id): return true
     return match t.DeclKindOf(t.DeclOf(id)) {
         case DeclKind.Struct: w.some(t.Fields(id))
@@ -1582,7 +1598,7 @@ fn (t mut Table&) ScopeVarsOf(f TypeId) Array<I64> {
     role := t.Role(f)
     if role == RoleDtor: return Array<I64>[ClosingVar]
     out Vec<I64>
-    ps := t.Items(t.Params(f))
+    ps :~ t.Items(t.Params(f))
     for i in range ps.Len() {
         if t.ShareOf(f, i) == OwnScope and t.HoldsRefs(ps[i]): out.Push(i)
     }
@@ -1594,6 +1610,12 @@ fn (t mut Table&) ScopeVarsOf(f TypeId) Array<I64> {
     }
     if built: out.Push(ResultVar)
     return out.ToArray()
+}
+
+# where ResultVar is among the scope variables ScopeVarsOf gives a function of this type, -1 where it passes none
+fn (t mut Table&) ResultVarAt(f TypeId) I64 {
+    vs := t.ScopeVarsOf(f)
+    return vs.Len() - 1 if vs.Len() > 0 and vs[vs.Len() - 1] == ResultVar else -1
 }
 
 # ---- declared types ----
@@ -1741,7 +1763,7 @@ type DtorWalk struct(T Table&) {
 }
 
 fn (w mut DtorWalk&) Holds(ty TypeId) Bool {
-    t := w.T
+    t :~ w.T
     r := t.Repr(ty)
     if w.seen.Has(r) { return try w.seen.Get(r) catch default false }
     w.seen.Put(r, false)
@@ -1772,41 +1794,43 @@ fn (t Table&) Repr(id TypeId) TypeId {
     return r
 }
 
-# the types whose layouts a type's layout is made of, which must be laid out first: a value's parts held in place. A
-# reference, a run-time-length array and a function value hold theirs elsewhere
-fn (t Table&) Embedded(id TypeId) Array<TypeId> {
-    out Vec<TypeId>
+# the parts a value of type id holds in place, as a list and one more part, ListId(0) and TypeId(0) where there is none:
+# a struct's fields (one not known yet is TypeId(0)), an enum's or an anonymous enum's payloads (TypeId(0) for a case
+# without one), a tuple's or a record's parts, a fixed array's element, a declared type's base (T29), an error value's
+# code. The one enumeration every walker over what a type holds goes through - Embedded, typed's holdsOwned and mayHold,
+# effects' heldIn - each deciding for itself what id's kind means before it asks (whether a reference's referent, a
+# run-time-length array's element or a type without a body counts). No allocation: walkers run per expression.
+fn (t Table&) HeldParts(id TypeId) ListId, TypeId {
     match t.KindOf(id) {
         case Kind.Named {
             match t.DeclKindOf(t.DeclOf(id)) {
-                case DeclKind.Struct {
-                    for f in t.Items(t.Fields(id)): out.Push(f)
-                }
-                case DeclKind.Enum { pushPayloads(t.Items(t.Cases(id)), out) }
-                case DeclKind.Over { out.Push(t.Base(id)) }
+                case DeclKind.Struct { return t.Fields(id), TypeId(0) }
+                case DeclKind.Enum { return t.Cases(id), TypeId(0) }
+                case DeclKind.Over { return ListId(0), t.Base(id) }
                 case _ { }
             }
         }
-        case Kind.Array {
-            if t.Length(id) != TypeId(0): out.Push(t.Elem(id))
-        }
-        case Kind.Tuple, Kind.Record {
-            for f in t.Items(t.Parts(id)): out.Push(f)
-        }
-        case Kind.AnonEnum { pushPayloads(t.Items(t.ShapeCases(id)), out) }
-        case Kind.ErrVal {
-            if t.Repr(id) != TypeId(5): out.Push(t.Repr(id))
-        }
+        case Kind.Array { if t.Length(id) != TypeId(0): return ListId(0), t.Elem(id) }
+        case Kind.Tuple, Kind.Record { return t.Parts(id), TypeId(0) }
+        case Kind.AnonEnum { return t.ShapeCases(id), TypeId(0) }
+        case Kind.ErrVal { if t.Repr(id) != TypeId(5): return ListId(0), t.Repr(id) }
         case _ { }
     }
-    return out.ToArray()
+    return ListId(0), TypeId(0)
 }
 
-# the payload types of a list of cases, the cases carrying one (0 for none)
-fn pushPayloads(cs Array<TypeId>&, out mut Vec<TypeId>&) {
-    for c in cs {
-        if c != TypeId(0): out.Push(c)
+# the types whose layouts a type's layout is made of, which must be laid out first: a value's parts held in place
+# (HeldParts; a struct's field not known yet kept). A reference, a run-time-length array and a function value hold
+# theirs elsewhere
+fn (t Table&) Embedded(id TypeId) Array<TypeId> {
+    out Vec<TypeId>
+    l, single := t.HeldParts(id)
+    fields := t.KindOf(id) == Kind.Named and t.DeclKindOf(t.DeclOf(id)) == DeclKind.Struct
+    for x in t.Items(l) {
+        if x != TypeId(0) or fields: out.Push(x)
     }
+    if single != TypeId(0): out.Push(single)
+    return out.ToArray()
 }
 
 # computes a type's layout from its embedded parts' (Embedded), which are laid out already - as LLVM lays out a struct
@@ -2006,7 +2030,7 @@ fn (t mut Table&) structName(id TypeId) String {
 fn (t mut Table&) aggregate(fields ListId) String {
     b := StringBuilder()
     b.Push("{ ")
-    xs := t.Items(fields)
+    xs :~ t.Items(fields)
     for i in range xs.Len() {
         if i > 0: b.Push(", ")
         b.Push(t.Llvm(xs[i]))
@@ -2130,6 +2154,7 @@ fn (t mut Table&) canon(b mut StringBuilder&, id TypeId) {
                 t.canon(b, t.Elem(t.Referent(id)))
                 return
             }
+            if t.KindOf(t.Referent(id)) == Kind.Func: b.Push("extern ")   # X13a: a C function pointer
             if (p & Writable) != 0: b.Push("mut ")
             t.canon(b, t.Referent(id))
             b.Push("?&" if (p & Nullable) != 0 else "&")
@@ -2147,8 +2172,8 @@ fn (t mut Table&) canon(b mut StringBuilder&, id TypeId) {
         }
         case Kind.AnonEnum {
             b.Push("enum{")
-            names := t.ShapeNames(id)
-            cases := t.Items(t.ShapeCases(id))
+            names :~ t.ShapeNames(id)
+            cases :~ t.Items(t.ShapeCases(id))
             for i in range names.Len() {
                 if i > 0: b.PushChar(' ')
                 b.Push(t.Names.Text(names[i]))
@@ -2208,7 +2233,7 @@ fn (t mut Table&) canonFunc(b mut StringBuilder&, id TypeId) {
         t.canon(b, r)
         if fnResult { b.PushChar(')') }
     }
-    errs := t.Items(t.Errors(id))
+    errs :~ t.Items(t.Errors(id))
     if errs.Len() > 0 {
         b.Push(" ?")
         if not (errs.Len() == 1 and errs[0] == DefaultErrT): t.canonErrs(b, errs)
@@ -2221,8 +2246,8 @@ fn (t mut Table&) canonFunc(b mut StringBuilder&, id TypeId) {
     }
     if t.canonNames and d.E != 0 {
         b.PushChar('{')
-        ns := t.nameLists[d.E]
-        ds := t.nameDflts[d.E]
+        ns :~ t.nameLists[d.E]
+        ds :~ t.nameDflts[d.E]
         for i in range ns.Len() {
             if i > 0: b.PushChar(',')
             b.Push(t.Names.Text(source.NameId(I32(ns[i]))))
@@ -2231,7 +2256,7 @@ fn (t mut Table&) canonFunc(b mut StringBuilder&, id TypeId) {
         b.PushChar('}')
     }
     if d.D != 0 {
-        sc := t.scopes[d.D]
+        sc :~ t.scopes[d.D]
         b.Push(" ~[")
         for i in range sc.Len() {
             if i > 0: b.PushChar(',')
@@ -2247,7 +2272,7 @@ fn (t mut Table&) canonNamed(b mut StringBuilder&, id TypeId) {
     b.Push(t.Modules[t.DeclModule(dl)])
     b.PushChar(':')
     b.Push(t.Names.Text(t.DeclName(dl)))
-    args := t.Items(t.Args(id))
+    args :~ t.Items(t.Args(id))
     # G1a: an error-set argument after the types, " ? A + B" - the empty set left out, as "Iterator<I64>" writes it
     n := args.Len()
     if n > 0 and t.KindOf(args[n - 1]) == Kind.ErrSet and t.ErrSetItems(args[n - 1]) == ListId(0): n--
@@ -2270,7 +2295,7 @@ fn (t mut Table&) canonErrs(b mut StringBuilder&, es Array<TypeId>&) {
 }
 
 fn (t mut Table&) joined(b mut StringBuilder&, l ListId) {
-    xs := t.Items(l)
+    xs :~ t.Items(l)
     for i in range xs.Len() {
         if i > 0: b.Push(", ")
         t.canon(b, xs[i])
@@ -2312,10 +2337,10 @@ fn symbolHexValue(ch Char) I64 { return I64(ch - '0') if ch <= '9' else I64(ch -
 # or a digit "_HH"; a long one is its beginning, "_H" and a hash, read back as the beginning and "..."). A symbol that is
 # not one - a C function's, the runtime's - is given as it is
 fn Demangle(sym String&) String {
-    s := sym
+    s :~ sym
     cut := false
     if s.Len() == 122 and s[88:90] == "_H" {
-        s = s[:88]
+        s ~ s[:88]
         cut = true
     }
     b := StringBuilder()

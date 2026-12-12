@@ -1,0 +1,47 @@
+import "std/io"
+
+# O8f: an owner's value lent writably to a method that builds into it - `s.ids.Push(...)` in NewId, `v.lines.Push(s)` in Add, through a
+# view whose place is not known (two globals') - built in the region that value is in, or one made for it where
+# it holds nothing yet, so its let-go frees what the calls built; a method building nothing there (`Truncate`) needs none
+N I64 = 20000
+
+type Store struct() {
+    ids Vec<String>
+    n I64
+}
+
+fn (s mut Store&) NewId(i I64) {
+    s.ids.Push("id " + $i + " padded out to some length")
+    s.n++
+}
+
+type View struct() {
+    lines Vec<String>
+    marks Vec<I64>
+    store Store
+}
+
+fn (v mut View&) Add(s String&) { v.lines.Push(s) }
+
+fn (v mut View&) render(i I64) {
+    if i % 50 == 0 {
+        v.lines = Vec<String>()
+        v.store = Store()
+    }
+    v.lines.Push("turn " + $i + " padded out to some length")
+    v.Add("more " + $i)
+    v.marks.Push(i)
+    if v.marks.Len() > 8: v.marks.Truncate(2)
+    v.store.NewId(i)
+}
+
+One mut View = View()
+Two mut View = View()
+
+fn main() {
+    for i in range N {
+        One.render(i)
+        Two.render(i + 7)
+    }
+    io.PutLn($One.lines.Len() + " " + $One.marks.Len() + " " + $Two.store.n + " " + $Two.store.ids[0] + " " + $Two.lines.Len())!
+}

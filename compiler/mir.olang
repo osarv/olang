@@ -87,6 +87,12 @@ type HelperKind enum {
     # holder's block, so a failed check's unwinding (P1d) ends what the holder still holds: where its flag is set, the
     # holder's Drop, then the flag cleared (a holder letting go clears it, so the scope's close finds nothing to do)
     Guard
+    # O8f (review4's g1): a PartsOnly value holding itself (free.SelfHolding) - Split: fn(x mut T&) with the scope its parts
+    # are built in its one scope, each part place's array copied into a part region of its own (lowering's partsCopied);
+    # Release: fn(x mut T&), what an element's let-go of it releases (partReleases) - each calling itself for the values
+    # of its own type its arrays hold
+    Split
+    Release
 }
 
 # a decision taken about a node after check made it, by eval (or check) and read by lowering and emit: kept under
@@ -260,6 +266,10 @@ type Rvalue enum {
     # ...the region the object reference x names was built in, or otherwise, for null and constant data: where what is
     # built through a sole place's value goes
     RegionOr(x Operand, otherwise ScopeRef)
+    # ...the region the owner's value the reference x names is built in (its anchors' region, types.Anchors), or one made
+    # in parent where it holds nothing yet: where a call building into that value through a writable reference builds
+    # (early freeing's RegionKind 4)
+    OwnerRegion(x Operand, parent ScopeRef)
     # O29: the scope the storage reference x names lives in, found while the program runs from its address - the
     # program's for storage in no chunk (a stack, a global, constant data, C's), a region read as the scope it lives in -
     # as a scope handle (an I64), which ScopeRef.Held names: where what is built through x goes
@@ -322,6 +332,7 @@ type Stmt enum {
                                             # found from its address - nothing for one built anywhere else - p left empty
     Settle(sp source.Span, h LocalId, p Lvalue)   # O8d: the region local h holds released unless an anchor of the
                                                   # owner's value at p names it - a value built there holding nothing
+    Drop(sp source.Span, h LocalId)   # O8f: the region local h holds released (nothing for 0) - a closure's (freeing.md 2.4)
     Write(sp source.Span, b ScopeRef, how WriteKind, x Operand)    # x appended to the text builder b (E11a)
     CopyElems(sp source.Span, dst Lvalue, src Lvalue, n Operand)     # n elements of array src into array dst, from 0
     Spawn(sp source.Span, j ScopeId, task I32)    # f.Tasks[task] started in join j (P1): see Task
@@ -437,6 +448,7 @@ type Callee enum {
     # through an "any"'s table (T32b): x the "any", which the call's first argument is too - passed as its instance, a
     # pointer - slot its trait's slot (generic.Program.AnySlots; -1 for $'s rendering), ty the call's signature
     Dispatch(x Operand, slot I64, ty types.TypeId)
+    Pointer(x Operand, ty types.TypeId)   # through a C function pointer x (X13a), to a C function of type ty: as an extern
 }
 
 # a call: its callee, its arguments one per parameter (the receiver first, defaults filled in, D8a) in f.Ops, the
@@ -468,9 +480,12 @@ type Case struct(Value I64, To BlockId) {
 # first of Clauses (f.Clauses) naming it, run on its thread (P4a); one none takes is re-encoded under its join's list
 # and carried to the join (P4b). A target holding an array by value is stored as the assignment it is (P1g, T11b): into
 # the storage it holds where the length is unchanged, else given the result's - a copy of it where Copies (f.Refs, one
-# per target) names where the target's storage is (ScopeRef.Frame: the result taken as it is), made on the task's thread
+# per target) names where the target's storage is (ScopeRef.Frame: the result taken as it is), made on the task's thread.
+# A clause's handler builds its default where Default (f.Refs, one or none) names: the target's storage, a stand-in of
+# it handed to the spawner at the join's wait as a result is - none, the program's, where there is no one target
 type Task struct(Target Callee, Args Range, Scopes Range, Targets Range, Clauses Range, Ends Range = Range(0, 0)
-                 EndsSp source.Span = source.Span(0, 0), Copies Range = Range(0, 0)) {
+                 EndsSp source.Span = source.Span(0, 0), Copies Range = Range(0, 0), Fresh I64 = 0
+                 FreshGuard I64 = -1, Default Range = Range(0, 0)) {
     Target
     Args
     Scopes
@@ -479,6 +494,13 @@ type Task struct(Target Callee, Args Range, Scopes Range, Targets Range, Clauses
     Ends     # "spawn f(x)!" (E35): pairs in f.Ops, an error code then its name as text data, each ending the program
     EndsSp   # from the task's thread where the call fails with it (P6); where the "!" is
     Copies
+    # O8d, P1g: by a bit per scope, those that are the region the spawner made for the task's result (lower.spawnLets):
+    # where it is one (a sole target's), handed to the task whole - the task alone builds there until the wait - and
+    # named as made by the task's thread, which its storage goes back to; else a stand-in, as any other scope
+    Fresh
+    FreshGuard   # the place whose decision guards that region's making (lower.guarded), -1 for none: where it is not
+                 # decided sole the scope is the region's parent, a stand-in made for it
+    Default
 }
 
 # a task's clause: the errors it takes (f.Items: an error type and a word, -1 every word; All for every error) and
@@ -635,7 +657,7 @@ fn (f mut Fn&) NewBlock() BlockId {
 # through a local: stage 0 builds the first chunk of a list pushed to as `f.Blocks[i].Stmts.Push(s)` (E31b's held copy
 # of an element of a parameter's list) where the call's frame is, and frees it on return
 fn (f mut Fn&) Add(b BlockId, s Stmt&) {
-    blk := f.Blocks.RefMut(I64(b))
+    blk :~ f.Blocks.RefMut(I64(b))
     blk.Stmts.Push(s)
 }
 
@@ -648,7 +670,7 @@ fn (p Lvalue) BaseIs(l LocalId) Bool { return p.B == Base.Local(l) }
 # to it (D9b) - one judgement for emit and the evaluator
 fn (f Fn&) WritesInto(t types.Table&, l LocalId) Bool {
     for blockIx in range f.Blocks.Len() {
-        bb := f.Blocks.Ref(blockIx)
+        bb :~ f.Blocks.Ref(blockIx)
         for st in bb.Stmts {
             if writesInto(t, st, l): return true
         }
@@ -806,7 +828,7 @@ fn (g mut GenInfo&) leavesThrough(t types.Table&, r types.TypeId, depth I64) Boo
     if k == types.Kind.Ref: return g.IsGen(t, t.Referent(r)) and g.leavesThrough(t, t.Repr(t.Referent(r)), depth + 1)
     if k == types.Kind.Array: return g.leavesThrough(t, t.Repr(t.Elem(r)), depth + 1)
     if HasFields(t, r) {
-        fs := t.Items(FieldsOf(t, r))
+        fs :~ t.Items(FieldsOf(t, r))
         for i in range fs.Len() {
             if not g.WeakField(t, r, i) and g.leavesThrough(t, t.Repr(fs[i]), depth + 1): return true
         }
@@ -949,7 +971,7 @@ fn (g mut GenInfo&) GenRef(t types.Table&, ty types.TypeId) Bool {
 fn (g mut GenInfo&) HoldsGen(t types.Table&, ty types.TypeId) Bool {
     r := t.Repr(ty)
     if g.holds.Has(r) {
-        ds := try g.deps.Get(r) catch default Array<I64>(0)
+        ds :~ try g.deps.Get(r) catch default Array<I64>(0)
         for d in ds {
             g.Asked.Put(d, true)
             if g.depth > 0: g.walking.Push(d)
@@ -976,7 +998,7 @@ fn (g mut GenInfo&) holdsGen(t types.Table&, r types.TypeId) Bool {
     if k == types.Kind.Array: return g.HoldsGen(t, t.Elem(r))
     out := false
     if HasFields(t, r) {
-        fs := t.Items(FieldsOf(t, r))
+        fs :~ t.Items(FieldsOf(t, r))
         for i in range fs.Len() {
             if not g.WeakField(t, r, i) and g.HoldsGen(t, fs[i]): out = true
         }
@@ -1025,13 +1047,14 @@ fn (f mut Fn&) AddCases(cs Array<Case>&) Range {
 }
 
 fn (f mut Fn&) AddTask(target Callee, args Range, scopes Range, targets Array<Lvalue>&, clauses Array<TaskClause>&
-                       ends Range = Range(0, 0), endsSp source.Span = source.Span(0, 0), copies Range = Range(0, 0)) I32 {
+                       ends Range = Range(0, 0), endsSp source.Span = source.Span(0, 0), copies Range = Range(0, 0)
+                       fresh I64 = 0, freshGuard I64 = -1, dflt Range = Range(0, 0)) I32 {
     at := f.Places.Len()
     for p in targets: f.Places.Push(p)
     ct := f.Clauses.Len()
     for c in clauses: f.Clauses.Push(c)
     f.Tasks.Push(Task(target, args, scopes, Range(I32(at), I32(targets.Len())), Range(I32(ct), I32(clauses.Len())), ends
-                      endsSp, copies))
+                      endsSp, copies, fresh, freshGuard, dflt))
     return I32(f.Tasks.Len() - 1)
 }
 
@@ -1079,6 +1102,7 @@ fn HelperType(t mut types.Table&, kind HelperKind, ty types.TypeId) types.TypeId
         case HelperKind.Zero: t.Func(types.ListId(0), ty, types.ListId(0))
         case HelperKind.Copy, HelperKind.Parts: t.Func(t.List1(r), ty, types.ListId(0))
         case HelperKind.Drop, HelperKind.Guard: t.Func(t.List1(t.Ref(ty, types.Writable)), types.VoidT, types.ListId(0))
+        case HelperKind.Split, HelperKind.Release: t.Func(t.List1(t.Ref(ty, types.Writable)), types.VoidT, types.ListId(0))
     }
 }
 
@@ -1090,7 +1114,7 @@ fn GuardType(t mut types.Table&, held types.TypeId) types.TypeId {
 # the type a guard is of (its holder's), else UnknownT
 fn GuardOf(t types.Table&, ty types.TypeId) types.TypeId {
     if t.KindOf(ty) != types.Kind.Tuple: return types.UnknownT
-    ps := t.Items(t.Parts(ty))
+    ps :~ t.Items(t.Parts(ty))
     if ps.Len() != 2 or not t.IsRef(ps[0]) or not t.IsRef(ps[1]) or t.Referent(ps[0]) != types.BoolT: return types.UnknownT
     return t.Referent(ps[1])
 }
@@ -1104,7 +1128,8 @@ fn FnKey.DropFn(t types.Table&, ty types.TypeId, dtor I64) FnKey ? NoDrop {
     return FnKey.Helper(HelperKind.Drop, ty)
 }
 
-# whether a value of type ty holds by value a part with destructors of its own to run (a field, a payload)
+# whether a value of type ty holds by value a part with destructors of its own to run (a field, a payload) - one level
+# only, field by field (FieldHolds), so not through types.HeldParts
 fn DropsParts(t types.Table&, ty types.TypeId) Bool {
     for f in t.Items(FieldsOf(t, ty)) {
         if t.FieldHolds(ty, f): return true
@@ -1128,8 +1153,10 @@ fn PassedCount(t mut types.Table&, c Callee, ty types.TypeId) I64 {
         case Callee.Fn(FnKey.Helper(HelperKind.Render, _), _), Callee.Fn(FnKey.AnyRender(_, _), _): 1
         case Callee.Fn(FnKey.Helper(HelperKind.Copy, _), _), Callee.Fn(FnKey.Helper(HelperKind.Parts, _), _): 1
         case Callee.Fn(FnKey.Helper(HelperKind.Drop, _), _), Callee.Fn(FnKey.Helper(HelperKind.Guard, _), _): 1
+        case Callee.Fn(FnKey.Helper(HelperKind.Split, _), _): 1
+        case Callee.Fn(FnKey.Helper(HelperKind.Release, _), _): 0
         case Callee.Fn(FnKey.Helper(HelperKind.Equal, _), _), Callee.Fn(FnKey.Helper(HelperKind.Hash, _), _): 0
-        case Callee.Extern(_, _): 0
+        case Callee.Extern(_, _), Callee.Pointer(_, _): 0
         case Callee.Dispatch(_, sl, _) if sl < 0: 1     # $'s rendering, through the table: a Render helper's builder
         case _: t.ScopeVarsOf(ty).Len()
     }
@@ -1138,7 +1165,7 @@ fn PassedCount(t mut types.Table&, c Callee, ty types.TypeId) I64 {
 # an error's code under an error list (R6): (its type's position from 1) << 16 | its word; an error type the list does
 # not name is its default error where the list has one (R17); -1 where neither
 fn ErrorCode(t types.Table&, errors types.ListId, err types.TypeId, word I64) I64 {
-    xs := t.Items(errors)
+    xs :~ t.Items(errors)
     for k in range xs.Len() {
         if t.Same(t.ErrOf(xs[k]), t.ErrOf(err)): return ((k + 1) << 16) | word
     }
@@ -1210,7 +1237,7 @@ fn (v mut verifier&) itemsBefore(r Range, i I64) {
 }
 
 fn (v mut verifier&) shape() Bool {
-    f := v.F
+    f :~ v.F
     start := v.out.Len()
     v.at, v.idx = -1, -1
     if f.Blocks.Len() == 0 {
@@ -1221,7 +1248,7 @@ fn (v mut verifier&) shape() Bool {
         v.bad("its type is no function type")
         return false
     }
-    ps := v.T.Items(v.T.Params(f.Ty))
+    ps :~ v.T.Items(v.T.Params(f.Ty))
     if ps.Len() != f.Params.Len(): v.bad("its type has " + $ps.Len() + " parameters, its Params " + $f.Params.Len())
     for i in range f.Params.Len() {
         if v.local(f.Params[i]) {
@@ -1265,6 +1292,8 @@ fn (v mut verifier&) shape() Bool {
         v.refs(k.Scopes)
         v.refs(k.Copies)
         if k.Copies.N != I32(0) and k.Copies.N != k.Targets.N: v.bad("a task's copies are not one per target")
+        v.refs(k.Default)
+        if k.Default.N > I32(1): v.bad("a task's handlers are given more than one scope")
         if v.within(k.Targets, f.Places.Len(), "targets") {
             for i in range k.Targets.N: v.place(f.Places[I64(k.Targets.At) + i])
         }
@@ -1295,7 +1324,7 @@ fn (v mut verifier&) shape() Bool {
     }
     for b in range f.Blocks.Len() {
         v.at = b
-        bb := f.Blocks.Ref(b)
+        bb :~ f.Blocks.Ref(b)
         for i in range bb.Stmts.Len() {
             v.idx = i
             v.stmtShape(bb.Stmts[i])
@@ -1379,7 +1408,7 @@ fn (v mut verifier&) operand(x Operand) {
 
 fn (v mut verifier&) callee(c Callee) {
     match c {
-        case Callee.Value(x) { v.operand(x) }
+        case Callee.Value(x), Callee.Pointer(x, _) { v.operand(x) }
         case _ { }
     }
 }
@@ -1401,6 +1430,7 @@ fn (v mut verifier&) stmtShape(st Stmt&) {
             v.local(h)
             v.place(p)
         }
+        case Stmt.Drop(_, h) { v.local(h) }
         case Stmt.Write(_, b, _, x) {
             v.ref(b)
             v.operand(x)
@@ -1461,7 +1491,7 @@ fn (v mut verifier&) rvalueShape(rv Rvalue) {
             v.ref(into)
         }
         case Rvalue.Region(s), Rvalue.Part(s), Rvalue.Slots(s) { v.ref(s) }
-        case Rvalue.RegionOr(x, s) {
+        case Rvalue.RegionOr(x, s), Rvalue.OwnerRegion(x, s) {
             v.operand(x)
             v.ref(s)
         }
@@ -1515,7 +1545,7 @@ fn (v mut verifier&) termShape(t Term) {
 # ---- reachability ----
 
 fn (v mut verifier&) succs(t Term) Array<BlockId> {
-    f := v.F
+    f :~ v.F
     return match t {
         case Term.Goto(b): Array<BlockId>[b]
         case Term.Branch(_, y, n): Array<BlockId>[y, n]
@@ -1537,7 +1567,7 @@ fn (v mut verifier&) switchSuccs(r Range, o BlockId) Array<BlockId> {
 
 fn (v mut verifier&) reach() {
     nb := v.F.Blocks.Len()
-    v.reached = Array<Bool>(nb)
+    v.reached ~ Array<Bool>(nb)
     work Vec<BlockId>
     work.Push(BlockId(0))
     v.reached[0] = true
@@ -1573,11 +1603,11 @@ fn (v mut verifier&) reach() {
 # ---- types ----
 
 fn (v mut verifier&) types() {
-    f := v.F
+    f :~ v.F
     for b in range f.Blocks.Len() {
         if not v.reached[b]: continue
         v.at = b
-        bb := f.Blocks.Ref(b)
+        bb :~ f.Blocks.Ref(b)
         for i in range bb.Stmts.Len() {
             v.idx = i
             v.stmtTypes(bb.Stmts[i])
@@ -1595,7 +1625,7 @@ fn (v mut verifier&) canon(ty types.TypeId) String { return v.T.Canon(ty) }
 # and a reference into one of the same referent with no permission it lacks - writable or owning dropped (T25b; a
 # borrow of an own slot, O32), whether either may be null (T2c)
 fn (v mut verifier&) fits(from types.TypeId, to types.TypeId) Bool {
-    t := v.T
+    t :~ v.T
     if from == types.UnknownT or to == types.UnknownT: return false
     if v.sameRepr(from, to): return true
     if from == types.NullT: return t.IsRef(to) or t.KindOf(to) == types.Kind.Func
@@ -1622,7 +1652,7 @@ fn (v mut verifier&) fits(from types.TypeId, to types.TypeId) Bool {
 # whether two types have one representation: past declared types over others (T29), and through arrays to their
 # elements' (T29h's Array<Char> is an Array<U8>)
 fn (v mut verifier&) sameRepr(a types.TypeId, b types.TypeId) Bool {
-    t := v.T
+    t :~ v.T
     ra, rb := t.Repr(a), t.Repr(b)
     if t.Same(ra, rb): return true
     if t.KindOf(ra) == types.Kind.Array and t.KindOf(rb) == types.Kind.Array {
@@ -1634,10 +1664,10 @@ fn (v mut verifier&) sameRepr(a types.TypeId, b types.TypeId) Bool {
 # a call's result as the caller holds it: a result built in the result scope is new storage only the caller holds, and
 # writable (T25b) - a reference result built, or one of several results built, with its write permission
 fn (v mut verifier&) held(f types.TypeId) types.TypeId {
-    t := v.T
+    t :~ v.T
     res := t.Result(f)
     if t.KindOf(res) == types.Kind.Tuple {
-        xs := t.Items(t.Parts(res))
+        xs :~ t.Items(t.Parts(res))
         out := Array<types.TypeId>(xs.Len())
         for k in range xs.Len(): out[k] = v.builtPart(f, k, xs[k])
         return t.Tuple(t.List(out))
@@ -1646,7 +1676,7 @@ fn (v mut verifier&) held(f types.TypeId) types.TypeId {
 }
 
 fn (v mut verifier&) builtPart(f types.TypeId, k I64, x types.TypeId) types.TypeId {
-    t := v.T
+    t :~ v.T
     if not t.IsRef(x) or t.ResultFrom(f, k) != types.OwnScope: return x
     return t.Ref(t.Referent(x), t.PermOf(x) | types.Writable)
 }
@@ -1679,11 +1709,11 @@ fn (v mut verifier&) placeType(p Lvalue) types.TypeId {
 
 # the type a projection pr of a place of type ty reaches; Unknown, said, where it does not apply
 fn (v mut verifier&) projected(ty types.TypeId, pr Proj) types.TypeId {
-    t := v.T
+    t :~ v.T
     match pr {
         case Proj.Field(k) {
             fl, ok := FieldsOf(v.T, ty), HasFields(v.T, ty)
-            fs := t.Items(fl)
+            fs :~ t.Items(fl)
             if not ok or k < 0 or k >= fs.Len() {
                 v.bad("no field " + $k + " in a " + $v.canon(ty))
                 return types.UnknownT
@@ -1720,7 +1750,7 @@ fn (v mut verifier&) projected(ty types.TypeId, pr Proj) types.TypeId {
         }
         case Proj.Payload(tag) {
             cl, ok := CasesOf(v.T, ty), HasCases(v.T, ty)
-            cs := t.Items(cl)
+            cs :~ t.Items(cl)
             if not ok or tag < 0 or tag >= cs.Len() {
                 v.bad("no case " + $tag + " in a " + $v.canon(ty))
                 return types.UnknownT
@@ -1750,7 +1780,7 @@ fn (v mut verifier&) taskTargets(task Task&, rs Array<types.TypeId>&) {
 }
 
 fn (v mut verifier&) stmtTypes(s Stmt&) {
-    t := v.T
+    t :~ v.T
     match s {
         case Stmt.Assign(_, p, rv) {
             pt := v.placeType(p)
@@ -1828,7 +1858,7 @@ fn (v mut verifier&) stmtTypes(s Stmt&) {
 
 # an array of U8 or of Char, or a reference to one: what a Bytes write appends
 fn (v mut verifier&) isText(ty types.TypeId) Bool {
-    t := v.T
+    t :~ v.T
     x := t.Referent(t.Repr(ty)) if t.IsRef(t.Repr(ty)) else ty
     a := v.arrayOf(x)
     return a != types.UnknownT and t.Repr(t.Elem(a)) == types.TypeId(7)
@@ -1860,7 +1890,7 @@ fn (v mut verifier&) rvalueType(rv Rvalue) types.TypeId {
         case Rvalue.Recode(x, _, _): v.intOf(v.operandType(x), I32T, "an error code")
         case Rvalue.Text(b, _, ty): v.textType(b, ty)
         case Rvalue.Region(_), Rvalue.Part(_), Rvalue.Slots(_): I64T
-        case Rvalue.RegionOr(x, _): v.regionOrType(v.operandType(x))
+        case Rvalue.RegionOr(x, _), Rvalue.OwnerRegion(x, _): v.regionOrType(v.operandType(x))
         case Rvalue.ScopeOf(x): v.regionOrType(v.operandType(x))
         case Rvalue.ScopeOr(_, x): I64T if x == Operand.None else v.regionOrType(v.operandType(x))
         case Rvalue.ErrPush: I64T
@@ -1882,7 +1912,7 @@ fn (v mut verifier&) intOf(got types.TypeId, want types.TypeId, what String&) ty
 }
 
 fn (v mut verifier&) refType(of types.TypeId, ty types.TypeId) types.TypeId {
-    t := v.T
+    t :~ v.T
     if not t.IsRef(ty) {
         v.bad("a reference typed " + $v.canon(ty))
         return types.UnknownT
@@ -1901,7 +1931,7 @@ fn (v mut verifier&) tagType(of types.TypeId) types.TypeId {
 }
 
 fn (v mut verifier&) primType(op typed.PrimOp, ty types.TypeId, r Range) types.TypeId {
-    t := v.T
+    t :~ v.T
     n := I64(r.N)
     want := match op {
         case typed.PrimOp.Neg, typed.PrimOp.BitNot, typed.PrimOp.Not, typed.PrimOp.Convert, typed.PrimOp.Bitcast: 1
@@ -1985,10 +2015,15 @@ fn (v mut verifier&) primType(op typed.PrimOp, ty types.TypeId, r Range) types.T
             if not t.IsInt(t.Repr(ty)): v.bad("LaneDot typed " + $v.canon(ty))
         }
         case typed.PrimOp.LaneDots {
-            ok := t.IsRef(ra) and t.IsInt(t.Repr(t.Referent(ra))) and t.Bits(t.Repr(t.Referent(ra))) == 32
+            # 32-bit integers and bytes, or F32 lanes and BF16 pairs
+            ok := t.IsRef(ra) and t.Bits(t.Repr(t.Referent(ra))) == 32
+            fl := ok and t.Repr(t.Referent(ra)) == types.TypeId(13)
+            if ok and not fl and not t.IsInt(t.Repr(t.Referent(ra))): ok = false
             for j in range 1, 3 {
                 b := t.Repr(v.operandType(v.arg(r, j)))
-                if not t.IsRef(b) or not t.IsInt(t.Repr(t.Referent(b))) or t.Bits(t.Repr(t.Referent(b))) != 8: ok = false
+                if not t.IsRef(b): ok = false
+                else if fl and t.Repr(t.Referent(b)) != types.TypeId(12): ok = false
+                else if not fl and (not t.IsInt(t.Repr(t.Referent(b))) or t.Bits(t.Repr(t.Referent(b))) != 8): ok = false
             }
             if not ok: v.bad("LaneDots of a " + $v.canon(a))
             if ty != types.VoidT: v.bad("LaneDots typed " + $v.canon(ty))
@@ -1997,6 +2032,11 @@ fn (v mut verifier&) primType(op typed.PrimOp, ty types.TypeId, r Range) types.T
             x := t.Referent(ra) if t.IsRef(ra) else a
             if v.arrayOf(x) == types.UnknownT: v.bad("Retire of a " + $v.canon(a))
             if ty != types.VoidT: v.bad("Retire typed " + $v.canon(ty))
+        }
+        case typed.PrimOp.GrowInPlace {
+            x := t.Referent(ra) if t.IsRef(ra) else a
+            if v.arrayOf(x) == types.UnknownT: v.bad("GrowInPlace of a " + $v.canon(a))
+            if v.arrayOf(ty) == types.UnknownT: v.bad("GrowInPlace typed " + $v.canon(ty))
         }
         case typed.PrimOp.IsCase {
             ok := HasCases(v.T, a)
@@ -2046,7 +2086,7 @@ fn (v mut verifier&) sameArgs(op typed.PrimOp, r Range, ty types.TypeId) {
 }
 
 fn (v mut verifier&) overflowsType(op typed.PrimOp, ty types.TypeId, r Range) types.TypeId {
-    t := v.T
+    t :~ v.T
     good := match op {
         case typed.PrimOp.Add, typed.PrimOp.Sub, typed.PrimOp.Mul, typed.PrimOp.Div: r.N == I32(2)
         case typed.PrimOp.Neg, typed.PrimOp.Convert: r.N == I32(1)
@@ -2061,7 +2101,7 @@ fn (v mut verifier&) overflowsType(op typed.PrimOp, ty types.TypeId, r Range) ty
 }
 
 fn (v mut verifier&) aggregateType(ty types.TypeId, tag I64, r Range) types.TypeId {
-    t := v.T
+    t :~ v.T
     n := I64(r.N)
     a := v.arrayOf(ty)
     if a != types.UnknownT {
@@ -2073,7 +2113,7 @@ fn (v mut verifier&) aggregateType(ty types.TypeId, tag I64, r Range) types.Type
         return ty
     }
     cl, isEnum := CasesOf(v.T, ty), HasCases(v.T, ty)
-    cs := t.Items(cl)
+    cs :~ t.Items(cl)
     if isEnum {
         if tag < 0 or tag >= cs.Len() {
             v.bad("no case " + $tag + " in a " + $v.canon(ty))
@@ -2092,7 +2132,7 @@ fn (v mut verifier&) aggregateType(ty types.TypeId, tag I64, r Range) types.Type
 }
 
 fn (v mut verifier&) parts(ty types.TypeId, fl types.ListId, r Range) {
-    fs := v.T.Items(fl)
+    fs :~ v.T.Items(fl)
     if fs.Len() != I64(r.N) {
         v.bad("a " + $v.canon(ty) + " of " + $fs.Len() + " parts made of " + $r.N)
         return
@@ -2101,7 +2141,7 @@ fn (v mut verifier&) parts(ty types.TypeId, fl types.ListId, r Range) {
 }
 
 fn (v mut verifier&) newArrayType(ty types.TypeId, n Operand, fill Operand) types.TypeId {
-    t := v.T
+    t :~ v.T
     x := t.Referent(t.Repr(ty)) if t.IsRef(t.Repr(ty)) else ty
     a := v.arrayOf(x)
     if a == types.UnknownT or t.Length(a) != types.TypeId(0) {
@@ -2114,7 +2154,7 @@ fn (v mut verifier&) newArrayType(ty types.TypeId, n Operand, fill Operand) type
 }
 
 fn (v mut verifier&) sliceType(of types.TypeId, lo Operand, hi Operand, ty types.TypeId) types.TypeId {
-    t := v.T
+    t :~ v.T
     a := v.arrayOf(of)
     s := v.arrayOf(t.Referent(t.Repr(ty))) if t.IsRef(t.Repr(ty)) else types.UnknownT
     if a == types.UnknownT or s == types.UnknownT or not t.Same(t.Repr(t.Elem(a)), t.Repr(t.Elem(s))) {
@@ -2127,7 +2167,7 @@ fn (v mut verifier&) sliceType(of types.TypeId, lo Operand, hi Operand, ty types
 }
 
 fn (v mut verifier&) closureType(ty types.TypeId) types.TypeId {
-    if v.T.KindOf(ty) != types.Kind.Func: v.bad("a function value typed " + $v.canon(ty))
+    if v.T.KindOf(ty) != types.Kind.Func and not v.T.CFunc(ty): v.bad("a function value typed " + $v.canon(ty))
     return ty
 }
 
@@ -2141,7 +2181,7 @@ fn (v mut verifier&) calleeType(c Callee) types.TypeId {
     ty := match c {
         case Callee.Fn(_, ty), Callee.Extern(_, ty): ty
         case Callee.Value(x): v.operandType(x)
-        case Callee.Dispatch(_, _, ty): ty
+        case Callee.Dispatch(_, _, ty), Callee.Pointer(_, ty): ty
     }
     match c {
         case Callee.Dispatch(x, _, _) {
@@ -2165,10 +2205,10 @@ fn (v verifier&) pointerLike(t types.TypeId) Bool {
 
 # a call's or a task's arguments and scopes against its callee's type
 fn (v mut verifier&) args(c Callee, ty types.TypeId, args Range, scopes Range) {
-    t := v.T
-    ps := t.Items(t.Params(ty))
+    t :~ v.T
+    ps :~ t.Items(t.Params(ty))
     isExtern := match c {
-        case Callee.Extern(_, _): true
+        case Callee.Extern(_, _), Callee.Pointer(_, _): true
         case _: false
     }
     # X21: an extern's variable arguments after its parameters
@@ -2196,7 +2236,7 @@ fn (v mut verifier&) args(c Callee, ty types.TypeId, args Range, scopes Range) {
 
 # each of a switch's case values (r of f.Cases) once
 fn (v mut verifier&) casesOnce(r Range) {
-    f := v.F
+    f :~ v.F
     for i in range r.N {
         for j in range i {
             if f.Cases[I64(r.At) + i].Value == f.Cases[I64(r.At) + j].Value { v.bad("a switch with the value " + $f.Cases[I64(r.At) + i].Value + " twice") }
@@ -2205,8 +2245,8 @@ fn (v mut verifier&) casesOnce(r Range) {
 }
 
 fn (v mut verifier&) termTypes(term Term) {
-    t := v.T
-    f := v.F
+    t :~ v.T
+    f :~ v.F
     match term {
         case Term.Branch(c, _, _) {
             ct := v.operandType(c)
@@ -2283,17 +2323,17 @@ fn (v mut verifier&) termTypes(term Term) {
 # ---- the dataflow: initialization, live storage, scopes, joins ----
 
 fn (v mut verifier&) flow() {
-    f := v.F
+    f :~ v.F
     nb, nl, ns := f.Blocks.Len(), f.Locals.Len(), f.Scopes.Len()
-    v.seen = Array<Bool>(nb)
-    v.initAt = Array<Bool>(nb * nl)
-    v.liveAt = Array<Bool>(nb * nl)
-    v.pendAt = Array<Bool>(nb * ns)
-    v.stackAt = Array<I64>(nb)
-    v.stackN = Array<I64>(nb)
-    v.init = Array<Bool>(nl)
-    v.live = Array<Bool>(nl)
-    v.pend = Array<Bool>(ns)
+    v.seen ~ Array<Bool>(nb)
+    v.initAt ~ Array<Bool>(nb * nl)
+    v.liveAt ~ Array<Bool>(nb * nl)
+    v.pendAt ~ Array<Bool>(nb * ns)
+    v.stackAt ~ Array<I64>(nb)
+    v.stackN ~ Array<I64>(nb)
+    v.init ~ Array<Bool>(nl)
+    v.live ~ Array<Bool>(nl)
+    v.pend ~ Array<Bool>(ns)
     # the entry: parameters and captures hold their values, every frame local's storage exists
     for l in f.Params: v.init[I64(l)] = true
     for l in f.Captures: v.init[I64(l)] = true
@@ -2319,7 +2359,7 @@ fn (v mut verifier&) flow() {
 # the current state given to block b's entry: its first state kept; after it, initialized and live where every
 # path says so, a join pending where any path says so, and the open scopes the same on every path
 fn (v mut verifier&) enter(b BlockId) {
-    f := v.F
+    f :~ v.F
     nl, ns := f.Locals.Len(), f.Scopes.Len()
     bi := I64(b)
     if not v.seen[bi] {
@@ -2375,7 +2415,7 @@ fn (v mut verifier&) stackOf(b BlockId) String {
 }
 
 fn (v mut verifier&) walk(b BlockId) {
-    f := v.F
+    f :~ v.F
     nl, ns := f.Locals.Len(), f.Scopes.Len()
     bi := I64(b)
     for i in range nl {
@@ -2386,7 +2426,7 @@ fn (v mut verifier&) walk(b BlockId) {
     v.stack.Clear()
     for k in range v.stackN[bi]: v.stack.Push(v.stacks[v.stackAt[bi] + k])
     v.at = bi
-    bb := f.Blocks.Ref(bi)
+    bb :~ f.Blocks.Ref(bi)
     for i in range bb.Stmts.Len() {
         v.idx = i
         v.stmtFlow(bb.Stmts[i])
@@ -2468,7 +2508,7 @@ fn (v mut verifier&) usesScope(s ScopeRef) {
 }
 
 fn (v mut verifier&) stmtFlow(s Stmt&) {
-    f := v.F
+    f :~ v.F
     match s {
         case Stmt.Assign(_, p, rv) {
             v.rvalueFlow(rv)
@@ -2508,6 +2548,7 @@ fn (v mut verifier&) stmtFlow(s Stmt&) {
             v.used(h)
             v.readPlace(p)
         }
+        case Stmt.Drop(_, h) { v.used(h) }
         case Stmt.Write(_, b, _, x) {
             v.usesScope(b)
             v.reads(x)
@@ -2528,6 +2569,7 @@ fn (v mut verifier&) stmtFlow(s Stmt&) {
                 r := f.Refs[I64(task.Copies.At) + i]
                 if r != ScopeRef.Frame: v.usesScope(r)
             }
+            for i in range task.Default.N: v.usesScope(f.Refs[I64(task.Default.At) + i])
             for i in range task.Clauses.N: v.reads(f.Clauses[I64(task.Clauses.At) + i].Handler)
             v.pend[I64(j)] = true
         }
@@ -2562,7 +2604,7 @@ fn (v mut verifier&) pop(x ScopeId, what String&) {
 
 fn (v mut verifier&) calleeReads(c Callee) {
     match c {
-        case Callee.Value(x) { v.reads(x) }
+        case Callee.Value(x), Callee.Pointer(x, _) { v.reads(x) }
         case _ { }
     }
 }
@@ -2600,6 +2642,10 @@ fn (v mut verifier&) rvalueFlow(rv Rvalue) {
             v.reads(x)
             v.usesScope(s)
         }
+        case Rvalue.OwnerRegion(x, s) {
+            v.reads(x)
+            v.buildsIn(s)
+        }
         case Rvalue.ScopeOf(x) { v.reads(x) }
         case Rvalue.ScopeOr(s, x) {
             v.usesScope(s)
@@ -2611,7 +2657,7 @@ fn (v mut verifier&) rvalueFlow(rv Rvalue) {
 }
 
 fn (v mut verifier&) termFlow(term Term) {
-    f := v.F
+    f :~ v.F
     match term {
         case Term.Goto(b) { v.enter(b) }
         case Term.Branch(c, y, n) {
@@ -2701,7 +2747,7 @@ fn (w mut dumper&) line(depth I64, text String&) {
 }
 
 fn (w mut dumper&) all() {
-    f := w.F
+    f :~ w.F
     w.line(0, "fn " + $w.key(f.Of) + ": " + $w.T.Canon(f.Ty))
     if f.Vars.Len() > 0 {
         vs := StringBuilder()
@@ -2710,20 +2756,20 @@ fn (w mut dumper&) all() {
     }
     for i in range f.Locals.Len() {
         l := f.Locals[i]
-        name := w.T.Names.Text(l.Name)
-        home := "" if l.Home == ScopeRef.Frame else " in " + $w.ref(l.Home)
+        name :~ w.T.Names.Text(l.Name)
+        home :~ "" if l.Home == ScopeRef.Frame else " in " + $w.ref(l.Home)
         w.line(1, "L" + $i + " " + $short($l.Kind) + $(" " + $name if name.Len() > 0 else "") + ": " + $w.T.Canon(l.Ty) + $home)
     }
     for i in range f.Scopes.Len() {
         s := f.Scopes[i]
-        parent := "" if s.Parent == NoScope else " in S" + $s.Parent
-        block := "" if s.Block < typed.BlockId(0) else " block " + $s.Block
-        errs := "" if s.Errors == types.ListId(0) else " fails " + $w.list(s.Errors)
+        parent :~ "" if s.Parent == NoScope else " in S" + $s.Parent
+        block :~ "" if s.Block < typed.BlockId(0) else " block " + $s.Block
+        errs :~ "" if s.Errors == types.ListId(0) else " fails " + $w.list(s.Errors)
         w.line(1, "S" + $i + " " + $short($s.Kind) + $parent + $block + $errs)
     }
     for b in range f.Blocks.Len() {
         w.line(0, "bb" + $b + ":")
-        bb := f.Blocks.Ref(b)
+        bb :~ f.Blocks.Ref(b)
         for s in bb.Stmts: w.line(1, w.stmt(s))
         w.line(1, w.term(bb.T))
     }
@@ -2731,7 +2777,7 @@ fn (w mut dumper&) all() {
 
 fn (w mut dumper&) list(l types.ListId) String {
     out := StringBuilder()
-    xs := w.T.Items(l)
+    xs :~ w.T.Items(l)
     for i in range xs.Len() { out.Push($(" + " if i > 0 else "") + $w.T.Canon(xs[i])) }
     return out.ToString()
 }
@@ -2824,7 +2870,7 @@ fn (w mut dumper&) refs(r Range) String {
 }
 
 fn (w mut dumper&) rvalue(rv Rvalue) String {
-    t := w.T
+    t :~ w.T
     return match rv {
         case Rvalue.Use(x): w.operand(x)
         case Rvalue.Ref(p, ty): "ref " + $w.place(p) + ": " + $t.Canon(ty)
@@ -2846,6 +2892,7 @@ fn (w mut dumper&) rvalue(rv Rvalue) String {
         case Rvalue.Part(s): "part region in " + $w.ref(s)
         case Rvalue.Slots(s): "slots in " + $w.ref(s)
         case Rvalue.RegionOr(x, s): "region of " + $w.operand(x) + " or " + $w.ref(s)
+        case Rvalue.OwnerRegion(x, s): "owner region of " + $w.operand(x) + " or one in " + $w.ref(s)
         case Rvalue.ScopeOf(x): "scope of " + $w.operand(x)
         case Rvalue.ScopeOr(s, x): "scope " + $w.ref(s) + " or of " + $w.operand(x)
         case Rvalue.ErrPush: "payload push"
@@ -2869,6 +2916,7 @@ fn (w mut dumper&) stmt(s Stmt&) String {
         case Stmt.ReleaseSlot(_, p): "release slot " + $w.place(p)
         case Stmt.ReleasePart(_, p): "release part " + $w.place(p)
         case Stmt.Settle(_, h, p): "settle L" + $I64(h) + " by " + $w.place(p)
+        case Stmt.Drop(_, h): "drop L" + $I64(h)
         case Stmt.Write(_, b, how, x): "write " + $short($how) + " " + $w.operand(x) + " to " + $w.ref(b)
         case Stmt.CopyElems(_, d, src, n): "copy " + $w.operand(n) + " from " + $w.place(src) + " to " + $w.place(d)
         case Stmt.Spawn(_, j, k): "spawn in S" + $j + " " + $w.task(w.F.Tasks[I64(k)])
@@ -2887,6 +2935,7 @@ fn (w mut dumper&) callee(c Callee) String {
         case Callee.Extern(fx, _): "extern " + $fx
         case Callee.Value(x): "(" + $w.operand(x) + ")"
         case Callee.Dispatch(x, k, _): "dispatch#" + $k + " (" + $w.operand(x) + ")"
+        case Callee.Pointer(x, _): "C (" + $w.operand(x) + ")"
     }
 }
 
@@ -2899,6 +2948,7 @@ fn (w mut dumper&) task(k Task) String {
     out.Push($w.callee(k.Target) + "(" + $w.operands(k.Args) + ")")
     if k.Scopes.N > I32(0): out.Push(" [" + $w.refs(k.Scopes) + "]")
     if k.Copies.N > I32(0): out.Push(" copies [" + $w.refs(k.Copies) + "]")
+    if k.Default.N > I32(0): out.Push(" default [" + $w.refs(k.Default) + "]")
     for i in range k.Clauses.N {
         cl := w.F.Clauses[I64(k.Clauses.At) + i]
         out.Push(" catch")
@@ -2913,7 +2963,7 @@ fn (w mut dumper&) task(k Task) String {
 }
 
 fn (w mut dumper&) term(term Term) String {
-    f := w.F
+    f :~ w.F
     return match term {
         case Term.None: "(no terminator)"
         case Term.Goto(b): "goto bb" + $b
@@ -3279,6 +3329,7 @@ fn (f Fn&) Mentions(s Stmt&, uses mut Vec<LocalId>&, defs mut Vec<LocalId>&) {
             uses.Push(h)
             f.placeMentions(p, uses)
         }
+        case Stmt.Drop(_, h) { uses.Push(h) }
         case Stmt.Write(_, b, _, x) {
             f.refMentions(b, uses)
             f.opMentions(x, uses)
@@ -3402,7 +3453,7 @@ fn (f Fn&) refMentions(r ScopeRef, uses mut Vec<LocalId>&) {
 
 fn (f Fn&) calleeMentions(c Callee, uses mut Vec<LocalId>&) {
     match c {
-        case Callee.Value(x), Callee.Dispatch(x, _, _) { f.opMentions(x, uses) }
+        case Callee.Value(x), Callee.Dispatch(x, _, _), Callee.Pointer(x, _) { f.opMentions(x, uses) }
         case _ { }
     }
 }
@@ -3436,7 +3487,7 @@ fn (f Fn&) rvMentions(rv Rvalue, uses mut Vec<LocalId>&) {
             f.refMentions(into, uses)
         }
         case Rvalue.Region(s), Rvalue.Part(s), Rvalue.Slots(s), Rvalue.Handle(s) { f.refMentions(s, uses) }
-        case Rvalue.RegionOr(x, s), Rvalue.ScopeOr(s, x) {
+        case Rvalue.RegionOr(x, s), Rvalue.ScopeOr(s, x), Rvalue.OwnerRegion(x, s) {
             f.opMentions(x, uses)
             f.refMentions(s, uses)
         }
@@ -3450,7 +3501,7 @@ fn StmtSpan(s Stmt&) source.Span {
         case Stmt.Assign(sp, _, _), Stmt.Live(sp, _), Stmt.Dead(sp, _), Stmt.Open(sp, _): sp
         case Stmt.Close(sp, _), Stmt.RegisterDtor(sp, _, _, _), Stmt.Release(sp, _), Stmt.ReleaseSlot(sp, _): sp
         case Stmt.ReleasePart(sp, _): sp
-        case Stmt.Settle(sp, _, _), Stmt.Write(sp, _, _, _): sp
+        case Stmt.Settle(sp, _, _), Stmt.Write(sp, _, _, _), Stmt.Drop(sp, _): sp
         case Stmt.CopyElems(sp, _, _, _), Stmt.Spawn(sp, _, _), Stmt.Raised(sp): sp
         case Stmt.Deferred(sp, _, _), Stmt.ErrSet(sp, _), Stmt.ErrPop(sp): sp
         case Stmt.Holders(sp, _, _), Stmt.Reclaim(sp, _, _, _): sp
@@ -3471,6 +3522,7 @@ fn StmtAt(s Stmt, at source.Span) Stmt {
         case Stmt.ReleaseSlot(_, p): Stmt.ReleaseSlot(at, p)
         case Stmt.ReleasePart(_, p): Stmt.ReleasePart(at, p)
         case Stmt.Settle(_, h, p): Stmt.Settle(at, h, p)
+        case Stmt.Drop(_, h): Stmt.Drop(at, h)
         case Stmt.Write(_, b, how, x): Stmt.Write(at, b, how, x)
         case Stmt.CopyElems(_, d, src, n): Stmt.CopyElems(at, d, src, n)
         case Stmt.Spawn(_, j, task): Stmt.Spawn(at, j, task)

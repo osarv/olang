@@ -62,7 +62,7 @@ fn (n mut Nearest&) Offer(cand String&) {
     if cand == n.Word or cand.Len() == 0: return
     d := Distance(n.Word, cand)
     if Near(n.Word, d) and d < n.Far {
-        n.Best = cand
+        n.Best ~ cand
         n.Far = d
     }
 }
@@ -72,16 +72,27 @@ fn (n mut Nearest&) Offer(cand String&) {
 # type was called before it became the builder (builder_migrate's renaming read backward)
 fn (n mut Nearest&) OfferBuilder(cand String&) {
     dot := try cand.FindByte('.') catch { return }
-    owner := cand[:dot]
-    member := cand[dot + 1:]
+    owner :~ cand[:dot]
+    member :~ cand[dot + 1:]
     if owner.Len() == 0 or owner.Len() >= n.Word.Len() or n.Far == 0: return
     at := try n.Word.Find(owner) catch { return }
     end := at + owner.Len()
     before := at == 0 or n.Word[at - 1].IsLower() or n.Word[at - 1].IsDigit()
     after := end == n.Word.Len() or n.Word[end].IsUpper()
     if not before or not after or $n.Word[:at] + $n.Word[end:] != member: return
-    n.Best = cand
+    n.Best ~ cand
     n.Far = 0
+}
+
+# a candidate the word shortens (B1: 'fmt' for format, 'comp' for compile): its first letter, then the rest of the word's
+# letters in order - taken only where no name was near and none was shortened before it
+fn (n mut Nearest&) OfferShortened(cand String&) {
+    if n.Best.Len() > 0 or n.Word.Len() < 2 or n.Word.Len() >= cand.Len() or n.Word[0] != cand[0]: return
+    j I64 = 0
+    for k in range cand.Len() {
+        if j < n.Word.Len() and cand[k] == n.Word[j]: j++
+    }
+    if j == n.Word.Len(): n.Best ~ cand
 }
 
 # " - did you mean 'x'?" for the nearest name offered, "" for none
@@ -120,9 +131,11 @@ type Diag enum {
     FuzzTimeAlone
     BenchFuzz
     RunsNotNumber
+    FreeNotMode
     RunsAlone
     FuzzNoTest
     MemoryGaps
+    MemoryKept
     FuzzManyTests
     NotASource
     ModeFirst
@@ -140,6 +153,9 @@ type Diag enum {
     TargetForeignMode
     TargetNoBackend
     TargetNoClang
+    TargetNoNdk
+    TargetNoSdk
+    TargetAndroidApi
     TargetNoEmulator
     ExplainNeedsRule
     ExplainNeedsName
@@ -176,6 +192,7 @@ type Diag enum {
     CommaEndsLine
     Semicolon
     NonAscii
+    BadUtf8
     CarriageReturn
     NulByte
     UnclosedComment
@@ -185,6 +202,7 @@ type Diag enum {
     CharNewline
     EmptyChar
     LongChar
+    WideChar
     BadEscape
     HexNoDigits
     BinNoDigits
@@ -238,6 +256,7 @@ type Diag enum {
     TypedHoleUntyped
     TypeNotAValue
     UnknownFunction
+    UnknownFunctionSelf
     UnknownFunctionMeant
     UnknownFunctionMethod
     UnknownTypeStd
@@ -332,6 +351,9 @@ type Diag enum {
     ExportResult
     ExportObligation
     CallbackNotExport
+    CFuncShape
+    CFuncNotExport
+    CFuncTask
     ExternResult
     ForeignBuilt
     ForeignByValue
@@ -482,6 +504,7 @@ type Diag enum {
     NoteGroupFunctionType
     NoteReadOnlyCopy
     NoteReadOnlyCopyOf
+    NoteWalkUnique
     TypeNotInferable
     DeclFromNull
     BuildIntoUnknownScope
@@ -633,6 +656,7 @@ type Diag enum {
     SpreadAlone
     VariadicArgCount
     NullTestOfValue
+    IdentityOfValue
     NullTestOfNull
     CaseTestNotEnum
     CaseTestOther
@@ -736,6 +760,13 @@ type Diag enum {
     ForInClauseExit
     ForInNameExists
     NotIterable
+    LostLoopWrite
+    LostParamWrite
+    FreshParamRepoint
+    LinkToValue
+    NullTestEq
+    EqOfAny
+    WriteThroughNull
     AltBindsOtherNames
     BoundTwice
     AltBindingType
@@ -1036,6 +1067,8 @@ type Diag enum {
     SliceNoPlace
     SetValueLast
     SetSliceAxis
+    RowsInPlaceLent
+    UnionMemberNoField
 }
 
 # one function each, under the id it is known by
@@ -1090,7 +1123,7 @@ fn ReflFnList(what String&) r.Msg { return r.Msg(Diag.ReflFnList, "G41", $what, 
 fn ReflFnCall(name String&, want I64, have I64) r.Msg { return r.Msg(Diag.ReflFnCall, "G41", $"'" + $name + "' is called with " + $want + " arguments (a method's receiver first), found " + $have) }
 fn ReflMatchSubject() r.Msg { return r.Msg(Diag.ReflMatchSubject, "G13", "'match' on a type takes a type known while compiling", "", "match a type variable, or a type a reflected member names") }
 fn Usage() r.Msg { return r.Msg(Diag.Usage, "B1", "nothing to do", "", "write a file to build and run, as 'olang main.olang', or a mode ('olang help' lists them)") }
-fn NotAMode(text String&) r.Msg { return r.Msg(Diag.NotAMode, "B1", "'" + $text + "' is not a mode", "the modes are build, compile, test, run, format, explain, help, doc, fix, bindgen, profile, api and serve lsp, mcp or jupyter; a file ending in .olang is built and run, a notebook ending in .ipynb run") }
+fn NotAMode(text String&, hint String&) r.Msg { return r.Msg(Diag.NotAMode, "B1", "'" + $text + "' is not a mode" + $hint, "the modes are build, compile, test, run, format, explain, help, doc, fix, bindgen, profile, api and serve lsp, mcp or jupyter; a file ending in .olang is built and run, a notebook ending in .ipynb run") }
 fn ModeOneFile(text String&) r.Msg { return r.Msg(Diag.ModeOneFile, "B1", $text + " takes exactly one file") }
 fn ModeNeedsFile(text String&) r.Msg { return r.Msg(Diag.ModeNeedsFile, "B1", $text + " needs a file") }
 fn UnknownFlag(text1 String&, text2 String&, hint String&) r.Msg { return r.Msg(Diag.UnknownFlag, "B1", "unknown option '" + $text1 + "'" + $hint + " - 'olang help' lists the options of " + $text2) }
@@ -1100,10 +1133,12 @@ fn QuickAlone(text String&) r.Msg { return r.Msg(Diag.QuickAlone, "B2g", "-quick
 fn FuzzTimeNotNumber(text String&) r.Msg { return r.Msg(Diag.FuzzTimeNotNumber, "B19", "-fuzztime takes a whole number of seconds, at least 1, and '" + $text + "' is none") }
 fn FuzzTimeAlone() r.Msg { return r.Msg(Diag.FuzzTimeAlone, "B19", "-fuzztime says how long -fuzz runs - give -fuzz NAME with it") }
 fn RunsNotNumber(text String&) r.Msg { return r.Msg(Diag.RunsNotNumber, "B19b", "-runs takes a whole number of runs, at least 1, and '" + $text + "' is none") }
+fn FreeNotMode(text String&) r.Msg { return r.Msg(Diag.FreeNotMode, "B18b", "-free takes early or late, and '" + $text + "' is neither") }
 fn RunsAlone() r.Msg { return r.Msg(Diag.RunsAlone, "B19b", "-runs says how many times -bench runs the program - give -bench with it") }
 fn BenchFuzz() r.Msg { return r.Msg(Diag.BenchFuzz, "B19b", "-bench and -fuzz are given together", "-bench measures the tests a build runs, and -fuzz runs one test on a fuzzer's inputs", "give one") }
 fn FuzzNoTest(word String&) r.Msg { return r.Msg(Diag.FuzzNoTest, "B19", "-fuzz " + $word + " names no test of this file", "", "give a test's target, its target's type or a word of its description") }
 fn MemoryGaps(n I64) r.Msg { return r.Msg(Diag.MemoryGaps, "B18", $n + " let-go" + $("" if n == 1 else "es") + " early freeing does not follow (O8f) - the report above names each", "", "keep what is let go of in a place early freeing follows: a local, a field, a global") }
+fn MemoryKept(fname String&, n I64) r.Msg { return r.Msg(Diag.MemoryKept, "B18c", $fname + " keeps what it lets go of in code that runs again (" + $n + " place" + $("" if n == 1 else "s") + ", each named above), so its memory may grow with every turn - the assert promises it does not", "", "keep what is let go of in a place early freeing follows, as each note says") }
 fn FuzzManyTests(word String&, names String&) r.Msg { return r.Msg(Diag.FuzzManyTests, "B19", "-fuzz " + $word + " names several tests (" + $names + ") - give a word that names one") }
 fn NotASource(text String&) r.Msg { return r.Msg(Diag.NotASource, "B1", "'" + $text + "' is no olang file to run - a file's name ends in .olang") }
 fn ModeFirst(text String&) r.Msg { return r.Msg(Diag.ModeFirst, "B1", "the mode comes first: 'olang " + $text + "' and then its options") }
@@ -1115,13 +1150,16 @@ fn CannotRun(text String&) r.Msg { return r.Msg(Diag.CannotRun, "B3g", "the prog
 fn FormatterMissing(text String&) r.Msg { return r.Msg(Diag.FormatterMissing, "B13", "the formatter's source is not beside this compiler: " + $text) }
 fn FormatterBuild(text String&) r.Msg { return r.Msg(Diag.FormatterBuild, "B13", "the formatter could not be built - " + $text + " says why") }
 fn TargetMissing() r.Msg { return r.Msg(Diag.TargetMissing, "B12", "-target needs a target after it, as '-target x86-64-v3'") }
-fn TargetUnknown(text String&) r.Msg { return r.Msg(Diag.TargetUnknown, "B12", "unknown target '" + $text + "'", "", "write native, x86-64, x86-64-v2, x86-64-v3, x86-64-v4, a CPU clang knows ('clang --print-supported-cpus'), or a triple x86_64-linux-gnu or aarch64-linux-gnu, ':CPU' after it if wanted") }
-fn TargetUnsupported(text String&) r.Msg { return r.Msg(Diag.TargetUnsupported, "B12", "olang does not build for '" + $text + "'", "it builds for x86_64 and aarch64 Linux with the GNU C library") }
+fn TargetUnknown(text String&) r.Msg { return r.Msg(Diag.TargetUnknown, "B12", "unknown target '" + $text + "'", "", "write native, x86-64, x86-64-v2, x86-64-v3, x86-64-v4, a CPU clang knows ('clang --print-supported-cpus'), or a triple x86_64-linux-gnu, aarch64-linux-gnu, x86_64-windows or aarch64-linux-android (an API level after it if wanted, as aarch64-linux-android35), ':CPU' after it if wanted") }
+fn TargetUnsupported(text String&) r.Msg { return r.Msg(Diag.TargetUnsupported, "B12", "olang does not build for '" + $text + "'", "it builds for x86_64 and aarch64 Linux with the GNU C library, aarch64 Android (aarch64-linux-android), x86_64 Windows (x86_64-windows) and macOS on Apple silicon (aarch64-macos)") }
 fn TargetNativeForeign(text String&) r.Msg { return r.Msg(Diag.TargetNativeForeign, "B12", "'-target " + $text + "' names native with another architecture's CPU", "native is this machine's CPU", "name the other architecture's CPU after ':', or none for its default") }
 fn TargetForeignMode(text1 String&, text2 String&) r.Msg { return r.Msg(Diag.TargetForeignMode, "B12a", $text1 + " runs on this machine, not on '-target " + $text2 + "'", "'-target " + $text2 + "' is another architecture or system", "build, compile, test and run build for it") }
 fn TargetNoBackend(text String&) r.Msg { return r.Msg(Diag.TargetNoBackend, "B12a", "this clang cannot build for '" + $text + "'", "its back end for that architecture cannot generate the BF16 code the runtime holds", "use clang 19 or newer (OLANG_CLANG names the one to use)") }
 fn TargetNoClang(text String&) r.Msg { return r.Msg(Diag.TargetNoClang, "B12", "clang not found on PATH - it is what builds the program, and what says what target '" + $text + "' is") }
-fn TargetNoEmulator(text String&) r.Msg { return r.Msg(Diag.TargetNoEmulator, "B12a", "nothing here runs " + $text + " programs", "", "install qemu-user (qemu-" + $text + "), or name an emulator with OLANG_EMULATOR") }
+fn TargetNoNdk(text String&) r.Msg { return r.Msg(Diag.TargetNoNdk, "B12e", "'-target " + $text + "' needs the Android NDK, and ANDROID_NDK_HOME names none", "the NDK's clang, linker and sysroot build for Android", "set ANDROID_NDK_HOME (or ANDROID_NDK_ROOT) to the NDK's directory, the one holding toolchains/llvm") }
+fn TargetAndroidApi(text String&) r.Msg { return r.Msg(Diag.TargetAndroidApi, "B12e", "'" + $text + "' names an Android API level olang does not build for", "olang builds for API level 29 (Android 10) and later", "write aarch64-linux-android for 29, or a level from 29 up, as aarch64-linux-android35") }
+fn TargetNoSdk(text String&) r.Msg { return r.Msg(Diag.TargetNoSdk, "B12g", "'-target " + $text + "' needs the macOS SDK, and OLANG_SYSROOT names none", "the SDK's headers and libSystem are what a program for macOS is compiled and linked against", "set OLANG_SYSROOT to an SDK's directory, the one holding usr/include and usr/lib/libSystem.tbd (on a Mac, xcrun --show-sdk-path finds one)") }
+fn TargetNoEmulator(text String&) r.Msg { return r.Msg(Diag.TargetNoEmulator, "B12a", "nothing here runs " + $text + " programs", "", ("install Wine (wine64)" if text == "windows" else ("run it on a Mac" if text == "macos" else "install qemu-user (qemu-" + $text + ")")) + ", or name an emulator with OLANG_EMULATOR") }
 fn ExplainNeedsRule() r.Msg { return r.Msg(Diag.ExplainNeedsRule, "B11a", "explain takes one rule, as 'olang explain B1'") }
 fn ExplainNeedsName(file String&) r.Msg { return r.Msg(Diag.ExplainNeedsName, "B11b", $"explain " + $file + " takes the name of one of its items, as 'olang explain " + $file + " main'") }
 fn TopLineOne() r.Msg { return r.Msg(Diag.TopLineOne, "S1b", "a top-level branch's one-line body is one declaration", "the declaration is on the line of its ':'", "write a block, '{ ... }'") }
@@ -1160,7 +1198,8 @@ fn LinkFailed(text String&) r.Msg { return r.Msg(Diag.LinkFailed, "", "linking "
 fn UnknownChar(ch Char) r.Msg { return r.Msg(Diag.UnknownChar, "L16", "unexpected character '" + $Esc(ch) + "'") }
 fn CommaEndsLine() r.Msg { return r.Msg(Diag.CommaEndsLine, "L18a", "a comma never ends a line", "items on different lines are separated by the line break", "remove it") }
 fn Semicolon() r.Msg { return r.Msg(Diag.Semicolon, "L18", "olang has no ';'", "a statement ends where its line does", "put the next statement on a line of its own") }
-fn NonAscii(ch Char) r.Msg { return r.Msg(Diag.NonAscii, "L1", "non-ASCII byte '" + $Esc(ch) + "' - olang source is ASCII") }
+fn NonAscii() r.Msg { return r.Msg(Diag.NonAscii, "L1", "non-ASCII character outside a comment or literal - names and code are ASCII", "", "a name is ASCII letters, digits and '_' - non-ASCII text goes in a comment or a literal") }
+fn BadUtf8() r.Msg { return r.Msg(Diag.BadUtf8, "L1", "invalid UTF-8 - olang source is UTF-8 text", "", "save the file as UTF-8 - a byte that is no text is written \\xHH in a literal") }
 fn CarriageReturn() r.Msg { return r.Msg(Diag.CarriageReturn, "L3", "carriage return - save the file with LF line endings") }
 fn NulByte() r.Msg { return r.Msg(Diag.NulByte, "L1", "NUL byte in the source - is this a text file?") }
 fn UnclosedComment() r.Msg { return r.Msg(Diag.UnclosedComment, "L4a", "unterminated block comment - '##' closes it") }
@@ -1169,6 +1208,7 @@ fn StringNewline() r.Msg { return r.Msg(Diag.StringNewline, "L14", "string liter
 fn UnclosedChar() r.Msg { return r.Msg(Diag.UnclosedChar, "L13", "unterminated character literal") }
 fn CharNewline() r.Msg { return r.Msg(Diag.CharNewline, "L13", "character literal not closed on its line") }
 fn EmptyChar() r.Msg { return r.Msg(Diag.EmptyChar, "L13", "empty character literal") }
+fn WideChar() r.Msg { return r.Msg(Diag.WideChar, "L13", "a character literal holds one byte, and this character is several in UTF-8", "", "write the text in \"\"") }
 fn LongChar() r.Msg { return r.Msg(Diag.LongChar, "L13", "character literal holds more than one character - text is written in \"\"") }
 fn BadEscape(ch Char) r.Msg { return r.Msg(Diag.BadEscape, "L15", "unknown escape '\\" + $Esc(ch) + "' - the escapes are \\n \\t \\r \\0 \\\\ \\' \\\"") }
 fn HexNoDigits() r.Msg { return r.Msg(Diag.HexNoDigits, "L10a", "'0x' needs hexadecimal digits") }
@@ -1224,6 +1264,7 @@ fn TypedHole(ty String&, fits String&) r.Msg { return r.Msg(Diag.TypedHole, "E41
 fn TypedHoleUntyped() r.Msg { return r.Msg(Diag.TypedHoleUntyped, "E41", "'_' holds the place of a value, and nothing here says its type") }
 fn TypeNotAValue(name String&) r.Msg { return r.Msg(Diag.TypeNotAValue, "G38", "'" + $name + "' is a type, not a value", "", "write it where a type goes: a declaration ('x " + $name + " = ...'), a type argument or a match's subject") }
 fn UnknownFunction(tok String&) r.Msg { return r.Msg(Diag.UnknownFunction, "M22", "unknown function or type " + $tok) }
+fn UnknownFunctionSelf(tok String&) r.Msg { return r.Msg(Diag.UnknownFunctionSelf, "M22", $tok + " names the local being declared", "a lambda's body cannot see the local it initializes", "a lambda cannot call itself by its own name; declare a top-level fn, or call it through a holder reference (see lambdaselfholder)") }
 fn UnknownFunctionMethod(tok String&, meant String&) r.Msg { return r.Msg(Diag.UnknownFunctionMethod, "M22", "unknown function " + $tok + " - it is a method of its first argument", "a method is called on its receiver, never as a function (M19)", "write '" + $meant + "'") }
 fn UnknownFunctionMeant(tok String&, text String&) r.Msg { return r.Msg(Diag.UnknownFunctionMeant, "M22", "unknown function or type " + $tok + " - did you mean '" + $text + "'?") }
 fn UnknownErrorType(tok String&, hint String&) r.Msg { return r.Msg(Diag.UnknownErrorType, "R1", "unknown error type " + $tok + $hint) }
@@ -1363,6 +1404,9 @@ fn ExportName(tok String&) r.Msg { return r.Msg(Diag.ExportName, "X12", $tok + "
 fn ExportType(ty String&) r.Msg { return r.Msg(Diag.ExportType, "X12", $ty + " cannot come from C", "an export fn's parameter is a number, a Bool, an extern type's reference, a plain-data struct or a reference to one, or an array by reference") }
 fn ExportResult(ty String&) r.Msg { return r.Msg(Diag.ExportResult, "X12", $ty + " cannot go back to C", "an export fn gives one number, Bool, extern type's reference, plain-data struct, or an array of these by value") }
 fn ExportObligation(rel String&) r.Msg { return r.Msg(Diag.ExportObligation, "X12", "an export fn's body requires what its caller cannot hold (" + $rel + ")", "its caller is C, which nothing holds to what a body requires", "keep what it is given only for the call") }
+fn CFuncShape(ty String&) r.Msg { return r.Msg(Diag.CFuncShape, "X13a", "'" + $ty + "' is no C function pointer", "C calls through one with parameters an export fn takes but arrays, a result C has a counterpart for or none, and no errors or promises", "write its parameters and result as an export fn's (X12), with no array, no '?' and no promise") }
+fn CFuncNotExport(ty String&) r.Msg { return r.Msg(Diag.CFuncNotExport, "X13a", "a C function pointer ('" + $ty + "') is made of an export fn, named", "C calls it by an export fn's C entry, which a lambda, a function value or an ordinary function does not have", "declare the function with 'export fn' and name it here, or give 'null' where the type is 'extern fn?&'") }
+fn CFuncTask() r.Msg { return r.Msg(Diag.CFuncTask, "X13a", "a task is never a call through a C function pointer", "", "call it from a function the task calls") }
 fn CallbackNotExport() r.Msg { return r.Msg(Diag.CallbackNotExport, "X13", "a C function is given a function by the name of an export fn", "", "declare one with 'export fn' and pass it by name") }
 fn LinkName(tok String&) r.Msg { return r.Msg(Diag.LinkName, "X9", $tok + " names no library and no file", "", "write a library's name, as 'link \"m\"', or a path to one, as 'link \"lib/libx.a\"'") }
 fn InterpLink(text String&, why String&) r.Msg { return r.Msg(Diag.InterpLink, "B3e", "the library '" + $text + "' a link names cannot be loaded into interpret", $why, "build the program instead") }
@@ -1505,7 +1549,7 @@ fn TypeMismatch(ty1 String&, ty2 String&) r.Msg { return r.Msg(Diag.TypeMismatch
 fn NumberDoesNotFlow(ty1 String&, ty2 String&, ty3 String&) r.Msg { return r.Msg(Diag.NumberDoesNotFlow, "T6b", $ty1 + " does not flow into " + $ty2 + " - convert it, as " + $ty3 + "(x)") }
 fn LiteralExprRange(ty String&) r.Msg { return r.Msg(Diag.LiteralExprRange, "E4a", "this literal expression's value does not fit " + $ty) }
 fn LiteralNeedsCtor(ty1 String&, ty2 String&) r.Msg { return r.Msg(Diag.LiteralNeedsCtor, "T29d", "a value of " + $ty1 + " is made by its constructor - write " + $ty2 + "(...)") }
-fn ReadOnlyToWritable() r.Msg { return r.Msg(Diag.ReadOnlyToWritable, "T25c", "a read-only reference cannot become writable", "what is reached read-only stays so - a read-only parameter, and a local copied from one (x := r copies the reference, not what it names)", "pass a writable reference, change a copy of your own ('r.Copy()'), or, where a 'mut' parameter asks for it, make that parameter read-only") }
+fn ReadOnlyToWritable() r.Msg { return r.Msg(Diag.ReadOnlyToWritable, "T25c", "a read-only reference cannot become writable", "what is reached read-only stays so - a read-only parameter, and a local copied from one (x :~ r links what r names)", "pass a writable reference, change a copy of your own ('r.Copy()'), or, where a 'mut' parameter asks for it, make that parameter read-only") }
 fn ReadOnlyCopyDecl(ty String&, text String&) r.Msg { return r.Msg(Diag.ReadOnlyCopyDecl, "T25c", "this copies a read-only " + $ty + ", and a written type declares a writable one", "", "declare it with ':=' for a read-only copy, borrow it read-only, or make one of its own " + $text) }
 fn ReadOnlyCopyGlobal(ty String&, text String&) r.Msg { return r.Msg(Diag.ReadOnlyCopyGlobal, "T25c", "a mutable global holds no copy of a read-only " + $ty, "", "give it one of its own, made " + $text + ", or drop its 'mut'") }
 fn ReadOnlyCopyStored(ty String&, text String&) r.Msg { return r.Msg(Diag.ReadOnlyCopyStored, "T25c", "a copy of a read-only " + $ty + " cannot be stored where it can be written", "", "store one of its own, made " + $text) }
@@ -1513,9 +1557,10 @@ fn ReadOnlyCopyReturned(ty String&, text String&) r.Msg { return r.Msg(Diag.Read
 fn ReadOnlyRefKept(text1 String&, text2 String&, ty String&) r.Msg { return r.Msg(Diag.ReadOnlyRefKept, "T25c", "'" + $text1 + "' keeps what its parameter '" + $text2 + "' reaches where it can be written", "this " + $ty + " is read-only", "pass a writable one") }
 fn ReadOnlyCopyArg(text1 String&, text2 String&, ty String&, text3 String&) r.Msg { return r.Msg(Diag.ReadOnlyCopyArg, "T25c", "'" + $text1 + "' writes through or keeps its parameter '" + $text2 + "'", "this " + $ty + " is a read-only copy", "pass one of its own, made " + $text3) }
 fn ReadOnlyCopyLent(text String&) r.Msg { return r.Msg(Diag.ReadOnlyCopyLent, "T25c", "a read-only copy cannot be passed where it may be written", "", "pass one of its own, made " + $text) }
-fn ReadOnlyCopyWrite() r.Msg { return r.Msg(Diag.ReadOnlyCopyWrite, "T25c", "this writes through a reference a read-only copy holds", "a copy of a place reached read-only writes nothing it shares") }
+fn ReadOnlyCopyWrite() r.Msg { return r.Msg(Diag.ReadOnlyCopyWrite, "T25c", "this writes through a reference a read-only copy holds", "a copy of a place reached read-only writes nothing it shares", "reach the place writably - a 'mut' reference, a local - and write through it there; a walk of a collection reached writably gives writable copies") }
 fn ReadOnlyFuncValue(text1 String&, text2 String&, text3 String&) r.Msg { return r.Msg(Diag.ReadOnlyFuncValue, "T25c", $text1 + " cannot be a function value", "it writes through or keeps its by-value parameter '" + $text2 + "', and a caller of a function value may pass a read-only copy", "work on one of its own, made " + $text3) }
 fn NoteGroupFunctionType() r.Msg { return r.Msg(Diag.NoteGroupFunctionType, "", "a function type of several results or error items is parenthesized whole in a list: '(fn&(x I64) I64, I64)'") }
+fn NoteWalkUnique(n String&) r.Msg { return r.Msg(Diag.NoteWalkUnique, "", "'" + n + "' is a unique element's value, borrowed read-only (S9a) - change the element where it is, 'for i, " + n + " in a: a[i].M()'") }
 fn NoteReadOnlyCopy(text String&) r.Msg { return r.Msg(Diag.NoteReadOnlyCopy, "", "'" + $text + "' copies a place reached read-only, so it is read-only") }
 fn NoteReadOnlyCopyOf(text1 String&, text2 String&, text3 String&, text4 String&) r.Msg { return r.Msg(Diag.NoteReadOnlyCopyOf, "", "'" + $text1 + "' copies '" + $text2 + "', reached read-only, so it is read-only - '" + $text3 + " := " + $text4 + ".Clone()' would be one of its own") }
 fn TypeNotInferable() r.Msg { return r.Msg(Diag.TypeNotInferable, "D15", "':=' has no type to take from this initializer", "':=' takes its type from the initializer, and a call returning nothing has none") }
@@ -1575,6 +1620,7 @@ fn IndexNotInt(ty String&) r.Msg { return r.Msg(Diag.IndexNotInt, "E16", "an ind
 fn IndexOutOfRange(n1 I64, n2 I64) r.Msg { return r.Msg(Diag.IndexOutOfRange, "E16", "index " + $n1 + " is outside the array's " + $n2 + " elements") }
 fn NotSliceable(ty String&) r.Msg { return r.Msg(Diag.NotSliceable, "E16a", $ty + " cannot be sliced") }
 fn SliceBoundNotInt(ty String&) r.Msg { return r.Msg(Diag.SliceBoundNotInt, "E16a", "a slice's bounds are integers, found " + $ty) }
+fn UnionMemberNoField(ty String&, text String&) r.Msg { return r.Msg(Diag.UnionMemberNoField, "X18a", $ty + "'s '" + $text + "' is a member of a C union, not a field", "a union's members share its bytes, so none is a place of its own: each is copied out and in (T36)", "read it with '" + $text + "()', write it with 'set_" + $text + "(v)'") }
 fn NoSuchMember(ty String&, text String&, hint String&) r.Msg { return r.Msg(Diag.NoSuchMember, "", $ty + " has no member '" + $text + "'" + $("" if hint.Contains("(C2a): ") else hint), "it is a parameter of the constructor, not a field (C2a)" if hint.Contains("(C2a): ") else "", "name it alone on a line of the constructor's body" if hint.Contains("(C2a): ") else "") }
 fn MemberIsPrivate(text String&, ty String&) r.Msg { return r.Msg(Diag.MemberIsPrivate, "M6a", "member '" + $text + "' of " + $ty + " is private to its module") }
 fn NotAssignable() r.Msg { return r.Msg(Diag.NotAssignable, "S4", "this cannot be written - a variable, an element or a member can") }
@@ -1673,15 +1719,16 @@ fn PowNone(ty String&, hint String&) r.Msg { return r.Msg(Diag.PowNone, "E5a", "
 fn OperatorCallFails(text String&) r.Msg { return r.Msg(Diag.OperatorCallFails, "E31", "this operator calls " + $text + ", which can fail - write 'try' before the expression") }
 fn CaseTestNotEnum(text String&, ty String&) r.Msg { return r.Msg(Diag.CaseTestNotEnum, "E32", $text + " is a case of an enum, and this is " + $ty) }
 fn CaseTestOther(text String&, ty String&) r.Msg { return r.Msg(Diag.CaseTestOther, "E32", $text + " is no case of " + $ty + ", the type this tests") }
-fn NullTestOfNull() r.Msg { return r.Msg(Diag.NullTestOfNull, "E10c", "'null == null' tests nothing", "'== null' compares a reference, a function value or an error value with null") }
+fn NullTestOfNull() r.Msg { return r.Msg(Diag.NullTestOfNull, "E10c", "'null is null' tests nothing", "'is null' tests a reference, a function value or an error value with null") }
 fn NullTestOfValue(ty String&) r.Msg { return r.Msg(Diag.NullTestOfValue, "E10c", $"only a reference, a function value or an error value can be null, and this is " + $ty) }
-fn MayBeNull(text String&, ty1 String&, ty2 String&, bang String&) r.Msg { return r.Msg(Diag.MayBeNull, "T2c", "'" + $text + "' is a " + $ty1 + ", which may be null, and " + $ty2 + " never is", "", "test it first ('if x != null'), or write '" + $bang + "!'") }
+fn IdentityOfValue(ty String&) r.Msg { return r.Msg(Diag.IdentityOfValue, "E10d", "'is' asks whether two references name one object, and this is " + $ty, "a value has no storage of its own to be the same as", "write '==' to compare contents") }
+fn MayBeNull(text String&, ty1 String&, ty2 String&, bang String&) r.Msg { return r.Msg(Diag.MayBeNull, "T2c", "'" + $text + "' is a " + $ty1 + ", which may be null, and " + $ty2 + " never is", "", "test it first ('if x is not null'), or write '" + $bang + "!'") }
 fn NullToNonNull(ty1 String&, ty2 String&) r.Msg { return r.Msg(Diag.NullToNonNull, "T2c", $ty1 + " is never null - a reference that may be is written " + $ty2) }
 fn NoteNullableDecl() r.Msg { return r.Msg(Diag.NoteNullableDecl, "", "the type is written here - write '?&' for '&' where it may be null") }
 fn LitCompare(text String&, val String&) r.Msg { return r.Msg(Diag.LitCompare, "S8a", "'" + $text + "' compares two literals, so it is " + $val + " on every build", "", "write '" + $val + "'") }
 fn NeverNull(text String&, ty String&, val String&) r.Msg { return r.Msg(Diag.NeverNull, "T2c", "'" + $text + "' is a " + $ty + ", never null, so this is always " + $val) }
 fn NoZeroNonNull(ty1 String&, ty2 String&) r.Msg { return r.Msg(Diag.NoZeroNonNull, "T2c", $ty1 + " is never null, so it has no zero value", "", "give it a value, or write " + $ty2) }
-fn ReadMaybeNull(text String&, ty String&, bang String&, why String& = "") r.Msg { return r.Msg(Diag.ReadMaybeNull, "T2c", "'" + $text + "' is a " + $ty + ", which may be null", why, "read through it where a test says it is not ('if x != null'), or write '" + $bang + "!'") }
+fn ReadMaybeNull(text String&, ty String&, bang String&, why String& = "") r.Msg { return r.Msg(Diag.ReadMaybeNull, "T2c", "'" + $text + "' is a " + $ty + ", which may be null", why, "read through it where a test says it is not ('if x is not null'), or write '" + $bang + "!'") }
 fn NullToArray(ty String&, empty String&) r.Msg { return r.Msg(Diag.NullToArray, "T2c", "an array written '&' is never null", "", "write '" + $empty + "' for an empty " + $ty + ", or '?&' where it may be null") }
 fn ArrayIsNull(text String&, empty String&) r.Msg { return r.Msg(Diag.ArrayIsNull, "T2c", "an array written '&' is never null", "", "test whether it is empty: write '" + $text + $empty + "', or '?&' where it may be null") }
 fn NarrowedAcrossLoop(text String&) r.Msg { return r.Msg(Diag.NarrowedAcrossLoop, "S8d", "'" + $text + "' is narrowed by a test before the loop around this read", "a call in the loop may change it before the next turn reads it", "test it inside the loop, or read it into a local before the loop ('v := " + $text + "')") }
@@ -1699,6 +1746,7 @@ fn SetatUndeclared(ty String&) r.Msg { return r.Msg(Diag.SetatUndeclared, "E31",
 fn SetatIndexCount(ty String&, have I64, n I64) r.Msg { return r.Msg(Diag.SetatIndexCount, "E31e", $ty + "'s SetAt takes " + $have + (" index" if have == 1 else " indexes") + ", " + $n + " written", "a store into x[i, j], or through it, gives SetAt every index written, then the value", "write one index per parameter, or declare 'SetAt(i ...I64, v E)'") }
 fn WriteThroughAtNoSetat(ty String&) r.Msg { return r.Msg(Diag.WriteThroughAtNoSetat, "E31", "this writes through x[i] on " + $ty + ", which declares At but not SetAt", "the copy At gives back is never written back", "declare SetAt") }
 fn WriteThroughAtBuilds() r.Msg { return r.Msg(Diag.WriteThroughAtBuilds, "E31, O17", "x[i] gives a copy, and the call can build into what it holds", "it builds where the copy is", "hold the elements by reference, or take it in place ('x.RefMut(i)')") }
+fn RowsInPlaceLent(want String&) r.Msg { return r.Msg(Diag.RowsInPlaceLent, "T7c", "a reference to " + $want + " cannot name rows held in place", "each row here is an array of a known length laid out in place; each of the reference's rows is a length and a pointer to storage elsewhere", "declare a reference local, 'rows " + $want + "& = m', which takes the rows' length, or pass it to a function, an instance per length (G29)") }
 fn CondLentWritable() r.Msg { return r.Msg(Diag.CondLentWritable, "E28", "this call would write a copy of what a conditional or a match chose", "a conditional or a match gives a copy of the value it chooses, which the call writes and drops", "call on the place itself, 'if c { f(a) } else { f(b) }', or hold the values by reference") }
 fn WriteThroughAtCall() r.Msg { return r.Msg(Diag.WriteThroughAtCall, "E31b", "this call writes a copy of x[i]", "x[i] gives a copy, and the call can reach the collection another way", "call it in place, 'x.RefMut(i)' (a Vec), or copy out and back: 't := x[i]', the call on 't', 'x[i] = t'; or hold the elements by reference") }
 fn WriteThroughAtOperator(ty String&, method String&) r.Msg { return r.Msg(Diag.WriteThroughAtOperator, "E31b", "this store writes a copy of x[i]", "x[i] gives a copy of the element, and the store would run " + $ty + "'s " + $method + " between reading it and writing it back", "write 't := x[i]', the store into 't', then 'x[i] = t'") }
@@ -1855,6 +1903,13 @@ fn ForInTryNothing() r.Msg { return r.Msg(Diag.ForInTryNothing, "S9e", "nothing 
 fn ForInClauseExit() r.Msg { return r.Msg(Diag.ForInClauseExit, "S9e", "a loop's catch clause has no loop to break or continue", "it runs after the loop has ended", "set a flag") }
 fn ForInNameExists(tok String&, text String&) r.Msg { return r.Msg(Diag.ForInNameExists, "D3a, E29", $tok + " is already declared, and a for-in declares new names", "", "choose another, or to loop while it is in c write 'for { if " + $text + " not in c { break } }'") }
 fn NotIterable(ty String&) r.Msg { return r.Msg(Diag.NotIterable, "S9a", $ty + " cannot be walked", "'for ... in' takes an array, a range, an iterator ('mut Next() T ? Exhausted') or a type with Iter()") }
+fn LostLoopWrite(n String&, repoints Bool, counter Bool) r.Msg { return r.Msg(Diag.LostLoopWrite, "S9g", "the write to '" + n + "' is lost: nothing reads '" + n + "' after it", ("'" + n + "' is the reference the element holds, and '~' links the name (S4f), never writing the element" if repoints else ("'" + n + "' holds a copy of the turn's count (S9a), and nothing reads it again this turn" if counter else "'" + n + "' is a copy of the element's value (S9a), and nothing reads it again this turn")), ("keep a count of your own in a local declared before the loop" if counter else "write the element where it is - 'for i, " + n + " in a: a[i] = ...' or 'a[i].f = ...' - or store the value somewhere read later")) }
+fn LostParamWrite(n String&, repoints Bool, through Bool) r.Msg { return r.Msg(Diag.LostParamWrite, "S4e", "the write to '" + n + "' is lost: nothing reads '" + n + "' after it", ("'" + n + "' was linked to the callee's own storage (S4f), so a write through it never reaches what the caller passed" if through else "'" + n + "' is a reference, and '~' links the callee's own copy of it (S4f), never writing what the caller passed" if repoints else "'" + n + "' is the callee's own copy (D9), and nothing reads it again"), ("write through '" + n + "' before linking it, or return the new value" if through else "write through the reference - '" + n + " = ...' or '" + n + ".f = ...' - or return the new value" if repoints else "return the new value, or take a 'mut' reference to change the caller's")) }
+fn FreshParamRepoint(n String&) r.Msg { return r.Msg(Diag.FreshParamRepoint, "S4e", "'" + n + "' is linked to a new value: the caller still sees what it passed", "'" + n + "' is a reference parameter, and '~' links the callee's own copy of it (S4f) - to storage built here, which the caller never sees", "write through the reference - '" + n + " = ...' or '" + n + ".f = ...' - return the new value, or build a scratch value in a local, 't := ...'") }
+fn LinkToValue(n String&, ty String&) r.Msg { return r.Msg(Diag.LinkToValue, "S4f", "'~' links a reference, and '" + n + "' holds a value (" + $ty + ")", "", "write '=' to store into '" + n + "'") }
+fn NullTestEq(neg Bool) r.Msg { return r.Msg(Diag.NullTestEq, "E10c", "the null test is written 'is null'", "'==' and '!=' compare contents, and null has none", "write 'x is not null'" if neg else "write 'x is null'") }
+fn EqOfAny(ty String&) r.Msg { return r.Msg(Diag.EqOfAny, "E10d", "'==' compares contents, and two " + $ty + " have none in common", "", "write 'is' to ask whether they name one object") }
+fn WriteThroughNull(text String&, ty String&, bang String&) r.Msg { return r.Msg(Diag.WriteThroughNull, "S4f", "'=' writes what '" + $text + "' names, and it is a " + $ty + ", which may be null", "", "test it first ('if x is not null'), write '" + $bang + "!', or link it with '~'") }
 fn AltBindsOtherNames() r.Msg { return r.Msg(Diag.AltBindsOtherNames, "S13c", "the alternatives of a clause bind different names", "every alternative binds the same names", "bind it in each, write '_', or split the case") }
 fn BoundTwice(tok String&) r.Msg { return r.Msg(Diag.BoundTwice, "S13c", $tok + " is bound twice in one alternative") }
 fn AltBindingType(tok String&, ty String&) r.Msg { return r.Msg(Diag.AltBindingType, "S13c", $tok + " is bound as " + $ty + " by an earlier alternative - split the case") }

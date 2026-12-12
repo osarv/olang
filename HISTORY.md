@@ -39774,3 +39774,5078 @@ Measured: (a) and (b) flat at 2,000,000 turns (12.9 MB), `-memory -check` passin
 alike, `-memory -check`). Left, named by `-memory -check`: a by-value argument's copy (`v[i] = p`, a local p) makes the
 owner place keep (RCopied: the free pass judges before lowering moves it), and structelems' fill copies do; and a
 part place keeps for a same-statement read of another value of it (`v[i] = p` reading p's buffer), judged per place.
+
+## 2026-11-18: freeing gap 22's named rows closed - preserved arguments, fills split, arguments read before the call (O8f, B18a; mine; wt-freecopies)
+
+wt-gap22 left three rows `-memory -check` named: (1) `v[i] = p` with a local p made the owner place `Q.a` keep (RCopied:
+the by-value argument's copy); (2) structelems' fill (`Array<P>(10, P(Vec<I64>[0]))`) did, each element a copy; (3)
+once (1) was gone, `Q.a` and the Vec's buffer place kept for "a value of it read in this statement is in use when
+'v[i % 10] = p' lets go of it" - p read in the statement whose `SetAt` let go of the old element. Each kept a buffer a
+turn (out of memory under 8 MB at 400,000 turns).
+
+The invariant behind RCopied: a place is a declaration, so a sole `Q.a` must have every value of it built in a region
+of its own, which its let-go releases; a copy made in no region is a value of the place a let-go would release wrongly.
+- **Tried first and dropped: every copy builds owner fields in regions.** The Copy helper (`lower.copyAt`) built an
+  owner field's value in a region of its own (guarded by the place's decision), so that no copy lowering makes would
+  keep. The evaluator stopped fields.olang on a read of freed storage: a constructor's value copied for a field (D9h)
+  is built in the region made for the field's owner value, and a region of its own inside that one hid it - an owner's
+  region is found from its anchors as the nearest region that is no part region, so the outer owner's settle took its
+  value for empty and released it, kids and all. A copy cannot tell, in a helper shared by every site, whether where
+  it goes is such a region. So each row is closed where it is known instead.
+- **(1): a by-value argument's copy its callee only reads keeps nothing.** Where the callee keeps its parameter's
+  parts as they are (`Preserves`: written through nowhere, lent to nothing that writes, kept nowhere, handed back
+  nowhere - `SetAt`, which copies it again into the element through `ownerCopy`), the copy - or the local moved into
+  it at its last use, or the caller's storage it views (argView) - is let go through no place: the parameter is all that
+  holds it until the scope it was built in closes, and what the callee copies out of it is judged where that copy goes.
+  `free.preservedArg` exempts that Make from `untracked`.
+- **(2): a fill builds its elements' owner fields as stores do.** `lower.fillCopy` copies each element as the Copy
+  helper would but an owner field through `ownerField` - a region of its own, a kid of where the array is, guarded by
+  the place's decision and released at once where it holds nothing, its parts in part regions where those are sole -
+  and `untracked` leaves those places out for the fill (`free.FillSplit`, `fillOwners`). Where that is sound is the
+  hidden-region question again: a run-time array's elements are reached by no owner's anchors (they end at the array),
+  so always; a fixed array is held by value, so only where it is a plain local's value - no field, owner or feeder
+  place, which no store's region takes in - built in a block (`free.plainFillOf`, `lower.blockBuilt`). Lowering splits
+  only where that holds; splitting where the free pass did not count on it is harmless (the place keeps, and the guards
+  build nothing of their own).
+- **(3): a by-value argument's read is no view in use across its statement's let-goes.** It was counted where the
+  callee preserves the parameter (`copiedArg` asked `Keeps`), since lowering may then leave the copy out. But argView
+  leaves it out only where `stableRef` holds - a quiet statement (no writable reference handed to a call, no call
+  through a function value or `any`, no statements of its own, no global that can be written) or storage made for the
+  call - so nothing let go in the statement reaches what it reads; otherwise the copy is other storage, or the local
+  moved into it is dead. `copiedArg` drops the condition.
+- **And the read that followed: `t += v[i % 10].a[1]`.** At's value is copied for the caller (D9h) and only lent
+  read-only to the index's `At` through its field `a`; a temporary lent only for reading was already no copy kept
+  (gap 17), but only when lent whole. `tempPlaceCall` sees through fields of the temporary.
+Measured: structelems, copyelems (`v[i] = p` at its last use and read after, `w[i] = r`, a fill), ownerelems,
+soleelems and the probes flat under 8 MB at 400,000 turns, interpreted alike, clean under `-sanitize`. A fill's item
+copied from a local (`Array<Q>(4, base)`) still keeps for that copy (a temporary the fill copies), named.
+
+## 2026-11-19: freeing gap 22's fills copying a local (O8f, B18a; mine; wt-fillcopy)
+
+wt-freecopies left a fill whose item copies a local (`Array<Q>(4, base)`, `Q struct() { a Vec<I64> }`) named by
+`-memory -check`. Probing it found two shapes, neither a leak at run time (each ran flat under 8 MB) but each keeping
+`Q.a` in the proof:
+- **A fill local read after a let-go of the place.** `u := Array<Q>(4, base)`, then `p.a = ...` and `v[i] = p` (let-goes
+  of `Q.a`), then `u[3].a[1]`: the free pass took u for a view of `Q.a`'s values ("'u' is used here, after it lets go
+  of it") because the fill's value carried its item's origins - base's owner places among them. But a fill of a value
+  owning storage holds each element's own copy (QCE: lowering's `ownCopyOf`, or `fillCopy` where it splits), deep as
+  a copy is. `free.makeOf` now unowns a fill's origins as it does a copy's: no owner or array place of the item, the
+  rest (references the element holds) kept.
+- **A fill given storage only to be read** (`Array<Q>(4, base)[3].a[1]`, an `Lvalue.Temp`): lowering already split
+  it where its site is built in a block (`lower.blockBuilt` asks nothing of the local), but the free pass counted on the
+  split only for a plain local's fill (`plainFillOf`), so the copies kept `Q.a` (RCopied). A temporary read or lent
+  through stays where it is built - never moved whole into an owner, which is what the plain-local condition (no
+  field, owner or feeder place) guards against - so `free.blockFillOf` (the site test split out of `plainFillOf`)
+  marks it in `reach`'s `Temp` case too. A value stored from such a temporary is copied by the store.
+
+Left named: a fixed fill that is no block's (a function's returned array, review4's c1 `made`) - its elements may land
+inside an owner's region, which a region of its own inside would hide - and a run-time fill whose item is read out of
+a Vec (review4's h5, At's copy, D9h). Also fixed: `tempPlaceCall`'s comment named array elements, but the code sees
+through fields only. Measured: checks' freeing fillelems (both shapes, base read after) flat under 8 MB at 400,000
+turns, interpreted alike at 200, clean under `-sanitize`; review4's adversarial programs (37) agree built, sanitized and
+interpreted.
+
+## 2026-11-19: freeing - an element copied into another, and a user function forwarding to SetAt (O8f, B18a; mine; wt-checkshapes)
+
+review4 left `v[i] = v[j]` (its h4) and `fn put(d mut Vec<Q>&, i I64, x Q) { d[i] = x }` called as
+`put(v, i, v[j])` (h3) named by `-memory -check`: `Q.a` kept, "a value holding it is made with no store into it, by a
+call's value copied: 'v[j]'". The argument is At's call itself, not a copy check made (a call's value is no existing
+value, so `valueArg` wraps none), so `free.preservedArg` - which exempts a by-value argument's own copy - never saw it;
+the walker took At's value for a view its caller copies where it keeps it (D9h) and counted the copy as a value of
+`Q.a` built with no store into it (RCopied).
+
+What lowering does with it: `args` calls `readHere` for a by-value argument of a call whose value holds no reference,
+so the call is in `reads`/`readWin`; where the callee's window writes what At views (SetAt writes v) the D9h copy is
+made in the statement's innermost scope (gap 20's rule), dead by the statement's end; where nothing in it does, the
+view is given as it is, dead once the callee returns. Neither is a value any store gives a place, and with the callee
+keeping nothing of its parameter (`Preserves`), the parameter is all that holds it. So `free.call` now treats such an
+argument (`viewArg`: a by-value parameter the callee preserves, a call whose value holds no reference, not a spawn's
+call - lowering's `task` - and the argument a call, through a move) as it treats a preserved copy: its call is exempt
+from `untracked`, and its read is no view in use across the statement's let-goes (`copying`, as `copiedArg`'s). With
+that, the second row the probes then showed ("a value of it read in this statement is in use when 'v[i + 3] = v[i]'
+lets go of it") went too, and both programs free at every let-go. `v[i] = v[i]` reads the old element through the
+copy, made before SetAt lets it go.
+
+Tried first: exempting the call inside a preserved argument's copy (`makeOf`) - no such copy exists here. Measured:
+checks' freeing elemcopies (`v[i] = v[j]`, `v[i] = v[i]`, `put(v, i, w)`, `put(v, i, v[j])`) flat under 8 MB at
+400,000 turns (master's compiler: out of memory), interpreted alike at 200, clean under `-sanitize`; review4's 37
+programs agree built, sanitized and interpreted, b2 now passing `-memory -check` too.
+
+A run-time fill whose item is read out of a Vec (review4's h5, `u := Array<Q>(n, v[i % 10])`) kept `Q.a` the same way:
+At's value, the fill's item, taken for a D9h copy made with no store into the place. Lowering's `fill` lowered the
+item with `val`, so the copy (the window was not known quiet) went where the scope pass put At's value - the
+collection's scope where nothing else says, a copy a turn kept there besides. A fill owning storage only reads its
+item, copying it into each element, so `lower.fill` now calls `readHere` on it first: the copy, where one is made,
+goes into the statement's innermost scope, and where the statement writes nothing At views the fill copies straight
+out of the element. The free pass matches it in `makeOf` (readFill: the item's call exempt from `untracked`, its read
+no view in use across the statement's let-goes). Measured: checks' freeing fillread (a fill from a Vec's element read
+after the element is replaced, a fill from a fill's element, a temporary fill from an element) flat under 8 MB at
+400,000 turns (master's compiler: out of memory), interpreted alike at 200, clean under `-sanitize`.
+
+## 2026-11-19: freeing - copies of several owners, nested owners, owner locals changed in place, returned fills (O8f, B18a; mine; wt-checkshapes2)
+
+wt-checkshapes left four shapes named by `-memory -check` with their causes found (docs/freeing.md, gap 22's log), and
+a fifth - a view of one owner field kept while a sibling is reassigned - passing the check, to be confirmed. None asks
+a language question; none is closed by a region of its own. Each is closed by building a copy's parts in part regions
+and by releasing an owner that is not sole through what its value holds.
+
+h7, `Q struct() { a Vec<I64>, b Vec<I64> }` copied into a Vec's element (Push's `occupy`, SetAt): `copyLeaves` makes a
+copy for one owner leaf only - a region of its own for it - and with two, "one region would hold them all", so both
+`Q.a` and `Q.b` kept (RMade) and the element's SetAt was a library gap. Now, where the value is PartsOnly and runs no
+declared Copy and each owner leaf's value owns storage only as part places' arrays or owners of such
+(`free.ownersSplit`), the copy site is recorded (`ownersAt`, `OwnersSite`) and lowering builds the copy with each part
+place's array in a part region where that place is sole (`lower.ownersCopy`, `partsCopied` - as an element's copy is
+built). The owners keep for that alone, a new reason, RSplit: any other reason overrides it (`keep`), and a view in use
+across a let-go still judges the place (`unkept`, so the views walk does not skip it). An owner kept RSplit or RInPlace
+frees where everything its let-go releases is sole or frees so in turn (`partsFree`); the report and `libraryGaps`
+read that, and name an owner kept so through the reason of the leaf that keeps (`splitPart`) - h7's own row is now its
+`rb` view, read after `p.a` is reassigned, which keeps `Vec<I64>.data`.
+
+That fifth shape is right to keep: places are keyed by type, so `p.a`'s let-go of `Vec<I64>.data` may, as far as the
+pass can tell, release what `rb := p.b.View()` reads. It is a named view keep with its fix ("read what you need from
+'rb' before"), never a gap; telling the two buffers apart would need places by path.
+
+c1's `made`, a fixed fill returned (`Array<Q>(3, base)` handed back): `fillOwners` builds a fixed fill's owner fields
+as their stores do only where a block holds it - an owner's region around it would be hidden by regions of their own
+inside. Part regions are not hidden (an owner's release reads a part region that is its kid as its own), so such a fill
+now splits each element's parts the same way (`free.fillParted` in `untracked`, `lower.fill` calling `ownersCopy`),
+its owners kept RSplit rather than RCopied.
+
+a3, `R struct() { q Q, b Vec<I64> }`: `R.q` is an owner place (a struct field owning storage), so `r.q.a = ...` changes
+it in place (RInPlace), and R's copies hold two owners, one of them an owner of owners. `ownersSplit` takes owners of
+owners (`splitOwner`), keeping the nested ones (`Q.a`) RSplit too (`splitOwners`); `partsFree` walks `PartsLet` - the
+owner's release leaves, nested owners and their parts, and its Vecs' walks - asking each to be sole or free so in turn;
+lowering's `ownerParts` releases a PartsOnly value's every release as an element's let-go does (`partReleases`, path
+prefixed: nested owners' regions first, the field left empty, then walks, then parts).
+
+f1, a `Vec<Q>` or `Vec<Vec<I64>>` local pushed to and then given another value: `inOwner` keeps the local's place
+(RInPlace) - its callee would need the value's current region to build in it. Instead the let-go of an owner not sole
+whose value is PartsOnly releases through `ownerParts` (`lower.releases`), its Vecs' live elements' own storage
+included, and `partsFree` accepts the walks. The free pass judges the views in use against those walks (`goParts` over
+`PartsLet`) - judgement only (`go`'s viewsOnly, pushing no `letGo` and no `lets`): where the owner is sole its region
+holds what the walks name, so they are no let-go of those places for the decision or the report (making them full
+let-goes named earlyfree's fieldfeed: `Vec<String>`'s texts, kept inside a sole owner's region, now "let go" there). With
+the walks judged, f1's `r1` - a view of an element read after `v = Vec<Q>()` - keeps, where before nothing looked.
+
+Found on the way, by measuring rather than reading the report: review4's a1, a5, a6, a7, h1 and h6 passed
+`-memory -check` while growing ~120 B a turn (50 MB at 400,000 turns). Each holds `x := v[i].a.View()` in a local: At's
+value is a temporary lent read-only through its field to View (`tempPlaceCall`, wt-freecopies), which the pass took
+for no copy kept, but View hands back a view of it that outlives the statement, so lowering copies At's value (D9h)
+where the callee's result would live - the collection's scope - one copy a turn. A temporary is now lent only to a call
+whose value holds no reference (`v[i].a[1]`'s still is), and these programs are named (RCopied: "a call's value copied:
+'v[i % 4]'"). Freeing them needs the copy made in the view local's own block, a question for the scope pass (a view
+local's scope is the collection's by inference); left open, named.
+
+Still named: a Vec of fixed arrays of owners changed in place (c1's `keep`, `Vec<Array<Q>>`: a fixed array element is
+not PartsOnly), and the D9h copy above. Measured: checks' freeing ownerpair, fillreturn, nestedowners and ownervecs
+flat under 8 MB at 400,000 turns (master's compiler: out of memory each), interpreted alike at 200, clean under
+`-sanitize`; review4's 37 programs agree built, sanitized and interpreted; the freeing and earlyfree scenarios pass.
+
+## 2026-11-19: review5 - a walk's let-go judged against views of the walked buffer (O8f, B18a; mine; wt-review5)
+
+The soundness review of wt-fillcopy, wt-checkshapes and wt-checkshapes2 found one hole. A let-go that walks a Vec's
+live elements releasing what each owns - a `Vec<Q>` local given another value (`lower.releases`' new branch,
+`ownerParts`), an element holding a `Vec<Q>` replaced (`partReleases`), a `Vec<Q>` field given another value - leaves
+the buffer as it is, but a reference into that buffer taken before (`r := v.Ref(1)`, `rs.Ref(j).qs.Ref(1)`,
+`pick(v)`) and read after was judged only against the buffer's place (`Vec<Q>.data`, kept RView) - not against the
+places the walk lets go of (`Q.a`, `Vec<I64>.data`), which stayed sole. The walk then emptied and released what the
+reference still read: `r.a.Len()` read 0 where it was 2, and `r.a[1]` crashed the build (the evaluator, which runs the
+same releases, stopped on it too). The field shape (`h.qs = Vec<Q>()`, or in a callee) was older - the evaluator under
+master's compiler from before these merges already stopped on it - the local and element shapes came with them.
+Now a let-go reached by a walk records it (`go`'s `via`: WalkIn with the walked value's type, WalkCall for a callee's),
+and `views` judges it against a view of any buffer that let-go walks (`walkBufs`) whose elements own the place
+(`bufReach`, PartsLet of the element): the walked place keeps (RView, a named view keep). A callee's walks are its
+callers' (`walkLets`, judged views-only, as goParts' own are). checks/cases/o8fbufview.olang asserts each shape reads
+the old elements built and interpreted.
+
+## 2026-11-19: `-free late`, an oracle for early freeing (B18b; mine; wt-nofree)
+
+review5's F1 was a release the free pass allowed wrongly, and the build, `-sanitize` and `OLANG_EVALUATE=1` all agreed
+on the wrong output: the evaluator runs the same lowered releases, and the sanitizer poisons only what the releases
+release. Only an older compiler, or a hand-computed answer, showed it. An oracle has to run none of that code.
+`-free late` (scripting mode, build, test, run; `-free early` the default) builds with no early-freeing decisions:
+`placement` hands `Free.Decide` no root, as a module compiled on its own is judged (every place keeps, `Done` false, no
+`~~sole` constants, no generational reclaims), so storage is reclaimed only as its scope closes; destructors run as in
+any build (O15), so the output must equal the usual build's. Considered: an environment variable like `OLANG_EVALUATE`
+- a flag was taken because it is part of a build's identity (`.late` in the object and binary names, `late` in the
+record key, so no cache mixes the two) and a review states it on the command line. checks' `earlyfree` and `freeing`
+now build every program at its small size both ways (`late` in checks.olang) and require the evaluator's output from
+both; memory limits stay on the usual build. Checked: a compiler from before F1's fix (4bd2326da^) with this option
+segfaults on review5's o1, ov1 and w1 built as usual and prints the right answers under `-free late`,
+the fixed compiler's; review5's 22 probes and review4's 37 give the same output both ways on the fixed compiler.
+docs/freeing.md 1.3 says how reviews use it.
+
+## 2026-11-19: freeing - a view local's D9h copy made in its own block (O8f, D9h; mine; wt-d9h)
+
+wt-checkshapes2 found `x := v[i].a.View()` held in a local passing `-memory -check` while growing ~120 B a turn and
+made it named (RCopied): View hands back a view of At's temporary, so lowering copies At's value (D9h) where the
+callee's result would live - the collection's scope, one copy a turn. SPEC's D9h already says a copy is built where
+the value is kept, a local's copy in the local's block; for a reference local the scope pass infers the collection's
+scope (what the view is of), so the copy went there. Considered: changing the scope pass to give such a local its own
+block as scope - it would then refuse programs that store the local outward, which today compile with no copy at all
+where nothing changes what it views. Taken instead: where the local cannot take what it names out of its block, the
+copy alone moves into the block. `free.BlockCopy` records, per body, the temporaries lent read-only through fields to
+the call a read-only reference local is declared with, where that local is never written, assigned, stored, handed
+back, captured or spawned with, in no value made of it that may be kept (LinkTo), and lent only to bodies keeping
+nothing of it past the call (`RefsKept.NoneKept` - `None` refuses a body walking it, `for x in xs`, which names the
+walk). Lowering's copy of such a call (`blockCopy`) goes into the local's block; the free pass takes the temporary as
+lent - no value a store gives a place - and its value as viewing none of the collection's places (`tempReach` in
+`borrowOf`, the call's `through` left out). That is sound in both of lowering's cases: it copies wherever anything in
+the body may change what the temporary views, and reads in place only where nothing in the body changes that storage
+(heldSrc), so no let-go releases what the local names. Without the last two steps the pass judged the local a view of
+the element's `Q.a` across `v[i] = p` and kept it (RView), half the growth left.
+
+Measured: review4's a1 52 MB to 13 MB at 400,000 turns and flat (13.1 MB at 20,000 and 2,000,000); a1, h1, h6 pass
+the check; checks' freeing viewlocals (a store, a callee given the Vec writably, a lend to `total`, a deferred read in
+an inner block) runs under 8 MB where master's build runs out of memory. review4's 37 and review5's 22 probes print the
+same built, under `-free late`, under `-sanitize` and interpreted. Left named: the local handed on to a closure, a
+generator or a task inside its block (a5, a6, a7), whose escape is a store LocalUses does not follow into the closure
+or join holding it; and c1's `Vec<Array<Q>>` - a fixed array as an element is no part place (no struct field holds
+its buffer, its count is its length), so the Vec's walk of its live elements cannot release each array's buffer and
+its Qs' parts. Closing that needs element arrays as part places of their own - a walk counting by length, a split copy
+at every store into such an element, views judged against it - a round of its own, no language question
+(docs/freeing.md, gap 22's log).
+
+## 2026-11-19: freeing - a Vec of run-time arrays, and a Vec pushed to only (O8f, B18a; mine; wt-arrelems)
+
+Toward review4's c1 `keep` (`Vec<Array<Q>>`). Taking it apart, even `Vec<Array<I64>>` and `Vec<String>` failed
+`-memory -check` when the Vec is only pushed to and then given another value (`keep = Vec<...>()`), growing 33-65 MB at
+4,000,000 turns: the owner local keeps for its change in place (RInPlace) and frees through its parts only where
+everything its let-go releases is sole (`partsFree`), and the element place had no let-go but the owner's walk, which
+was judged for views only - so it was never decided sole (condition 5: a place let go of). Two changes. An array's
+elements that are run-time arrays of plain elements are a part place of their own, by type, as text elements are a slot
+place (`free.elemArray`; `PartPlace` takes a place with no field for them): each value built in a part region, released
+alone where an element is given another (`lower.releases`), and a Vec's buffer of them walked at its let-go, each live
+element's array released (`arrayBuffer`, a `VecWalk` whose `Elem` is the buffer's type, `PartsLet`,
+`lower.partReleases`). And a walk's let-go of a Vec's live elements (goParts' `WalkIn`) counts as a let-go of their
+place for the decision (`partWalked`), though the report and the views still judge it as the owner's. Measured at
+4,000,000 turns: `Vec<Array<I64>>` 64.8 MB to 12.9 MB, `Vec<String>` 33.4 MB to 13.0 MB, flat from 400,000. Fixture:
+checks' freeing arrayelems (master's build runs out of memory under 8 MB).
+
+Then `Vec<Array<Q>>` itself (wt-arrelems, steps 2-3). `elemArray` takes arrays of PartsOnly structs (by
+`refsBeyondParts`: HoldsRefs counts an owned array as a reference): such an element's let-go walks its own elements by
+the array's length, releasing each one's parts, then releases the array (a relPath walking by `Len`); a store into the
+place is built split rather than kept as "its elements may hold storage built with it"; and every copy of such an array
+- the occupy's, a by-value argument's own (D9b), At's D9h copy of a call's value - builds each element's parts in part
+regions where their places are sole (`free.partsArray`, `arraysAt`, `lower.arraysCopy`, `elemArrayCopy`), so the Q's
+owner places keep for RSplit only and free through their parts, as ownersCopy's do. c1's `keep` cut down: 757 MB to 13
+MB at 4,000,000 turns, passing `-memory -check`. Not changed: a fill of a local stored in the statement that lets the old
+element go (`qs[0] = Array<Q>(3, base)`) keeps `Q.a` as a named view - places are by type, so `base.a` read there is as
+far as the pass can tell what the let-go releases.
+
+
+## 2026-11-19: freeing - a split field, view locals held by a lambda or a task, `c := v[j]` (O8f, D9h; mine; wt-splitfield)
+
+review4's c1 kept two things after wt-arrelems: `s.qs` (a struct field holding `Array<Q>`) and the D9h copy of a view
+local handed on to a closure or a task (a5, a7). Three changes, no language question.
+
+A struct's field holding a run-time array of PartsOnly structs is a split field (`free.SplitField`). Lowering already
+built a store into such a part place split - `partCopy` (PartSplit) puts the array in the place's part region and each
+element's parts in part regions of their own where their places are sole - but the free pass kept the field ("its
+elements may hold storage built with it"), so none of it was made. Now the store is a fresh value, and the field's
+let-go walks its old array by its length releasing each element's parts (a relPath with Data -2, guarded by the
+field's sole guard) before releasing the array; the free pass judges the elements' part places at that let-go
+(`PartsLet`), as an element array's store does. Leaf releases of such a field (a struct holding it let go of whole)
+release the array only - its elements' part regions, kids of the store's region parent, are reclaimed with that.
+c1 at 400,000 turns: 128 MB to 12.7 MB.
+
+A view local (`r := v[i].a.View()`) captured by a lambda: `typed.LocalUses` now tells a capture by a lambda a Let
+declares a value local with apart from any other escape (`EscBesides`; each such capture a hold: the captured local,
+the holder, the lambda's body and its Capture local). `free.blockView` accepts a hold where the holder lives no longer
+than the view local (declared in its block or one inside it, only called - never assigned, stored, copied, lent, given
+or captured: `holderStays`) and the lambda's body keeps nothing of the capture in turn (`keepsNone`, the same test as
+the local's own, recursively). At's copy is then made in the view local's block (BlockCopy). A reference to a local
+outlasting its task's join given the spawned call (GiveAt, P1a) is no escape besides that either: the task is waited
+for in the local's block. viewholders at 400,000 turns: 103 MB to 12.9 MB; review4 a7 52 MB to 27 MB (a program with
+tasks frees nothing early - the rest of its growth, named).
+
+`c := v[j]` (a plain value local declared with a view call's PartsOnly value, read after the element is replaced) was a
+gap: the copy D9h makes holds `Q.a`'s value with no store into it (RCopied). Its copy is now built split
+(`free.splitLetOf`, `lower.ownersCopy`), so the owners keep for RSplit; where the local is read after the element's
+let-go it keeps as a named view ("read what you need from 'c' before") - the pass cannot tell lowering's copy from a
+view local (`lower.viewLocals`, heldSrc), which reads in place where nothing changes the element. a5 passes
+`-memory -check` (its lambda's part flat; `c`, captured, named).
+
+Not closed: a view handed to a generator (a6, `g := each(v[i].a.View())`) - no local holds the view, the generator value
+does; following it needs BlockCopy for a value local declared with a call carrying the temporary's view in its result,
+with the holder's lends (`Next`) keeping nothing and its yields holding no reference.
+
+## 2026-11-20: freeing - a view handed to a generator (O8f, D9h; mine; wt-genview)
+
+review4's a6 (`g := each(v[i].a.View())`, the element replaced between two `g.Next()`) kept At's D9h copy in the
+collection's scope: no local holds the view, the generator value does, so BlockCopy (which follows a reference local
+declared with the view call) never saw it. `free.blockCopies` now also takes a value local holding references
+(`blockHolder`): declared once, never assigned, stored, handed back, given by value, captured or escaping, lent or
+given read-only only to bodies keeping nothing of it (`g.Next()`), and copied only into another such local declared in
+its block or inside it - a for-in's hidden walk over it (`for y in g`, the Link of a Let reading it). The temporaries
+it records are those lent through fields to a call nested in its declaration (`blockArgs`): through a reference
+argument that is a call's value, where the outer callee keeps what that parameter names only in what it hands back
+(`keptInResult`) - nothing at all (RefsKept.NoneKept), or a generator's body (`return Generator(next)`, D18) whose Next
+lambda holds the capture in its frame only (the capture and the parameter's own local keeping nothing, `keepsNone`,
+`blockView`), its elements holding no reference and borrowed from no parameter (GenElem). Lowering then makes At's
+copy in the holder's block (lower.blockCopy, unchanged), dead with it. a6 at 2,000,000 turns: 174 MB to 1.7 MB,
+passing `-memory -check`; checks' freeing genviews (a generator's Next called twice around the element's
+replacement, a for-in over a generator in an inner block) runs under 8 MB.
+
+Then `c := v[j]` read after the element is replaced (`v[j] = p`), which kept as a named view ("read what you need from
+'c' before"): the free pass could not tell lowering's copy from a view local. Lowering holds views in place only where
+every argument the call may view is stable while the local lives (`lower.heldViews`' heldSrc: for a value local,
+`heldUnchanged` - written by nothing, assigned, stored or lent to a body changing its parts by nothing). The pass now
+takes the negation of that as a sufficient condition (`free.unheldViews`, in `copiedView`): an argument the call views,
+rooted through fields, elements and payloads at a value local the body writes, assigns, stores or lends to a body
+that does not preserve it (Keeps), means lowering copies, so the local's value is no view of the element's places.
+Locals handed back (which lowering may keep as views, rvl) and calls viewing more than their arguments (ViewOther) are
+left as they were. Fixture: checks' freeing copyread (its `-memory -check` reports nothing kept; master named the
+element's field). `c` captured by a lambda (a5's `g`) still keeps as a named view.
+
+Then the next shapes review4/review5's probes named, cheapest first. A view call's value given as it is to a by-value
+parameter of a callee that only reads it (Keeps), where the callee's result holds references and a value local holds
+it (review4 b3, `z := filled(v[j], 2)`): the free pass's viewArg needs a result holding no reference, since the result
+may view the argument, so At's copy stayed in the collection's scope. `free.blockArgs` now records such an argument's
+view call too (`viewCallSite`: a body handing back a view of its arguments alone, a value) for a holder local, and the
+pass exempts it from `untracked` and leaves out its `through` (`blockLent`) as for a read-only lend: lowering copies it
+into the holder's block. And lowering's `keepsParts` (Preserves, which free.Keeps asks) refused any parameter with Esc,
+which every read through a method sets (`x.a[0]` gives a read-only reference to At: RefAt, Esc but not EscHard), so a
+callee reading its by-value Q's field was never "only reads". Now an escape only by such references (`lower.refsOnly`:
+no EscHard, no alias closed into it, nothing handed back as a view, each reference given a body keeping none past the
+call - RefsKept.None) is no keeping. That closed review4 b3 and review5 v1, v2, v3, v5 and v6 (`-memory -check`
+passing; each callee letting go of the viewed element through a global gets a copy dead with the statement, its
+window not quiet). A first try that also refused EscOwn, GiveAt and the like when Esc was false made Push's parameter
+"kept" and broke every fixture's `v.Push(q)`; the extra conditions apply only where Esc is set. Fixture: checks'
+freeing argholders. Still named among the probes: a callee handing back its parameter's field (b1's `giveField`, Ret),
+stores (c2, g2: `v[i] = plus(v[i], i)`, `v[i].a = v[i].a`), a view chain read in an expression (e1), tasks (h8, n1,
+t1), `?&`/`any` holders (t2), a Map's own value put (v8, v9), and the shapes behind g1, j1, k1, o1, o2, ov1, s3.
+
+## 2026-11-20: freeing - by-value arguments, an element's own value, split fields in elements (O8f, D9a, D9h, QCE; mine; wt-freeopen)
+
+Continued from wt-genview's "where to pick up", cheapest first, against review4/review5's probes.
+
+A callee handing back its by-value parameter or a field of it (review4 b1, `h := giveField(v[j])`): At's value was
+copied into the collection's scope, a copy a turn. BlockCopy now follows a value local of no reference beyond its
+parts declared with such a call (`free.resultArgs`; not a constructor's, whose instance may hold views in place): the
+callee keeps the parameter nowhere but in what it hands back - lowering's `HandsOnly`, keepsParts without the return
+(written nowhere, stored nowhere, lent only to bodies preserving it; Ret, RetView and RetRefs allowed) - so At's copy
+is made in the local's block. The local itself holds lowering's copy of the result: `lower.heldSrc` never takes a
+call's value for stable storage, so `free.unheldViews` now says so (`heldShape`), and the local is no view of the
+element's places. First tried: putting the new holder only where blockView and blockHolder failed - a Vec<I64> local
+HoldsRefs (owned arrays count), so blockHolder took it and blockArgs asked Keeps; both now run.
+
+A value-semantics bug found there (D9a): an argument for a by-value parameter of a call whose result holds no
+storage was read where it stands (readHere) whatever the callee did, so `whisper(ps[0])` writing its parameter wrote
+the Vec's element - built and interpreted alike, since the evaluator runs lowering's MIR. Requiring Preserves fixed it
+but copied every `v.Push(v[0])` argument twice (Push stores its parameter, a copy already); the condition is now that
+the callee writes nothing of the parameter (`lower.writesParam`: WrOther, WrScalar, a part stored into, whole, or lent
+writably to a body changing it). tests/valueparts.
+
+An element stored from its own value (c2, g2). `v[i] = plus(v[i], i)`, plus preserving q and handing back no view of
+it: the argument is now read in place or copied into the statement's innermost scope whatever the result holds
+(`lower.unviewedArg`), free's viewArg taking a call whose value holds no reference beyond its parts and no view of the
+argument. A copy of a temporary's part (`p.a = v[j].a`) reads the temporary only until the copy is made
+(`lower.make`'s readHere; free's readCopy exempts the temporary). `v[i].a = v[j].a` goes through E31b's write-back,
+which held the value and stored it as it was: a second bug, `v[0].a = w.a` then `w.a[0] = 99` showed in `v[0].a`
+(a fixed array's element store copied). The held value is now the store's own copy (`check.writeBack`'s storeCopy,
+SPEC's QCE as written), and the free pass judges a held copy stored into a place of its own as that copy
+(`free.made` through heldCopy; `assign` reads it as copyRead). Fixture ownvalues.
+
+review4 e1. A view chain read in an expression (`v[i].qs[2].a[0]`): lowering's readPlace followed elements to the
+temporary, free's `tempPlaceCall` fields only; free's lends now use `readCall`, which follows both. A struct holding
+a split field beside a Vec, `S{qs Array<Q>, b Vec<I64>}`, as a Vec's element: PartsOnly takes a split field
+(`partsField`), its walk by the array's own length (`VecWalk` with Count `SplitCount`, `lower.walkReleases` making a
+by-length relPath at the field's path), and a copy of S is split part by part (`free.splitOwner` takes a part place
+leaf - `lower.partOf` already split the array and its elements). Then e1 passed `-memory -check` and still ran out of
+8 MB: a hole. `s.qs = Array<Q>(n, base)` with s outside the loop had the scope pass build `base` (site 1) in main's
+scope - `valMake` fitted a fill's item as an element slot, though a fill of values owning storage holds each element's
+own copy (QCE, lower.fill). Every turn's base and its Vec stayed there, ~0.5 KB a turn, in master too, built,
+`-free late` and interpreted alike; nothing let go of them, so no report named them. `valMake` now judges such a fill's
+item as `ownCopy` does - only the references it shares must outlive the fill. Fixture splitelems (e1 at 400,000
+turns).
+
+v9 (Vec.Insert, RemoveAt, TakeAt on a Vec<Q>): their shifts (`v.data[k].occupy(v.data[k - 1].vacate())`) store a Take
+of another element, judged existing storage for Q.a. Judging each leaf as a move of its own place (SMove) passed
+`-memory -check`, but TakeAt's result then leaked unnamed: a value moved out of a collection by a library call and
+dropped (or held by a local) releases nothing and is no let-go the pass counts - master grows there too, named only
+because of the shift's keep. Reverted; recorded in docs/freeing.md with v8 (a Get under a try given Put) and t2 (a
+holder behind `any`). Tasks (a7, h8, n1, t1) not reached.
+
+## 2026-11-20: freeing - a value moved out of a collection, dropped or ended with its block (O8f, D9i; mine; wt-freeopen2)
+
+Continued from wt-freeopen's "where to pick up": v9's shifts could not be judged as moves while a value TakeAt hands
+back leaked unnamed, so that came first.
+
+What leaked. `v.Pop()!` on a `Vec<Vec<I64>>` freed nothing, though the pass counted its drop (the walker's LDrop of the
+moved value's leaf, `Vec<I64>.data`, decided sole): Pop's must-fact - what every value it hands back is - was none,
+because its vacate is of an element that is no candidate place (`placeOfPlace` of an `Array<Vec<I64>>` element is -1),
+so lowering's `DroppedMove` gave nothing to release. A report counting a let-go that frees nothing is the worst kind of
+hole. Such a vacate is now `MovLeaves` (`free.takeMust`), and a dropped call's result of one releases the moved
+value's leaves (`free.DroppedLeaves`, lowering's leafPaths, as a vacate statement's are); a try statement's release on
+its success path, an encoded single path before, is now a list (`lower.tryRels`) - and keeps SlotPlace, which the
+encoding dropped. TakeAt still leaked: it holds the vacated value in a local before the shift and returns it, and the
+return copied that local into the result scope (`retCopies`: the local is not in the result scope), leaving the
+original in its part region with nothing to release it. A local whose every value is a moved one (`free.MovedLocal`),
+written, lent, aliased and escaping nowhere, is now handed back as it is (`lower.movedRets`) - as Pop's
+`return v.data[v.n].vacate()` always was.
+
+A local holding a moved value (`x := v.TakeAt(0)!`) leaked a turn's worth each turn and no let-go was counted at all.
+It now lets go of the value's leaves where its block's statements end (`free.EndsMoved`, `lower.endMoved`, the walker's
+LDrop at the block's end), under conditions that make that its last moment: declared at the top level of a block
+lowering lowers whole (the root, a block statement, a loop's body, an if's branch); handed back, written, lent,
+aliased nowhere, escaping only as a read-only reference to calls keeping nothing of it (`x[1]`, RefsKept.NoneKept);
+nothing after it able to leave the block other than by its end - a return, a jump out, a yield, an error passed on, a
+task started (`typed.RestLeaves`, leaveWalk with `tasks`); no deferred code in the block (a holder's drop or a defer
+runs after the end and could read it); and no value registered with a scope in the program (a destructor run as a
+scope closes could too). Lowering makes no last-use move of such a local (D9i), so a by-value argument of it is a
+copy, the local still holding its own. A drop is judged after its statement's reads - the statement computes the
+dropped value first - so `v.TakeAt(0)!` no longer keeps for reading `v`. Considered and left: re-homing the moved
+value's part regions into the local's scope at the declaration (a runtime call; simpler, every exit covered) - the
+scope pass placed such a local in the collection's scope (Pop's result scope was main's), so its scope closes no
+sooner; and a drop flag on every exit, as a holder's (O15) - the checker inserts those before the free pass knows
+which calls hand back moved values.
+
+Then v9. The prelude's shifts (`v.data[k].occupy(v.data[k + 1].vacate())`, Insert's, RemoveAt's, TakeAt's) store a
+value moved out of another element of the same type: each of its leaves' values moves with it, out of the same leaf
+place - judged SMove now (`walker.copyInto`, `takenOf`). Q.a is sole and v9 frees: 200,000 turns at 13 MB, `-free
+late` 116 MB. So that no such leak passes -check again, a call handing back a moved value with leaves anywhere but
+dropped, the value of a local the block's end ends, stored into a place (judged there) or handed back is a gap row
+naming the call (`walker.movedGaps`): `t += sum(v.TakeAt(0)!)`, `v.TakeAt(0)!.a[1]`, a local leaving early. A holder
+whose drop ends the value (O15, Part C's LHeld - earlyfree's maptake, `r Res = m.Take(k)!`) is no gap. And a
+value local holding a moved value holds its storage alone - the slot it left is empty - so another value's let-go of
+the same place no longer counts it as a view (`y := vv.TakeAt(0)!` then `vv.Pop()!` kept before). Fixture
+movedvalues (400,000 turns under 8 MB; master out of memory).
+
+Found and left: a `Vec<String>`'s popped text (`v.Pop()!`, `x := v.Pop()!`) frees nothing and no let-go is counted -
+the call's result origins carry no OMov of the text place (master the same); recorded in docs/freeing.md.
+
+
+## 2026-11-21: freeing - text popped from a Vec<String>, a view read through a try (O8f; mine; wt-freeopen3)
+
+Continued from wt-freeopen2's "where to pick up", cheapest first.
+
+Text moved out of a `Vec<String>` freed nothing and no let-go was counted, built, `-free late` and interpreted alike
+(master the same). A String is an immut array, no struct: it holds no reference, so the walker's `exprOf` drops every
+origin of a value of its type (`holds`), and the OMov of `Array<String>.-1` that Pop's vacate makes never reached the
+dropped statement's `eval`. With no let-go the place was never decided sole, and lowering's DroppedMove, which reads
+the callee's must-fact (MovBase + k, correct all along), released nothing. `eval` now lets go of the place the
+callee's must-fact names where the value carries no origins. A local holding such a value to its block's end
+(`x := v.Pop()!`) was never ended either - `endsHere` asked for leaves, and a String has none: `free.endPlaces` gives
+its leaves, else (a MovBase value with no leaves) the place itself whole (`EndPlace`), which lowering releases as
+DroppedMove's place (`lower.movedPath`, now shared by evalStmt and endMoved). `movedCall` names every MovBase value, so
+a popped string used as an operand or an argument is a gap row as a `Vec<Vec<I64>>`'s already was, and the report
+counts a text place where the program's own code drops or ends a value moved out of it (`assignedHere`, which shows a
+text element place's let-goes only where the program assigns one, takes LDrop too). Fixture poptexts: 400,000 turns
+of Pop, TakeAt and a popped local under 8 MB, master out of memory; references into the Vec taken before the pops and
+read after print the same built, `-free late`, `-sanitize` and interpreted.
+
+Then v8's first piece: `m.Get(k)!.a[1]` kept Q.a "made with no store into it, by a call's value copied". Lowering's
+readHere passes a try's value on as it is (a clause runs only where the call gave none), and a sequence of no
+statements and a one-value conversion; free's `readCall`, which decides whether an argument is a temporary lent for
+reading, stopped at the try, so the view was taken for a copy. It now follows the same three. Fixture tryreads
+(`v.Get(j)!.a[1]` and a try with a default, on a `Vec<Q>` whose elements are replaced each turn; master keeps Q.a).
+
+v8 itself is blocked by a wider gap found on the way: a `Map<K, Q>`, Q a struct holding a Vec, frees nothing on Put
+even with fresh values (master too). Put's `m.ents[i].Value = value` stores a copy into an owner place of its own,
+MapEntry.Value - Part C's `copyStored`, which builds such a copy split for its leaves, takes only parts with no place
+of their own - so Q.a is untracked there; and add's `MapEntry<K, V>(key, value)` instance views its parameters, so
+the constructor's field copy is left out (D9h) and add's call copies the instance, untracked again. Judging the
+Put store's copy as split (lower.ownersCopy, Q.a kept for RSplit, freeing through its parts) cleared the first keep
+only; reverted, because add's copy is built by splitCopy/partCopy before ownersCopy is reached, and an RSplit judgement
+that does not match the copy lowering actually builds would release a part through a region it is not in.
+
+Then t2 (review5): `s any Summer& = Box(v[j].b)`, its Sum called through the table, kept Q.b - and so did the plain
+`s Box& = Box(v[j].b)`, while `s := Box(v[j].b)` already freed. BlockCopy (a view call's copy made in the block of the
+local holding what its declaration's call hands back) looked for the call with `initCall`, which stops at the Promote
+a reference local's value is given storage by, and at an any's AnyMake. `free.blockCopies` now takes, for a reference
+local that is a block view, the call through those two (`promotedCall`); initCall itself is unchanged (its other users
+want the call a value is). The any local still failed: its one use, `s.Sum()`, went through the table, and
+`LocalUses.arg` walks an argument with no known body as an escape (EscHard, EscBesides) even where `unkept` says the
+call keeps nothing of it. A trait's signature with no keeps binds every body its table reaches (T21c, T32b), so a
+read-only reference given that way is only read during the call: `typed.LocalUses.tableRef` records the use (Esc, the
+place's expressions) without the escape, as a RefAt kept by none would be. Only for a table; a function value's or an
+extern's arguments are as they were. Fixture anyholders: the element the view was taken of is replaced, the Vec grown
+and popped while the holder lives, its Sum read after - the same built, `-free late`, `-sanitize` and interpreted;
+400,000 turns under 8 MB (master: Q.b kept).
+
+## 2026-11-21: review6 - a copy of a moved value local is no moved value (O8f; mine; wt-review6)
+
+The soundness review of wt-genview through wt-freeopen3 (/home/user/review6.md) found one bug, in wt-freeopen2/3's
+moved locals. The must-fact of a value local (`free.mustLocals`) followed a read of another local as it is - right
+for references, which name the same storage, wrong for a value local given a copy: `x := v.Pop()!` then `w := x` made
+both "a value moved out of the place", so both were ended at the block's end (`EndsMoved`). A String's copy of a
+local shares its text, so the text was released twice - the slot list then handed the same slot to two strings, and
+`out.Push(x)` or `keep = w` read text another string had overwritten; `-sanitize` stopped on it, while built, `-free
+late` and interpreted printed the right text by luck. (A Q's copy was judged the same way; no probe showed harm
+there.) Now a value local given a copy of another (`mustW.copyRead`)
+holds no moved value, the local copied out is not its moved value's one holder (`free.copiedOut`: neither ended at its
+block's end nor handed back as it is by `lower.movedRets`), and a return of such a local hands back no moved value
+(the caller's drop releases nothing). Missed frees only for that shape. Run case o8fmovedcopy (`-sanitize`).
+
+- 2026-11-21 sanfix: checks' `earlyfree` and `freeing` also build each fixture with `-sanitize` at the small size and require the usual output (review6: a double release only `-sanitize` caught; `-free late` cannot see one); docs/freeing.md 1.3 names both oracles.
+
+## 2026-11-21: freeing - a Map<K, Q>'s values replaced by Put, review4's j1 (O8f; mine; wt-mapput)
+
+From wt-freeopen3's "where to pick up": review5's v8, a `Map<K, Q>` with Q a struct holding a Vec, freed nothing on
+Put by the report (master too). The memory was mostly fine - Put replaces the entry's Value, an owner place decided
+sole, whose region holds the whole value - but Q.a was kept for RCopied, "made with no store into it", so `-memory
+-check` failed and every other let-go of Q.a (Q.Mk's own `q.a = ...`) kept. Three copies made Q.a values with no store
+into Q.a.
+
+Put's `m.ents[i].Value = value` copies the parameter into the Value place. Lowering already built that copy split
+(`lower.ownerCopy`: the copy made for an owner place, OwnerSite, Q's bytes in the place's region and the Vec's buffer
+in a part region of its own, a kid of it), as a Vec<Q>'s SetAt is; the walker judged it untracked before its store was
+known. A copy stored whole into an owner place (`walker.ownerSplitOf`: the place an owner and no part or slot place,
+the value PartsOnly and running no declared Copy) now has its judgement held until the store is pushed
+(`walker.ownerSettle`): where the store makes it for the place - SFresh at the copy's own site, exactly what writePlans
+reads to set OwnerSite - the owners it holds keep for RSplit alone, freeing through their parts; anything else is
+judged as untracked always did. The constructor's own field copy (`Value V = value`) is the same shape and is judged
+the same way.
+
+add's `m.ents[i].occupy(MapEntry<K, V>(key, value))`: the instance views its parameters (CtorViews), so the
+constructor's copy is left out and the call's value is copied where it is kept (D9h) - in the view-call path, which
+tried splitCopy, ownersCopy and arraysCopy and else copied whole, the Vec's buffer in the Value's region. The view
+call's copy now tries ownerCopy after splitCopy: where the instance's one owner leaf is all the storage it owns (a
+`Map<I64, Q>`'s entry) the whole instance is copied with its parts in part regions. Where it owns more (a `Map<String,
+Q>`'s entry, the key text in slots) the copy is split (SplitPath) and the owner leaf's value is now copied with its
+parts in part regions too (`free.LeafParts`, `lower.splitParts`' partsCopied in place of copyPart at the leaf).
+`walker.viewCtor` judges both shapes RSplit, under the same conditions lowering reads. wt-freeopen3's attempt judged
+only Put's copy and stopped at add's, whose copy did not match an RSplit judgement; here both sites build what the
+judgement says.
+
+Then `m.Put(k, m.Get(j)!)`: Put's result holds nothing and it writes nothing of `value`, so lowering reads the Get's
+value where it stands or copies it into the statement's innermost scope (readHere passes a try on), no value a store
+gives a place. Free's viewArg, which exempts that copy, found the call with copiedCall, which stops at a try; viewArg
+now uses `argCall`, which follows a try (copiedCall is unchanged for its other users). Fixture mapowners: a
+`Map<I64, Q>` given new values and one of its own values, a `Map<String, Q>` with removals, 200,000 turns under 8 MB
+(master out of memory on the Get put); the same output built, `-free late`, `-sanitize` and interpreted.
+
+Then review4's j1, two shapes. `v[i].a[0][1]` with Q holding a `Vec<Vec<I64>>`: three At calls, the outer one lent
+its receiver for reading (its value, an I64, holds nothing), so the middle one's Vec is a temporary read where it
+stands. The walker lends a call's read-only reference argument only where the call's own value holds no reference
+(`not HoldsRefs(ty)`), and a Vec<I64> does by that test, so `v[i]` was taken for At's value copied and Q.a kept. But
+lowering reads such a call's arguments wherever the call itself is read where it stands (`reads := plain or
+readWin.Has(site)` in `lower.args`), and the outer call's readHere puts the middle one in readWin. The walker now lends
+a read-only reference argument of a call that is itself the temporary its caller is lent (its site the readArg in
+effect when the call is walked), as lowering does (not a task's site, which lowering never reads in place). Then
+`ss[i] = s` with S holding a `Vec<String>`: decide keeps an array place a sole owner's value holds (the owner's storage
+is one region, released through its anchors; a text in a slot of its own would leave them naming another region), as
+RCopied - a gap by the report - although the let-go it names, the old element's texts, is released with the owner's
+region in that very statement. The report now counts such a place as freeing where every shown let-go of it is its own
+(no call) in a statement that also lets go, itself, of a sole owner place whose value holds it (`free.ownerCovered`,
+`coveredBy`); a let-go of it anywhere else stays a row. Report only: no decision or plan changes. Fixture ownertexts
+(j1 at 200,000 turns under 8 MB; master fails -check).
+
+g1 and the tasks were looked at and not built; docs/freeing.md's "where to pick up" has both. g1's T holds itself in a
+Vec (`kids Vec<T>`), so it is no PartsOnly type (the walk of its parts is a cycle) and every element let-go is a gap row;
+the walks would have to recurse through such a type. Tasks: O8f keeps storage a task can reach, and the compiler keeps
+everything in a program with tasks. A reach by types is sound but nearly useless (a task borrows its own copies in
+every prelude call, so its types are the spawner's); a reach by origins at each spawn, with task-side let-goes judged
+by which thread made the region (runtime.ll's region links are one thread's), would free h8, n1 and t1's spawner-side
+replacements and keep a7's (a view handed to the task) - recorded as the recommendation, for an Opus section-8 round.
+
+## 2026-11-21: joinflat's bound above a huge page; plan.md's queue audited (P2b; mine; wt-joinflat)
+
+checks/cases/joinflat.olang asserted that 200,000 joins grow the resident set (VmRSS) by under 1024 kB; under load it
+read 2048 kB - one transparent huge page found free, not a leak (the growth and chunkpool checks had the same flake,
+2026-11-17). The plan said to read VmPeak as growth's check does, but that would blind this one: the leak it guards
+against (56 bytes a join, 11 MB over the loop) is in small pieces, which land in slots of the range the runtime
+reserves at the start, where VmPeak never moves. So the check keeps the resident set and the bound is 4096 kB, two
+huge pages, still far under the leak. Passes built and interpreted.
+
+The same day, plan.md's queue was audited against this file and the code: compile-time range analysis (E16h), the
+cache caps, B15's import completion and M10's quick fix, M5a, G42's cold paths (FailAllocates/Running) and the O10c
+global getter were all done earlier (their entries above); the closed entries moved to archive/next_steps_log.md.
+
+**The weekly full verify (2026-11-21, master 969e372aa).** It failed on two things, neither in the compiler. First, this
+container lacked libclang-rt-18-dev: `olang test -fuzz`, the checked build's sanitizer runtime and the race detector
+could not link, and the "tsan not installed" note on stderr made drvdiff and the evaluator's agreement check differ.
+Second, the joinflat edit above had not recaptured its token and tree goldens (`make tokgold astgold`; DEPENDENTS.md
+names them for any checks/cases edit). With the package installed and the goldens recaptured, every failed target
+passes: checks 97/97, tokdiff, astdiff and drvdiff clean.
+## 2026-11-21: freeing in programs with tasks - condition 3 by origins (O8d, O8f, D9h, P2; mine; wt-taskfree)
+
+The compiler kept every place in any program that spawns (`decide`'s RTask), and wt-mapput recommended reaching by
+origins. Built that way, with every fact not known meaning keep. Two threads only ever touch a region if it is made or
+released in a task's code, or released by the spawner while a task still reads it; the rule closes both.
+
+What a task's code changes keeps. Each spawned body and everything it may run - over the scope pass's calls and the
+walks' callers, every destructor, Str, Eq and Hash added as roots, since they run where no call is written - has its
+stores, let-goes, stores through a sole place's value and feeders keep (RTask). At the spawn, the callee's summaries
+(`lets`, `walkLets`, `parStored`) keep too, and so does the target: P1g stores a task's result on the task's thread,
+so the target's own place, a feeder or owner local given it, and every place its type holds keep. A task's call given
+a sole place's value to build into records no region (`orCallOf`). Where a task's code is not known everything keeps,
+as before: a lambda or a function value spawned, a callee calling through a function value, an `any` or code not
+checked (effects.olang's Unknown, Back, Through, Unchecked, Calls - free.olang now asks effects, as lowering does for
+P2's facts), a task that may let go of any place, or one handing back a reference beside the arrays it owns. C given a
+function value keeps everything as before (`cAt`, split from `taskAt`).
+
+What a join's tasks may reach keeps where the join's code lets it go. A join's tasks end at its wait (P1a: lexical,
+one level; P1b: every way out waits), so only a let-go in the join block's code, its calls' included, can run beside
+them; the walker numbers the joins of the final walks and records each let-go against every join it is inside
+(`joinGoes`). A join reaches the spawner's storage when one of its spawns is handed an argument with an origin - a
+reference's, a by-value value's but the arrays it owns (`unowned`) - or stores into anything but a local; any task
+reading a global (effects) counts for every join. Reach is all-or-nothing per join: one reaching task keeps every place
+its join lets go of. So a7 (a view handed to the task, an element replaced in the join) keeps, and t1 (a view handed,
+the element replaced after the wait) frees.
+
+The task's by-value argument. `spawn n = sumQ(v[i])` copies At's value (D9h) beside the spawner, and the walker judged
+that copy untracked (viewArg excludes a task's site), keeping Q.a for RCopied in h8, n1 and t1. A copy a task's callee
+preserves (lowering's preserves, free's Keeps) is the task's alone and dead when it returns: `taskCopy` exempts it as
+viewArg does, and drops it from the reach where its type holds no reference beside its parts (its storage is all its
+own). Where was it made, though? Looking found a leak on master too: lowering made it where At's result would live -
+here main's frame scope - so every spawn kept ~63 bytes for the run (27 MB at 400,000 joins; an I64 argument, nothing).
+Lowering now makes such a copy in the join block's arena (`taskCopy`, for a task handing back no reference beside its
+parts), reclaimed after the wait; free's `taskCopied` checks, after writePlans, that no region is made at its site, and
+keeps every place if one is (never seen). Tried first: placing it only where the plan said nothing (Built unset) - the
+scope pass passes the frame there, so the override is unconditional for these copies.
+
+Probes: n1 and t1 free at once and pass -check; a7 keeps by the rule; h8's task part frees, its lambda capture keeps
+(a5's named view, not a task matter). Adversarial ones each keep: a task replacing elements through a `mut` reference
+(p1), a task reading a global while the join replaces one (p3), a target a field (p4), a let-go in a function the join
+calls while a task holds a view (p5), a task building a Q (p6), a lambda task (p8). Every probe prints the same built,
+`-free late`, `-sanitize` and interpreted, and the `-race` builds report nothing. Fixture tasks (checks' freeing): n1's
+and t1's shapes, the peak address space over a second half of 100,000 turns - flat, where -free late grows 139 MB -
+with the oracles and a `-race` run at a smaller size.
+## 2026-11-21: a for loop's name has the type its walk gives; a write to it nothing reads is an error (S9a, S9g; the user's call; wt-loopref)
+
+docs/viewmut.md put the trap: `for x in v.ViewMut()` bound `x` as a copy (S9a), so `x = f(x)` and `p.x = 7` were
+silently lost, and offered A (a dead store to the copy is an error), B (a loop's names are read-only) and C (a writable
+array's walk binds references), recommending B. The user (2026-11-21): "I want x to become what the iterator spits
+out. That can be a reference at times, although it should be a value. If we get a value and update it but never store
+it, that is an error. But loop variables get the type of what the iterator produces." So C and A together, not B.
+
+**Which walks give references.** Only the array walk (S9a's first bullet, and a run of S9f, which is walked as one)
+over an array reached through a writable reference - `mut Array<T>&`: a `ViewMut()`, a `mut` parameter, a slice of
+one - and only where the element is a struct held by value that is neither `immut` nor unique (a unique element was
+already named by reference, T13b). Then `x` is a `mut T&` made where the array holds the element (`check.elemName`,
+the same E12 borrow `r mut P& = w[i]` makes), so `x.f = 7` writes the element and `x = ...` repoints the name (S4a).
+Everything else stays a value: numbers, references and function values (T24 lets no reference name a primitive, so a
+`Vec<I64>`'s ViewMut still gives copies - the index form `for i, x in w: w[i] = ...` writes them), enums (`==` on a
+reference would compare identity, T26, and `x = E.B` would only repoint), array elements held by value (T7a: an array
+of inline rows reached through a reference reads the wrong row length - `rows mut Array<Array<I64>>& = m;
+rows[1].Len()` gives 3 for rows of 2 on master too, a bug of its own, recorded below), an array value or one reached
+read-only (T25c: a writable reference a read-only copy holds is walked read-only - the array path now applies the same
+test borrowedSource did), an iterator's `Next()` and an indexable's `At` (their results are already the names' types),
+and a comprehension's names (its elements would otherwise become references).
+
+**The liveness rule (S9g), its exact scope - a reviewer note.** `typed.LostStores`, run by `check.lostWrites` over the
+typed statements of each `for ... in` body (not a comprehension, a G33 unrolled list or a comptime `for`), once for the
+name and once for the counter `i`. A store is an `Assign` whose place is the name itself, or a field, element or
+payload of it reached through no `Deref` (storage the name holds by value; a write through a reference name is a read
+of it). Every other mention of the name is a read: a `Read`, `Borrow` or `Take` of a place rooted at it (so a method
+call on it, an argument, a copy, a comparison, a store elsewhere of its value), the indexes of a store into it, and
+the value assigned (evaluated before the store, so `x = f(x)` is lost). Order is the order written; a store is kept
+when any read comes later, when it is inside a loop of the body (or a comprehension) that reads the name anywhere, or
+when any mention is in deferred code, a task, a `join`'s clauses or a lambda's capture or adapter (counted as after
+everything). It is decided from the text alone and errs only one way: a read later in another branch, or after a
+`break`, keeps a store that is in fact lost; nothing a program reads is ever called lost. Writes made by a call - a
+`mut` receiver (`x.Push(1)` on a copy), a writable argument - count as reads, so they are never refused. A store to a
+name repointed (a reference name) gets the note naming S4a; to a counter, a help naming a count of one's own.
+
+Corpus: tests/loopref.olang (a ViewMut over a Vec of structs writing fields and building text in them, read back after a
+churn; a `mut` parameter's walk; an array value's walk copying; numbers by the index form; a struct holding an array;
+a repoint read later; `assert walked() == 810` decided while compiling and a baked global - the evaluator follows the
+same typed tree, so it agrees). checks/cases lostloopwrite (a number in a ViewMut), lostloopwritecopy (a field of a
+copy), lostloopwriterepoint (`p = twice(p)` over a ViewMut), lostloopwriteindex (the counter).
+
+What changed for existing code: a temporary trace of every loop the new rule binds by reference, over every .olang file
+of olang (tests, std, compiler, tools, bench, checks), oann and oagent, found 6 loops besides the new tests
+(bench/dispatch, bench/nbody's offsetMomentum, lower.payPlan's `for h in hands`, the three `for e in sorted` of
+results/scopes/syntax_migrate) - all only read the name, so they mean what they did, minus the copy. No file was
+refused by S9g (the suite passes unchanged). So no `olang fix` tool: the one meaning change - code writing into a
+struct copy over a writable array and reading it back, or copying the name with `y := x` (now the same reference, as
+`:=` gives the value's type) and writing that - occurs nowhere, and a migration could not tell it from code wanting the
+new meaning. The compiler's own sources and std build under the rule (the bootstrap).
+
+Checked: tests/loopref.olang built, interpreted (`OLANG_EVALUATE=1`), under `-debug -sanitize`; a program replacing
+the text of 1000 structs' fields through a ViewMut walk 20,000 times passes `-memory -check` and peaks at 2.2 MB.
+
+Found, not fixed (a bug of its own, master too): an array of inline rows reached through a reference loses the rows'
+length - `m := Array<Array<I64>>[[1, 2], [3, 4]]; rows mut Array<Array<I64>>& = m; rows[1].Len()` gives 3, and writing
+`rows[1][0]` crashes; passing `m` to a `mut Array<Array<I64>>&` parameter is refused (G29), but the local's declared
+type is accepted. It is why array elements stay copies here.
+
+Verified: the bootstrap from the seed and its fixed point, `make test` (every test block, checks.olang included), the
+rest of the suite (interpreter runs, runner, the diffs, checkir) and `make scopesan` pass. The full `make verify` was run
+in those parts: run whole it filled the disk beside another worktree's build (build/checks takes ~5 GB).
+
+## Rows held in place, named through a reference (T7c, 2026-11-21, wt-nestref)
+
+The bug wt-loopref found: `m := [[1, 2], [3, 4], [5, 6]]; rows mut Array<Array<I64>>& = m` gave `rows[1].Len()` 3 and
+writing `rows[1][0]` crashed (even printing `$rows` did). `m` is fixed storage with its rows in place (T7d: an array of
+arrays takes its rows' length from its value) - `[3 x [2 x i64]]` - while an `Array<Array<I64>>` holds each row as a
+pair (length, storage). The checker's borrow (fitBorrow: a fixed array lent where a run-time one is wanted, "nothing
+copied") took `flowsInto` - which lets an element of a known length flow into one of a run-time length - for a
+representation match at every depth, so the reference was `{3, &m}` and its rows were read as pairs out of `m`'s
+numbers. The emit and evaluator conversions only reinterpret the outer level, so both agreed on the wrong answer. A
+call worked because a function taking `Array<Array<I64>>&` is compiled per argument length (G29, `f<2>`), its
+parameter typed with the rows' length.
+
+The fix gives a reference local what an instance's parameter has: declared `Array<Array<T>>&` and given a name, a
+field or a slice (typed alone first, as T7d's value locals of arrays of arrays are; a literal still takes the declared
+type) whose rows have one known length, with nothing assigning it as a whole afterwards, the local is typed
+`Array<Array<T, n>>&` - outer length at run time, rows in place - so reads, writes and walks reach `m`'s rows where
+they are; passing it on to a function picks the instance per length as `m` itself does. Every other reference to an
+array of arrays of a run-time length given rows in place (a struct field, a reference local assigned again, a reference
+converted from another such reference - fitRefs) is refused with T7c's `RowsInPlaceLent` ("a reference to
+Array<Array<I64>> cannot name rows held in place"), which says to declare a reference local or pass it to a function.
+Building a table of row pairs for those was considered and not done: its storage would have to live as long as the
+reference (a scope the conversion does not know), and replacing a row through it would silently miss `m`. SPEC T7c
+states the rule.
+
+Corpus: tests/nestref.olang (a writable reference local written and read back after a churn, a read-only one, one
+taken from another, a slice, functions given both, a Vec's run-time rows; `assert throughLocal() == 3230` decided
+while compiling) - built, interpreted (`OLANG_EVALUATE=1`) and under `-sanitize`; an inline struct field's rows
+(`b.cells`) checked by hand. checks/cases/rowsinplacelent.olang (a struct's reference field given `m`).
+
+For S9a (wt-loopref): array elements were left copies in a reference walk because of this bug. With it fixed every
+reference to an array of arrays knows how its rows are laid out (in place with their length, or pairs), so a walk's
+name could be a writable reference into a row as it is for a struct element; the exclusion was not lifted here.
+
+## 2026-11-21: freeing - captures, local copies and a trait value's reference (O8f, D16c, D16d, D9h; mine; wt-freecap)
+
+What was left of `-memory -check`'s list after wt-taskfree: a value captured by a lambda (review4's a5, h8's lambda
+part) and review5's o1, o2, ov1 and t2.
+
+Captures. D16c makes a captured value the lambda's own copy, and lowering built it so (ownCopyOf), but the walker
+escaped what the captured local referred into: `c := v[j]` captured kept Q.a as a view kept. A capture lowering copies
+that is a PartsOnly struct read whole (`free.capSplit`; generators left as they were) now refers into none of what its
+copy owns (`unowned`), and the copy is built split, each part place's array in a part region of its own (ownersCopy at
+the lambda's site, recorded by untracked's new `capture` flag): its owners keep for RSplit only, freeing through their
+parts. The fixture then still ran out of memory under 8 MB: a lambda held in the frame (a local only ever called, or
+made for a call keeping nothing of it - scope.onFrameAt) had its captures' copies made in the frame's scope
+(`copyHome`), one copy a turn for the run - on master too, for any capture owning storage (a Vec captured in a loop:
+out of memory at 400,000 turns). Such a lambda never outlives the innermost scope open where it is made, so its copies
+go there now. And with the capture's keep gone, condition 6 showed one more: `d := Q.Mk(i)` was judged used after
+Q.Mk's own let-go of Q.a (its `q.a = ...`), though the local is given its value after that call; `views` now passes a
+local a Let declares when the let-go is a call in that same statement. a5 still keeps, by the rule: its other lambda
+reads `r`, a view of the element, after the element is replaced.
+
+o1 and ov1: `w := v`, v a Vec<Q>, was a copy made with no store into Q.a (RCopied, a gap). `splitLetOf`, which already
+split `c := v[j]` (At's value copied), takes a copy of a place's value too; lowering's make already tries ownersCopy at
+that site. The freeing scenario's gaps.olang showed the limit: `c := rows[j]`, a Map of Vecs of text, split, made its
+`c.Put` a gap row - so a copy holding a Map stays untracked (`mapFree`). o2: `nm := v[0].n` copies At's value whole
+(D9h) to keep the text past `reset(v)`; `splitLetOf` takes the call whose temporary's field a plain local is given
+(`fieldTemp`), its type holding no Map. t2: `bx := Box(v[j].b); s any Summer& = bx` - LocalUses counted the AnyMake's
+argument an escape, so `bx` was no block holder and BlockCopy did not take the D9h copy of `v[j]`; a trait value made
+of a read-only reference that a reference local is declared with is now an alias of that reference, as a conversion is
+(its uses and escapes are the source's, closeAliases). o1, o2, ov1 and t2 pass -check; what they still keep is the
+rule's (views read after a let-go, a generator across one, a `Q?&` used after an element is replaced).
+
+Probes beside them - a split copy moved on (`keep = w`, pushed into a Vec of Vecs), a captured local stored after the
+lambda is made, a field read into a local reassigned or stored into a struct, a capture of a call's value - each keep
+or free and print the same built, `-free late`, `-sanitize` and interpreted. Writing one found no bug but a reminder:
+`d = Vec<Q>()` on a `mut Vec<Q>&` parameter repoints the reference (S4a), so the caller's
+Vec is unchanged. Fixtures captures, veccopies and fieldreads (400,000 turns under 8 MB; master fails -check on each).
+g1 (a type holding itself in a Vec) is not started.
+
+Running the freeing scenario found the tasks fixture failing on the base as well: its program kept every place, "a
+task's code may let go of any place". condition 3's taskKeeps took every lambda and every function named as a value
+among the tasks' code (whatever effects follows of a function value), and the std modules tasks.olang imports bring
+lambdas that may let go of any place. A lambda made in the tasks' code is reached anyway - its maker is its caller
+(lambdaMade) - and one made elsewhere reaches a task only as an argument, which effects reports (taskAll), or through a
+global (taskReach); so every lambda is a root only where some task reads a global. Functions named as values stay
+roots. A probe whose task makes a lambda replacing elements of its own Vec keeps, as the rule says.
+
+`make quick` on a loaded machine then failed the fixture with "grew by 8196 KB": a runtime worker started in the
+second half reserves its 8 MB stack (plus a guard page), which VmPeak counts. The fixture allows up to four workers'
+stacks beside its 2 MB; kept storage grows about 140 MB, far past that.
+## A writable walk names rows by reference (S9a, 2026-11-21, wt-looprows)
+
+The user's rule, "loop variables get the type of what the iterator produces", left one exclusion in wt-loopref: over
+an array reached writably, an element that is itself an array stayed a copy, because a reference to an array of arrays
+of a run-time length lost the rows' length when the rows were held in place. T7c (wt-nestref) fixed that - every
+reference to an array of arrays now knows whether its rows are in place with their length or pairs - so the exclusion
+is lifted: `check.elemName` names an array element as it names a struct element, `x` a `mut Array<T>&` made where the
+array holds the row (the same E12 borrow `r mut Array<I64>& = rows[i]` makes). `for r in rows: r[0] = 7` over a
+`mut Array<Array<I64>>&` local, a `mut` parameter, a slice of either, or a Vec's `ViewMut()` writes the rows; `r = o`
+repoints the name and is refused by S9g as lost where nothing reads it. Numbers and enums stay copies, as does a row of
+an array value or one reached read-only (whose write nothing reads is S9g's error as before).
+
+A function taking `mut Array<Array<T>>&` is compiled per row length (G29), so a Vec's run-time rows (or a ragged
+literal) are walked through `ViewMut()` or a local, not passed to one; that is G29's rule, unchanged.
+
+Corpus: tests/loopref.olang (rows in place through a reference local, a slice and a `mut` parameter, a Vec's rows
+through ViewMut, each read back after a churn; a read-only walk copying; `assert rowsWalked() == 1020` decided while
+compiling and a baked global) - built, interpreted (`OLANG_EVALUATE=1`), under `-debug -sanitize` and
+`-memory -check`.
+
+## 2026-11-21: freeing - a field read into a local assigned again, and owners holding themselves (O8f; mine; wt-freeg1)
+
+The last two cases `-memory -check` named (docs/freeing.md's "Where to pick up").
+
+A field read into a local assigned again, `nm := v[j].n; ... nm = v[k].n; nm = nm + "x"`. wt-freecap split At's whole
+copy for a plain local given a field of it (`fieldTemp`), but splitLetOf left out an owner local - a local assigned
+again is one - so the copy stayed untracked and Q.a kept for "made with no store into it", a gap. The owner local's
+own first value is existing storage, which keeps by the rule whatever is done; the copy it reads from need not keep
+Q.a: splitLetOf now takes an owner local's field read (fieldTemp alone, never a whole copy, whose parts would be the
+local's own), at its declaration and, through assignTo, at every assignment of it. Fixture fieldagain.
+
+g1, `T{a Vec<I64>, kids Vec<T>}`. T was no PartsOnly type: PartsOnly answered false for a type while asking about it,
+so a type holding itself in a Vec was never one, and an element's let-go was a gap. It now answers true while asking -
+the greatest answer: every value is finite, so what holds at each level holds for the whole - and forgets every answer
+found under that assumption where the type turns out false. Lowering writes a split copy and an element's release out
+level by level (partOf, splitArray, elemCopy; textWalk's partReleases from depth 0), which for such a type never ends:
+the self-build crashed on the compiler's own self-holding types. `free.SelfHolding` names them, and their elements go
+through two new helpers of the type's, `Split` (fn(x mut T&), the scope the parts go in its one scope: partsCopied)
+and `Release` (fn(x mut T&), no scope: releaseOn of partReleases), each calling itself for the elements its Vecs hold.
+Their guards read the place decisions as link-time constants (Guard of a helper's stand-in body), as every module's
+code does, so a helper is the same in every program.
+
+That made g1 pass -check and still run out of memory; four more things stood in the way, found one by one with
+smaller programs:
+
+- splitOwner refused an owner whose value walks a Vec's elements (T.kids, and R.kids in `R{a, kids Vec<U>}`), a limit
+  f1 had already dropped from partsFree and splitPart; the copy splits it as any other (partOf's splitArray), and its
+  let-goes walk it. Then condition 6 kept Vec<I64>'s buffers in `t.kids.Push(U.Mk(i + k))`: the statement reads
+  t.kids, and both calls let go of that place. U.Mk is given plain data alone and reaches no global (effects: no global
+  read, write or reference, no WritesOut, no function value not followed, no task) - what it lets go of it built
+  itself, so no view of the caller's can name it (`ownGoes`, the let-go judged against no view). Push lets go through
+  its receiver, a place of a local's lent writably to it: what it lets go of through that reference is the container's
+  value as it is then (`writableLend`; the read is the call's own argument). Both shapes fail -check on master for the
+  non-recursive R too.
+- T.kids, changed in place by Push, frees through its parts where partsFree says so; partsFree asked of T.kids asked it
+  again through T's own elements, to its depth limit. Asked again while asked, a place is taken to free (the same
+  greatest answer).
+- A struct element holding an empty Vec - kids left as T() made it - leaked ~1.3 KB a turn, on master too, while
+  -check passed: the element's split copy made a part region for the empty buffer and copied it there, a zero-length
+  allocation that names the region, so settling (meant to release a part region holding nothing) kept it, and an
+  empty array's release_part finds nothing to release. Lowering makes such an array zero bits before it settles
+  (`zeroEmpty`, in partOf, elemArrayCopy and settled); an empty array is the same value either way.
+- `rows[j] = T.Leaf(i)` placed T.Leaf's value in main's frame, one a turn, with or without early freeing: SetAt's
+  by-value x had to outlive the Vec because types.SharesRefs walked T to its depth limit (16) and answered true. A named
+  type SharesRefs is already walking adds nothing now, as ReachesCode's walk does.
+
+Fixture owntrees: trees of depth 2 replaced, and R's with a Vec<U>, 200,000 turns under 8 MB; with fieldagain, master
+fails -check on each, and built, `-free late`, `-sanitize` and interpreted print the same. Probes beside them (the
+leaves alone, empty kids, a non-recursive maker, a local holding the tree) agree too.
+
+Found, not fixed: `for i in range 20 { v[i % 4].n = $"m" + $i }` with v a Vec<Q{n String}> builds the text in the
+turn's scope - v then names freed storage (prints "m19 m19" for "m18 m19"; interpreted, "uses storage after the scope
+it was made in closed") - on master and on the compilers in .bootcache alike; `v.RefMut(i % 4).n = s` is right, as is a
+fixed array's `a[i].n = s`. It is check.writeBack's in-place path (RefMut into a hidden local, the store through it);
+making that local a Var did not change it. Left for a scope-pass agent (docs/freeing.md).
+
+## 2026-11-21: a value stored into a part of x[i] is built where the collection is (O18a, E31b, O8f; mine; wt-writeback)
+
+The bug wt-freeg1 found and left: `for i in range 20 { v[i % 4].n = $"m" + $i }` with v a Vec<Q{n String}> printed
+"m19 m19 m19 m19" (every element naming the last turn's storage; -sanitize: "use after scope closed"; interpreted:
+"uses storage after the scope it was made in closed"), on master and every older compiler. check.writeBack holds the
+value in a Held local before the element is read (RefMut into a hidden local, the store through it), and a Held
+local's temporary is built where its one use puts it (O18a) - but scope.letBody returned for any local whose type holds
+no reference before it looked at held locals, so a held String, Array or value owning one was built where it was
+held: the turn's block. The hidden RefMut local was not the cause (making it, or the held value, a Var changed nothing:
+an unnamed Var is not lifted as `s := ...; r := v.RefMut(j); r.n = s` lifts s). Now a held local of a type owning
+storage (`ownsStorage`: an array value, an owned part, a value owning parts) is held too when it is new - text, a make,
+a comprehension, a conditional of new values - or a call giving an array value (T7b, `arenaCall`), and built at the
+store's slot, where the collection's parts live.
+
+Siblings, each wrong before and right now: a field of a field (`rs[i].q.n = $...`), an element of an element
+(`vv[i][j].n`, `ts[i][1] = $...`), a call's text (`v[i].n = mk(i)`), a conditional's (`"c" + $i if c else "d"`), a
+collection with At/SetAt and no RefMut (was right: the copy goes through SetAt), a text field and an Array<Char> field
+alike. Map has no index (`try m.RefMut(k)` was right). Compound stores (`x[i].n += $i`, `x[i].ns.Push(...)`) are E31b's
+refusals, unchanged.
+
+Built there, the store's text was then kept until the function's scope closed - a million turns, 128 MB - since the
+freeing analysis saw the store's value, a read of the held local, as existing storage. free's walker records a Held
+local's initializer (`heldNew`, beside Part C's heldCopy) and judges the store by it, as it judges the RefMut form
+written out: freed at once, 13 MB. Tests: tests/valueparts ("a value stored into a part of x[i] in a loop lives where
+the collection does", a global baked beside it), fixture freeing/writeback (200,000 turns under 8 MB; master prints the
+last turn's text). Found, not fixed: a conditional of two new texts stored into a part keeps until the scope closes, in
+the RefMut form too (made() has one site; "its new value is existing storage"); and a fill `Array<String>(2, "")` in a
+file storing into another Array<String> element in a loop fails -check (the element place is shared by type).
+## 2026-11-21: the self-build measured per phase; three front-end hot spots (B3, B3i, O43; mine; wt-buildspeed)
+
+Compile speed is a first-class goal, so the compiler's cold self-build (`build/olang build compiler/olang.olang`, no
+build/rec, no objects, no ThinLTO cache) was measured per phase with `OLANG_TIMES` on the 4-core cloud box, with another
+agent's suite running beside it (so user CPU time and alternated runs were compared, not wall time alone). Before:
+load 0.3 s (2.3 s with the C-import cache empty), check 3.2-4.1 s (views 1.8), evaluate 0.6, scope judged 3.1-3.9,
+scope records 0.5, scope 3.7-4.2, lower+emit 5.4-6.0, compile (clang, 350 objects, 4 at once) 52-63 s, link (ThinLTO,
+4 back ends) 94-131 s - 166-214 s in all, 371 s of CPU. The front end is ~17 s of one core; the rest is LLVM, already
+tuned (ThinFrom, ImportLimit 70, heaviest compile first) and saturating the cores, so nothing in it can go without
+changing the binary. A `profile -quick` of the self-build named the front end's hot spots outside scope/freeing:
+
+- **A fact's value hashed for every reader (B3i).** facts.Table.Record wrote each "read VALUE NAME" line with Token(value),
+  a SHA-256 of any value longer than 40 characters, for each module, twice (own and carried reads); the mutable-globals
+  fact (typed.MutGlobalsFact) is one long value every module reads, so ~1.5 s of the profile was hashing it again and
+  again. ReaderRecords now takes every value's token once (Table.Tokens) and hands them to Record. And lowering's
+  reads whose value it does not want (mutGlobals, mutStorage - read on every view judgement - T13d and derived facts)
+  copied the value out of the map each time (memcpy of the long value, ~0.5 s): Table.Note records the read without
+  the copy. ReaderRecords 1.86 -> 0.42 s in the profile.
+- **Exclusive parameters worked out per body (O43).** effects.ExclusiveShapes was asked twice per body (DecideExclusive
+  and Exclusive), and depends only on the function's type; each time it walked reachOf over every parameter's types and
+  heldIn over every type reached. Now the mask is kept by function type, reachOf by type (a flat list per type), and the
+  overlap test by (type, referent) pair. DecideExclusive 4.1 -> ~1.5 s in the profile.
+- **The units' IR hashed one after another (B3).** Each object is named by the SHA-256 of its IR (110 MB for the compiler,
+  ~0.7 s at ~160 MB/s, about plain C's speed for scalar SHA-256); the modules' hashes were taken in olang.olang's loop
+  and the rest in Objects, one unit at a time. build.IrHashes hashes them side by side on every core: ~0.2 s off.
+
+After (the same measurement): check 3.3-3.7 s, evaluate 0.6, scope judged 3.4-3.6, scope records 0.5-0.7, scope
+2.1-2.5, lower+emit 4.7-5.1 - the front end ~13-15 s of user CPU against ~15-18 (front-end-only runs alternated three
+times: base 16.1/17.1/18.3 s user, after 12.9/14.2/15.1); the back end unchanged. The IR of every unit was byte for
+byte the same before and after the first two (the third changes only the compiler's own source), the binary built is
+the same, and the compiler builds itself identically (the fixed point). Left, measured: placement/scope (~9 s of the
+profile, another session's), emit's writeBody and foldSlots (~5 s), views (~3 s), the records written (~0.5 s), and a
+SHA-256 with the CPU's SHA extensions, which olang cannot name today (~0.5 s).
+Verified: the fixed point (the final compiler builds itself byte for byte), the facts and effects tests, `make quick`
+(50 min beside another agent's suite) - passing but for tokdiff/astdiff, whose goldens the edited files moved
+(captured again), and checks that need ThreadSanitizer's and libFuzzer's runtimes, not installed on the cloud box
+(tasks -race, the freeing check's -race step, test -fuzz, and the checked/-evaluate output that carries the missing
+runtime's notice).
+## 2026-11-21: the evaluator lowers a function where it first reaches it - compiler/olang.olang's test build 5.2 -> 4.2 GB (K1; mine; wt-mempeak)
+
+`compiler/olang.olang`'s test build peaked at ~5.2 GB (the compiler alone; the process tree ~5.6 with clang beside it)
+and was OOM-killed inside the suite. Measured with `OLANG_TIMES=1` and the evaluate phase split (temporary phases
+around `DecideValues`, `DecideAsserts`, `Bake`, and a per-assert resident-set trace):
+
+| phase ends | before | after |
+|---|---|---|
+| check | 945 MB | 907 MB |
+| evaluate | 2110 MB (asserts +923 MB, 1181 ms) | 1172 MB (asserts +58 MB, 114 ms) |
+| scope | 3411 MB | 2472 MB |
+| lower+emit | 5152 MB | 4212 MB |
+| compile, link | 5173 MB | 4233 MB |
+
+The cause was one assert: the B11b test's `assert explained("divmod") == ...` - `explained` runs the whole compiler on a
+file. Deciding asserts while compiling (S18c), `Exec.Need` lowered the condition and *everything its code could reach*
+before evaluating - here most of the compiler, 822 MB of MIR and lowering state, plus ~250 MB decoded for the machine -
+and the evaluation then stopped at once (an extern, so the run time decides it). That memory sits in the checker's scope
+(the `Exec` is placed where `c.P` lives), so it stayed through scope, lowering and emission.
+
+Now, while compiling, `Need(k)` lowers k alone, defining what the machine must know before running it (the externs it
+calls, its any tables, the destructors it registers), and the machine asks for every other function the first time it
+reaches one (`eval.Machine.Supply`, set by `Exec.start`; every lookup of a function by key goes through
+`Machine.fnIndex`, so a call by name, through a value or a table, a destructor, a global's initializer, a task, `Why`'s
+walk all find it as before). What a request reaches is lowered exactly as before; what it never reaches is never
+lowered. Meaning is unchanged: the same functions run, a body that does not lower (a gap, K1a's faulty bodies) is
+refused when reached as it was. It is the compile-time evaluator's only (decided values, asserts, baked globals):
+an interpreted run (`OLANG_EVALUATE=1`, the prompt) still lowers everything first, because a program reading its own
+resident set saw the lowering land mid-run - checks' freeing/joins.olang, interpreted, read 225 pages of growth where
+its bound is 100. The self-build's evaluate phase fell too (1.2 -> 1.1 GB; the build 3.8 GB at most); the fixed
+point holds. The suite's memory gate figure for the file (its process tree, `compiler/tools/peaks.txt`): 5081 -> 4710 MB.
+## 2026-11-21: the back end's share of the self-build cut by what is emitted; an edit's records kept (O8b, B3i; mine; wt-backend)
+
+The cold self-build (`build/olang build compiler/olang.olang`, build/ emptied, 4 cores, nothing else running) was
+110 s: the front end ~17 s, clang's compiles 28.3 s, the ThinLTO link 63.7 s, 361 s of CPU. The IR is 114 MB in 351
+units; by item: 92 MB of function bodies (11.9k), 6.5 MB of linkonce_odr helpers and 1.8 MB of the runtime's inlined
+bodies (each copied into every object naming it - 6.5 MB duplicated in all), 3.4 MB of declarations, 3.8 MB of
+globals. Functions defined and never named anywhere: 550, 1.2 MB - not worth a pass. The largest bodies are
+constructors of the big passes' structs (Scoper's 420 KB, Free's 295 KB) - each field's region placed in turn (section
+8's code, another session's) - and emit's and check's long methods.
+
+- **A scope's close, inlined 17,366 times (O8b).** `__olang_scope_close` is `alwaysinline` so that a scope's header
+  never escapes into a call and a scope allocating nothing costs nothing: its 63 lines - folding in the parts other
+  threads made (P2), the destructor loop (C9a), the regions (O8d), the chunks - went into every scope of every function,
+  and LLVM folded most of it away only after optimizing it. Now the close inlined is two tests (parts, destructor list)
+  ahead of the regions and chunks, and what a scope owns beyond memory runs in `__olang_scope_close_owned`, out of line.
+  Where the header never escapes both heads are provably null and the call folds away as the loop did; where it can
+  be non-null, the header had escaped already (the loop handed `%scope` to every destructor). Compile 28.3 -> 20.8 s,
+  link 63.7 -> 54.1 s, the whole build 110 -> ~93 s (~290 s of CPU); the compiler's binary 16.3 -> 14.0 MB.
+  std/bench before and after (median of 5, interleaved runs): every row within noise but `gen: filter, iterator`,
+  0.157 -> 0.257 s, whose loop is the same instructions at another address: main grew (callees got cheaper to inline)
+  and its macro-fused compare-and-branch now straddles a 32-byte boundary (layout, the JCC erratum class), not code.
+- **An edit kept no module's IR record (B3i).** D9h's mutable-globals fact (`typed.MutGlobalsFact`), which every
+  module's lowering reads, was the globals' type names plus the source text of every module their modules reach - for
+  the compiler nearly all of it - so a comment in compiler/fmt.olang re-lowered and re-emitted every module (lower+emit
+  1.0 -> 4.4 s; clang then compiled one object, the IR being the same). The judgement it guards (lower.quietLife,
+  windowFor) reads only the globals' types through objHits and writesCover, so the fact is now those types and the
+  shape of every type they reach, by the same edges (Repr, a named type's embedded parts, tuple and record parts,
+  anonymous enum cases, array elements, referents), each by its canonical text. After a comment in compiler/fmt.olang:
+  9.1 s against 14.8 (lower+emit 1.15 s, 2.66 GB at most against 3.7); after a body edit there, 9.8 s, one object
+  compiled, the link 0.9 s from ThinLTO's cache. An edit in a module most others reach (compiler/check.olang) still
+  recompiles ~15 objects and relinks in ~52 s: ThinLTO's cache entries are keyed by what each module imports.
+- **The runtime's files in a record's key (B3i, a bug).** Every module's IR carries the runtime's inlined bodies,
+  read from std/runtime as the build runs, but a module's key named the compiler and std's directory, not those files:
+  after an edit of runtime.ll a record's IR (here naming `__olang_scope_close_owned`, then reverted) was taken and the
+  link failed. The key now names each runtime file's size and time.
+
+Scripting mode (`olang FILE`, a ten-line script): the first run 1.1 s (0.4 s of it the C import cache), a run again
+75-85 ms (front end ~50 ms, nothing compiled or linked), after an edit of the script 0.45 s (one object, the full-LTO
+link 0.26 s) - nothing to cut that keeps the heavy optimization (the user's call, 2026-11-16). oann is not cloned on
+this machine, so not measured.
+
+## 2026-11-21: a task's read-only reference to an element copied in the join's scope; fixture tasks reads the resident peak (O8f; mine; wt-taskgrow)
+
+The full verify on eca651e9d failed freeing's "tasks kept what its joins replaced": "grew by 139268 KB". Not a
+regression: the fixture alone passed on master and on cb77bff6a (the last verify that passed), and 139268 KB is two
+glibc malloc arenas (64 MB of address space each) and one worker stack (8196 KB) - a loaded machine starting another
+worker in the second half, which VmPeak counts whatever is touched. Looking closer, VmPeak saw nothing at all: `-free
+late` read flat too. The resident peak (VmHWM) did: -free late 9.4 MB over the second half - and the default build
+3.1 MB, linear in the turns (12.6 MB at 400,000). Bisected by shape: a join whose task takes a read-only reference
+straight from an element (`readsRef(v[j].a)`, `readsQ(v[j])`) kept ~63 bytes a spawn; one given a local naming it, or
+an I64, kept nothing. Lowering copies At's value for a task (D9h, read beside the spawner) where the callee's result
+would live - main's frame - and wt-taskfree's `taskCopy`, which makes the copy in the join's scope, covered only a
+by-value argument (its callSiteOf also saw no call through the Promote or borrowed field naming it).
+
+Now a read-only reference argument the callee preserves, of a task handing back no reference beside its parts, has
+its copy in the join's scope too (lower's `promotedSite` finds the call through a Promote, a Borrow of a field, a
+Deref or a Temp). The copy lives until the wait, past every task's read of it. free's `taskRefCopy` records it for
+`taskCopied` (no region made at its site, else every place keeps) and changes nothing else: what the task reaches
+through the reference stays its reach, so a7 (the element replaced in the join) still keeps. Probes: four argument
+shapes flat; an a7 shape with both reference kinds prints the same built, `-sanitize`, `-race` (clean), `-free late` and
+interpreted. The fixture now reads VmHWM at the half and three quarters of 200,000 turns and the end: flat where
+either quarter gains under 2 MB - a one-off step (a worker, a huge page) lands in one quarter, anything kept a turn in
+both. -free late reads "grew by 12600 KB", cb77bff6a's compiler 6300 KB, this one flat.
+
+## 2026-11-21: after the back end's cut - oann's benches, loop alignment, the worst olang/C rows (O8b; mine; wt-runperf)
+
+Measured on the cloud box (4 cores, Xeon @ 2.1 GHz, AVX-512; another agent building beside, load 2-7), nothing changed
+in the compiler.
+
+- **oann on the compiler before and after wt-backend** (a3ca48864^1 against master 081292694; each compiler's binary of
+  bench/storage, int8, sweep, adjoint, sample, smallgraph and scan, alternated, median of 3, storage and sweep 3 more):
+  no row moves beyond noise. The first three rounds put sweep's H 256 rows 1.5x slower on the new compiler, but only in
+  two runs under another build; three runs more measured 49.6-56.9 us against 50.7-55.0 (H 256 B 32 packed ahead).
+  The oann binaries are 2-8% smaller.
+- **`gen: filter, iterator` is layout.** Its loop (`Thirds.Next` inlined into main: cmp/je, inc, mulx, shr, lea,
+  cmp/jne, add, jmp back) is the same instructions before and after; it sits at 0x1f10-0x1f32, across a 32-byte line.
+  Linking with `-align-loops=32` (the LTO plugin's option; `-falign-loops=32` for an object) puts it at 0x1f80 and
+  takes the row from 0.248 to 0.193 s (C 0.137-0.143; 0.157 before wt-backend), but over the whole of bench/run (-r 5,
+  each run against C beside it) it moves other rows both ways within about 8% (spectral-norm 1.16 -> 1.24 of C,
+  k-nucleotide 1.17 -> 1.24, dispatch one type 1.16 -> 1.27; mandelbrot 1.02 -> 0.94, List push 1.84 -> 1.58), and the
+  self-built compiler grows 13.96 -> 14.24 MB (+2%). Not adopted: it costs elsewhere and buys back only part of one
+  row; recorded as layout noise.
+- **The worst olang/C rows of bench/run** (-r 5, beside C; gen's row aside):
+  1. *List push* 1.84 (0.173 s against 0.094, 20M pushes). Level at 1M (12.0 ms against 12.4); at 20M olang touches
+     ~1.7x the pages and writes them twice: each chunk (8 << k elements, 33.5M in all for 20M) is made by
+     `Array<T>(n, fill)`, every element written once by the fill and once by Push, and the last chunk mostly never
+     used, while C's realloc grows one buffer in place (mremap) and touches only what it writes (sys 0.093 s against
+     0.076). The per-push stores of `used` and `count` back to the list's state (the element store might alias them)
+     are a smaller share. Not fixed here: leaving a chunk unfilled means elements entered by `occupy`, as Vec's are,
+     through Push, PushAll, grow, Clear and the moves - the element lifecycle and freeing code another session owns.
+  2. *Vec push* 1.53 (0.741 s against 0.483, 50M): a growth copies the elements into a new buffer twice the size
+     (`grown`) and retires the old one; C's realloc moves none past the mmap threshold (mremap). Same territory.
+  3. *sha256* 1.45 (1.80 s against 1.24): all of it is the link's SLP vectorizer in `Hasher.block` - it turns the 16
+     big-endian word loads into 60 `vpinsrb` byte gathers (C's are 16 `movbe`, the X86 back end's load combining of the
+     scalar or-tree) and the schedule loop into 8-byte vector stores reloaded 4 bytes at a time. Linked with
+     `-vectorize-slp=false` the row is 1.24 s, level with C (1.03); over the whole of bench/run that costs the opaque
+     call rows 0.149 -> 0.186 s (1.25 of C), so not adopted. Writing the loads another way in std/sha256 (a slice of
+     the block, a slice per word, a 4-byte accumulating loop) leaves the gathers as they are.
+## 2026-11-21: a ThinLTO program's objects cut by class - an edit to a large function redoes one backend (B3i, B3d; mine; wt-ltokey)
+
+After wt-backend, a body edit in compiler/check.olang still relinked in ~22 s, and the record said ~15 objects
+recompiled. Measured (main's compiler, the self-build, wt-runperf building beside it): a body edit there recompiles 3
+objects (the part holding the function and its two Locations objects, ~1.4 s); the link's cost is ThinLTO's backends -
+21 of them redone, because a backend's cache key holds the module hash of every object it imports from, and check's 17
+parts, cut by symbol hash, import each other's small functions: any edit in any part changed the key of every part
+importing anything beside it. An edit in compiler/types.olang (one object, imported by most modules) redid 81 backends,
+53 s. The import lists (an index-only link with `--thinlto-emit-imports-files`, set against each function's summary
+`insts`) showed what is imported: 5,367 functions, almost all small (the import limit is 70 instructions after the
+object's own optimization); the large functions, most of the IR and most of what is edited, are imported by no one.
+
+- **Objects cut by class (B3i).** Where the program links by ThinLTO (its own IR at least `ThinFrom`, an optimized
+  build) and its objects are cut, each object's items are cut in two groups before the parts: the functions a backend
+  may import (and every global, all still in the first part) as `identity`, `identity-K`, and the bulky ones as
+  `identity-bK`, each group in parts of `PartSize` by symbol hash as before. A function is bulky by an estimate of what
+  its object's optimization leaves of it - its instructions but allocas, loads, stores, branches, address arithmetic and
+  comparisons with null (`emit.codeSize`) - above 42 (`BulkFrom`): of the imported functions 39 count more (a match
+  reading one field of each case, 400 lines written, is 15 instructions optimized); the functions at most 42 are a third
+  of the IR. Plain line counts did worse (68-200 misses at the same share). A small function named by one bulky
+  function of its own module alone follows it into its part (`keyOf`, three deep), so a helper with one caller is not
+  imported at all - by the import lists, the backends an average body edit redoes (weighted by IR) 13.2 -> 10.5 against
+  the classes alone, check's 8.3 -> 5.4. The module record says how it was cut (`split 2`), and a record cut otherwise
+  is emitted again (Redo), so a warm build is the cold one. A program below ThinFrom - every benchmark, every test file
+  - is emitted as before: tests/shared.olang's test build and bench/binarytrees give byte-identical IR.
+- **Measured** (main's compiler against this one, the same edits never built before, wt-runperf beside both): a body
+  edit of `Checker.CheckProgram` (check.olang) 21 backends, link 22.6 s, build 43.7 s -> 2 backends, 3.1 s, 17.4 s; of
+  `Table.ComputeLayout` (types.olang) 81, 53.2 s, 74.5 s -> 13, 6.6 s, 23.4 s. An edit of a small function is as
+  before: `ctKey` (check) 21 backends, 15.6 s -> 27, 15.8 s; `Table.KeepsHome` (types) 81, 56.6 s -> 87, 52.3 s - its
+  group is imported by every part that calls one of them. Over every function of the compiler, by the import lists,
+  weighted by its IR: 19.9 backends an edit -> 10.5; a large function's 16.2 -> 2.7 (check's 20.5 -> 5.4). The cold
+  self-build is as fast (118.0 s -> 117.8 s under the same load; 351 objects -> 439, compile 27.6 s both, link 72.9 ->
+  70.9 s), the compiler it builds as fast (the front end of its own build 15.2 s median both), the fixed point holds
+  and a warm build after edits and their reverts is byte-identical to the cold one.
+- Not done: keying olang's own objects by an interface hash would not help - olang already recompiles only the edited
+  module's part (B3i's records); the cost is ThinLTO's key, which names imported objects' whole hashes and is not ours
+  to change. Limiting imports (a lower `-import-instr-limit`, or marking functions not importable) would change what
+  is inlined across objects, a run-time cost.
+
+
+## 2026-11-21: std/sha256 level with C - the schedule made in the round, the words byte-swapped (O8b; mine; wt-sha)
+
+The sha256 row (wt-runperf, above: 1.45x C) is fixed in std/sha256 alone, no meaning changed and nothing added to the
+language. `Hasher.block` now makes each schedule word w[16..63] in the round that consumes it (`if i >= 16: w[i] = ...`,
+with `sigma0`/`sigma1` helpers) instead of in a loop of its own: the separate loop was what the link's SLP vectorizer
+paired into 8-byte vector stores reloaded 4 bytes at a time (store-forwarding stalls); folded into the round's serial
+chain it stays scalar. The 16 message words are read as a little-endian or-tree, which LLVM combines into one 32-bit
+load, then `.ByteSwap()` (an existing supplied method, llvm.bswap; the evaluator has it): 16 `movbe`, no byte gathers.
+Measured (min of 5, alternated, 64 MB x 4, loaded machine): before 1.77-1.79 s, C 1.22-1.23; the byte swap alone 1.68-1.72;
+the fused schedule alone (old loads, 60 `vpinsrb` left) 1.17; both 1.16-1.25 - 0.95-1.01x C. Both are kept: the loads
+then cost nothing either way, and one load per word is what the code means. Tests: std/sha256's three (FIPS 180-4,
+RFC 4231, pieces) at run time and under OLANG_EVALUATE=1; goldens: the sha256 rows of compiler/goldens/ast.txt and
+tokens.txt (the rest of those files is stale on master for other files and left alone).
+
+## 2026-11-21: a local is kept only where a callee keeps its storage (G42; mine; wt-chunkfacts)
+
+oann's repro/chunkfacts: `DeltaRuleChunked<F32, F32>.Allocates` was true though every part asserted alone was
+allocation-free and the resident memory stayed flat over 20000 calls. The driver builds a job locally (`job :=
+deltaJob(args, out, state, keep, z, per, kind, ws.products)`) and hands it to `spread`, whose tasks run `j.run`, which
+hands `j.products[task]` (a workspace) down to gemm, whose tasks take slices of the workspace's panels. effects'
+keptLocals asked typed.RefsKept.Kept of the job, and Kept asked NoneKept of the callees - the question "keeps nothing of
+what the parameter names, nor of what the references in it name". The workspace a reference read out of the job names
+is kept by gemm's tasks (through a Link of level 1, the references alone), so the job counted as kept and as given
+arena storage. Lowering never homed it (the object code: the job on the stack, no build into the frame scope).
+
+Kept's question is the local's storage alone; at its own top level it already skipped a reference read out of a part
+(RefPart), a Give of the references alone (GiveRefs) and a Link below level 2, but the callees it asked were asked the
+whole question. Now NoneKept takes `storage`, answered by storageKeptIn: the parameter's own escape (EscOwn), a
+read-only or writable lend of it (but not of a reference read out of a part) to a body keeping that storage, a Give of
+more than its references to a body keeping it - the storage question where the receiving parameter is a reference
+(a spawned call given the job, a fixed array converted, a part sliced: refParam), the whole one where it is a value
+holding references - and a Link of its storage (level 2) into a value that escapes. Kept asks it for RefAt, LendAt and
+Gives to a reference parameter. Answers are kept by (body * 64 + k) * 2 + storage. The whole question (free.olang's
+callers, a Give to a value parameter) is unchanged.
+
+tests/keptfacts.olang: the shape reduced from scan (a job of a Vec of workspace references, spread to tasks, each
+handing a workspace to a body whose tasks take panel slices) asserts `not driveJob.Allocates` (true before), and a job
+a task keeps (`spawn holdJob(h, j)`, storing it into a holder) `keepJob.Allocates`; both decided while compiling, the
+evaluator agrees (OLANG_EVALUATE=1). oann's repro reads false with the same 72 kB.
+
+## 2026-11-21: List and Vec push - each byte written once, a buffer grown where it lies (M19d, O8b, O8f; mine; wt-pushperf)
+
+The two worst push rows of the entry above, fixed without a change to what a program means.
+
+- **List push.** A new chunk was `Array<T>(n, fill)`: every slot written by the fill, then again by the Push reaching
+  it, and the last chunk mostly never used. A chunk is now grown from nothing (`s.first[:0].grown(n)`, M19d, as Deque's
+  ring is) and Push and PushAll store into its room with `occupy`; `grow` takes no fill. No slot past the count is read
+  (Pop and Clear keep chunks, whose old values a later `occupy` overwrites as `=` did - List says nothing of the
+  positions it empties). bench/vec `push list 20000000`, 9 runs alternated with C, medians: 0.266 -> 0.210 s against
+  C's 0.196 (1.36 -> 1.07; an earlier 7-run round under load 10: 0.305 -> 0.219 against 0.211).
+- **Vec push.** A growth made a new part region (O8f), a buffer twice the size, copied the elements and released the
+  old region: every doubling touched twice the pages a realloc touches (mremap moves none). Now a grown (M19d) whose
+  source is all of what a part region of this thread built - the last thing in the region's newest chunk - is first
+  offered to the run time, `__olang_grow_in_place(p, oldbytes, newbytes, n)`: it bumps the chunk where the room is
+  there (a slot's chunk widened to its whole 128 KB slot), or opens pages of address space reserved behind a mapped
+  chunk; nothing moves, nothing is copied. The reservation: a chunk made by the growth that could not grow in place
+  (a thread-local hint the next `__olang_new_chunk` takes) is mapped with 16 times its size reserved behind it
+  (PROT_NONE, MAP_NORESERVE - no memory, no commit charge), the whole entered in the large table and unmapped with it;
+  never where RLIMIT_AS is finite (asked once), never under -sanitize. So a Vec copies once per 16x of growth past 128
+  KB instead of once per doubling.
+  - How it composes. Lowering (collect, `growInPlace`) emits a new MIR prim, `GrowInPlace(source, n)`, before the
+    exact collect: a non-empty answer is the result, else the old path runs; the typed tree carries the source in
+    `Collect.Grown`, set only by `grown`. Only for elements owning nothing (a new buffer of those is cleared, and a
+    lengthened one would not be), and only for a source held as length and address. The compile-time evaluator answers
+    with an empty array - the copying path, the same elements and capacity. The growth's let-go still releases the old
+    value's part region (O8f), at the same address: the region's flag now keeps the lengthened count, and
+    `__olang_region_release_part` keeps the storage for an array shorter than it - the replaced one - and releases it
+    for the current one, so the freeing guarantee holds as before (freeing and earlyfree scenarios, -memory -check).
+    The new region the plan made for the growth is settled empty and dropped. Only part regions: a buffer elsewhere
+    (a copy's, -free late's scopes) keeps the copying growth, so nothing ends up where its place's let-go would not
+    reclaim it; only this thread's (the owner word up the region's parents), as another thread may bump its own chunk.
+  - What changes for a stale view (decided by me): a view of the old buffer kept across a growth - the hazard M19g
+    refuses where it is seen and the evaluator and the sanitizer stop on - reads the buffer itself where it grew in
+    place, not the retired copy; still never freed memory, since no page moves (why MAYMOVE mremap was not used: it
+    would unmap what such a view reads). SPEC M19d and std/prelude/vec.olang say so.
+  - checks' freeing/growth measured peak address space (VmPeak), which a reservation inflates (162 MB): it now runs
+    its program under `ulimit -v`, where nothing is reserved and every growth past a chunk makes a buffer, as the
+    scenario means (30 MB, limit 35).
+  - bench/vec `push vec 50000000`, 9 runs alternated: 0.776 -> 0.542 s against C's 0.479 (1.62 -> 1.13); first round
+    0.795 -> 0.563 against 0.499. 17 mmaps and 18 mprotects for the 400 MB.
+
+## 2026-11-21: the Benchmarks Game set - fasta and reverse-complement added, measured with peak memory (G29, B3; mine; wt-bgame)
+
+bench/ gained the two Benchmarks Game programs it lacked: `fasta` (the ALU repeat and two LCG-drawn sequences in lines
+of 60, through an `io.Writer`) and `revcomp` (reverse-complement of fasta's 10M output, ~100 MB, read with
+`os.ReadFile`, a 256-entry complement table baked at compile time as a global). Each has a plain C counterpart in
+bench/c with byte-identical output; run.olang makes revcomp's input once with the C fasta (bench/build/revcomp.fa).
+
+Measured on the cloud box (4 cores, Xeon @ 2.1 GHz, AVX-512, load 0.2-1.5, BENCH_LOCK held), `bench_run -r 5`, medians
+in seconds, peak RSS from `/usr/bin/time -v`:
+
+| program | olang | C | olang/C | olang RSS | C RSS |
+|---|---|---|---|---|---|
+| nbody 10M | 0.581 | 0.545 | 1.07 | 1.9 MB | 2.0 MB |
+| spectral-norm 3000 | 0.527 | 0.494 | 1.07 | 1.8 MB | 2.2 MB |
+| mandelbrot 3000 | 0.630 | 0.638 | 0.99 | 2.8 MB | 3.1 MB |
+| fannkuch-redux 10 x4 | 1.136 | 1.124 | 1.01 | 1.9 MB | 2.0 MB |
+| binary-trees 18 (C malloc) | 0.328 | 1.426 | 0.23 | 18.4 MB | 34.8 MB |
+| binary-trees 18 (C arena) | 0.337 | 0.355 | 0.95 | 18.4 MB | 26.6 MB |
+| k-nucleotide 2M | 0.384 | 0.317 | 1.21 | 26.0 MB | 14.0 MB |
+| fasta 10M | 1.519 | 1.453 | 1.05 | 1.9 MB | 1.8 MB |
+| reverse-complement 10M | 0.308 | 0.269 | 1.14 | 150 MB | 150 MB |
+
+The worst three before any fix (first run): reverse-complement 1.26, spectral-norm 1.17, k-nucleotide 1.15.
+
+- **reverse-complement: `os.ReadFile` copied the whole file.** It read into an `Array<U8>` of size + 1 (so the read
+  finding the end was the next one) and returned `String(text[:got])` - a slice, so D9i's move did not apply and the
+  100 MB were copied into the caller's scope (a memcpy in perf, and 200 MB peak against C's 150); the read buffer's
+  chunk then went back to the pool dirty, so the program's next large `Array<Char>(n)` was memset instead of taken
+  fresh (D13c). ReadFile now reads into an array of exactly the size lseek gives, reads one byte past it to find the
+  end, and returns `String(text)` whole - moved, no copy; a file with more than its size (a pipe, /proc, one growing)
+  goes on in a doubling array as before. D9i is fragile here: the move was lost while any mention of `text` came after
+  the return in the text (a helper given `text` on the growing path), and with `for i, b in text` on that path; an
+  index loop keeps it. Row 0.354 -> 0.275-0.308 s, peak 200 -> 150 MB (= C). What is left: `FindByte` is a byte loop
+  where C calls glibc's AVX2 memchr (an extern in the prelude would leave the compile-time evaluator unable to run it),
+  and the program's line copy is a scalar loop against C's memcpy - no array slice store exists for `Array<T>` (E31e's
+  `x[lo:hi] = v` only where a type declares SetSlice).
+- **spectral-norm: wrapping arithmetic (E6c), not fixable without changing meaning.** `(i + j) * (i + j + 1) / 2`
+  in I64: olang's ops carry no `nsw`, so the `/ 2` keeps its sign correction (`vpsrlq $63` + add) and LLVM cannot narrow
+  the products; C's signed overflow is undefined, so clang proves the value non-negative and divides with one shift.
+  The second and third runs measured 1.05 and 1.07 - inside wt-runperf's layout noise.
+- **k-nucleotide: the Map's layout.** perf puts 90% in `counts`, stalls on chain loads. olang's Map keeps a chain's
+  link (`next`) and its entry (`ents`) in two arrays, so a probe touches bucket, link and entry - three lines where C's
+  malloc'd node is one - and growth holds the old and new arrays at once (26 MB against 14). Merging the link into the
+  slot would change `MapEntry`'s fields (reflection sees them); not done here, recorded. Ratio 1.15-1.21 across runs.
+- **binary-trees**: 0.23 of C's malloc/free and level with the hand-written C arena, at about half C's peak (18 MB) -
+  nothing for the freeing code to answer here.
+- **A compiler bug found on the way (G29), fixed.** A function taking an array by value whose body makes an array from
+  its length (`Array<U8>(a.Len() * 2)` - LengthDecided reads that as a decision) failed to compile when called with an
+  array of run-time length: "an array's length is from 0 to ..., found -2", noted "instantiated here, with a.Len() =
+  -1". The instance for run-time lengths binds the length variable to `RunLength()`, a Const of -1 meant only as a
+  marker, and `evalCall` folded it as the constant -1 (and `instanceLen` counted it as known, so `readsLocal` did not
+  send it to the run-time path). Both now treat RunLength as the running program's value. Test: tests/shared.olang "G29:
+  an array made from a run-time length taken by value", baked and at run time (OLANG_EVALUATE=1 agrees).
+
+## 2026-11-21: a Map's chain link in its entry, tried and dropped; FindByte by lanes (std, no meaning change; mine; wt-mapnode)
+
+Follow-up of the Benchmarks Game set (wt-bgame, above), which left k-nucleotide at 1.15-1.21 of C and revcomp's line
+search a byte loop.
+
+- **Map: the link in the slot's entry - tried, dropped (2026-11-22).** `MapEntry<K, V>` was given a private `link I64`
+  (the next slot of its bucket's chain), set through an optional constructor parameter, with `Map.next` kept only to
+  mark emptied slots - the compiler's let-go walk of a Map (free.olang `MapFields`, lower.olang `textWalk`) reads it by
+  name, and that freeing code was out of bounds. A probe then read the bucket and one entry per key instead of a link
+  array and an entry array. Found on the way: setting the link by a store after `occupy` (`m.ents[i].link = ...`) kept
+  the new entry's parts from being built in regions of their own (O8f: `-memory` said "removed elements of 'm' are kept
+  until the scope closes"; checks o8dmapkeyfree and o8elru grew 16 MB and 6 MB) - the link had to be given to the
+  constructor. Measured (cloud box, 4 cores, load 1-6 from other sessions, `perf stat` task-clock, medians of 15-31
+  alternated runs): before 0.365-0.396 s, after 0.355-0.391 s, C 0.313-0.334 - 1-4%, at the edge of the noise; perf
+  shows the misses C has too (bucket ~19%, entry ~19%, the key's bytes ~8%). Peak RSS 23.1 -> 24.4 MB (entries 24 -> 32
+  bytes; C 14.0 MB). A third larger entry and more memory for a gain inside the noise goes against the memory goal, so
+  the change was reverted; the Map keeps links and entries in two arrays.
+- **FindByte by lanes.** `String.FindByte` skips 32 bytes at a time while `(b[i:i + 32] ^ c).Min()` is not zero (E39:
+  one fused loop, no array, vectorized), then finds the byte one at a time; a 32-byte `LanesEqual(c).Some()` (early
+  exit, not vectorized) was slower than the byte loop, a `Select(1, 0).Sum()` no faster; 16 and 64 bytes were worse than
+  32 on 61-byte lines. A test checks every position across the steps, baked and at run time (std/prelude/tests/text.olang).
+  revcomp 0.199 -> 0.192 s (C 0.175, 15 alternated runs); peak unchanged (150 MB). Its line copy stays a byte loop: no
+  plain store of an array into a slice exists (E31e) and the lane stores are `op=` only.
+
+
+## 2026-11-22: a generic struct's instance costs nothing - oann's GemmI8 3.5x not reproduced (G-monomorphization; mine; wt-genslow)
+
+oann's docs/redesign.md (2026-11-15) recorded that making GemmI8's operand struct generic slowed batch-1 GemmI8 3.5x
+(1 x 784 x 128, 4.2 -> 15.9 us), "not reduced to a repro"; plan.md queued it. Rebuilt the generic form in a copy of oann
+(`type quant<X> struct(a X, ...)`, every method on `quant<X>&`, GemmI8 making `quant<operand<U8>>`, GemmI8Left
+`quant<foreign<L>>`, the packing source `q.a`) and timed it against the shipped non-generic `quant`, under the installed
+compiler (2026-11-18) and master 2d90594e6: a direct 1 x 784 x 128 GemmI8 loop (best of 9 x 20000 calls) 1.69-1.74 us
+plain against 1.72-1.75 us generic; oann's bench/int8 first row, static INT8, 1.93-2.02 against 1.96-2.84 us (alternated
+runs, the F32 column moving as much - load from other sessions). The instance's kernels compile to the same code
+(groupTiles/tilesI8 of identical sizes in both binaries; rowI8/dot4I8 inlined into GemmI8 either way). No compiler
+change: whatever the 2026-11-15 compiler did is gone; oann's GemmI8Left design (the source a parameter) stays as is.
+## 2026-11-22: a conditional of new values stored, and a fill of text, free at once (O8f; mine; wt-freecond)
+
+The two gaps wt-writeback left. A conditional stored into a part - `v[j].n = $"c" + $i if c else $"d" + $i`, the RefMut
+form `r.n = ...`, a local struct's field, an array's element - kept what it let go of until the scope closed: the free
+pass's `made` matched no case for a conditional and judged it "existing storage" (no site), though each branch is
+built new. A conditional's value is one of its branches', so `made` now records a store of each branch, recursing into
+nested ones (a constant branch is SOk, a branch of existing storage keeps as any such store does). writePlans then gives
+each branch's site the region (or slot) its store gives it, and lowering already builds a branch through `val`, which
+makes the site's region first: nothing changed there. check.writeBack's held conditional (heldNew) goes the same way.
+
+A fill of text failed `-memory -check` for every Array<String> element store in the file (the element place is the
+type's, `Array<String>.-1`): `Array<String>(4, "")` was a value made with no store into its element place (RCopied, in
+`untracked`), and its one item, once that was passed, a value stored into every element ("kept in another place too",
+makeStores' multi). The place is a slot place (immutable text, SlotPlace), whose stores build in slots and whose
+let-go puts a slot back - while the fill copied each element into the fill's own scope, which a slot release must never
+see. `lower.fillText` now builds each element of a fill of text, or of arrays of plain elements, as the place's stores
+do: into a slot scope made once for the fill (slotsOf) for a slot place, a part region of its own for a part place
+(`elemArrayCopy`, an Array<Array<I64>>'s), else a region of its own (`regionCopy`), each guarded by the place's
+decision; empty text left zero bits. `free.FillText` names the place (a fixed fill only where it is built in a block, as
+fillOwners requires - lowering's blockBuilt is wider, and building as the stores do where free did not count on it only
+costs a slot); `untracked` passes it over and makeStores records one SOk store for the fill.
+
+Fixtures freeing/conds (an element's field written back, RefMut with a nested conditional and an empty branch, a
+local's field with a call's text, an array element) and freeing/fills (a fixed fill, a run-time one of non-empty text
+whose other elements are read at the end, fills pushed whole into a Vec<Array<String>>, a fill of Array<I64>s): 200,000
+turns under 8 MB, master fails -check on each; built, `-free late`, `-sanitize` and interpreted print the same. At
+3,000,000 turns both read ~1.7 MB resident; `-free late` 505 MB and 654 MB. Probes (a branch of existing storage, a
+Vec<I64> owner field given a conditional of calls, a Vec<String> element given a conditional through SetAt, a fill
+returned, a fill of a local's text read after) print the same in every mode. Left: a struct constructed with a fill
+argument (`P(Array<String>(m, "p"))`) is a call's value copied (RCopied) where its field's element is replaced.
+
+## 2026-11-22: a fill given to a constructor frees at once (O8f; mine; wt-fillstruct)
+
+wt-freecond's last named keep. `p := P(Array<String>(m, "p"))`, P a constructor whose instance views its argument, then
+`p.t[j] = ...` in a loop: -memory -check named Array<String>'s element place kept, "a value holding it is made with no
+store into it, by a call's value copied". D9h has the caller copy a constructor's instance viewing what it is given
+unless every viewed argument is storage made for the call (typed.FreshViews), and FreshViews knew rendered text and
+constructor calls viewing nothing, not a fill. So viewCtor judged the caller's copy, whose text elements are values no
+store gives the element place. A fill is storage made for the call the same way - built at its site, its elements each
+their own copy built by lower.fillText as the element place's stores build them, recorded by free as one SOk store -
+so `freshText` now also answers a fill's site, held to the same test (built where the instance lands). Free and
+lowering read the one judgement (freshAt), so no copy is made and the fill's elements are the instance's.
+
+Probed beside it: an Array<Array<I64>> fill as a second argument, constructors with fills pushed into a Vec and
+replaced inside them, a fill handed to a function storing it into a field (freed already), and a field default
+`t Array<String> = Array<String>(n, "d")` with n a parameter - all free; built, `-free late`, `-sanitize` and
+OLANG_EVALUATE=1 print the same. Left as kept, by the rule: a default fill of a constant length is a fixed array
+stored into the instance, not built in a block (wt-freecond's restriction), and `v[j] = P(...)` into a Vec<P> whose P
+holds text elements is SetAt's gap, with or without a fill. Fixture checks/fixtures/freeing/fillargs.olang (master fails
+-check on it).
+## 2026-11-22: a fixed array of arrays of text and constant text given to a constructor free at once (O8f; mine; wt-keptlast2)
+
+wt-keptlast left two shapes keeping until the scope closed:
+
+- **A fixed outer array of arrays of text**, `a := Array<Array<String>>(3, Array<String>(2, "z"))` with `a[j] =
+  Array<String>(2, $"a" + $i)` in a loop. The fill's elements were built by no store (wt-fillcopy's rule, RCopied).
+  An `Array<String, 2>`'s text place is a slot place by its type, so `free.FixedText` names it, and `FillText` takes a
+  fill whose elements are such arrays: `lower.fillText` walks each copy by its length building each text in a slot.
+  The outer element is no followed place, so its assignment had nothing to judge; `unfollowed` now records a let-go of
+  the text place, judging a fill through makeStores and anything else (a copy of another element shares its text) as
+  a store, and lowering's `releases` puts each element's slot back by the length, guarded by the text place's
+  decision. A third piece was in scope.olang: `valMake` gave a fill's item the target's scope, so
+  `Array<String>(2, $"a" + $i)` stored into an element built its item's text in `a`'s scope every turn; the item is
+  read only to be copied, so it is now built where the statement stands (`s.here()`).
+- **`v[j] = P("a", i)`**, P's text field viewing its constant argument: `made` judged the conversion of constant text
+  a copy of existing storage, so the field kept. A ConstRead value is now SOk, as constant data stored directly is: a
+  let-go of it releases nothing, since the runtime finds no chunk of its own behind it. The report also counts SetAt's
+  let-goes (`shown`), which it used to leave out of "code that runs again".
+
+Fixtures freeing/fixedfills and freeing/constargs: 200,000 turns under 8 MB, master fails -check on each; built,
+`-free late`, `-sanitize` and interpreted print the same. Since scope.olang changed, the next full verify covers it.
+
+## 2026-11-22: the last three keeps -memory -check named free at once (O8f; mine; wt-keptlast)
+
+wt-fillstruct and review7 left three shapes keeping what they let go of until the scope closed, each named by
+`-memory -check` (B18):
+
+- **A field default fill of a constant length**, `type D struct(k I64) { t Array<String> = Array<String>(4, "d") }`, then
+  `d.t[j] = ...` in a loop. The field's type takes the fill's length (C2e), so the fill is a fixed array held in the
+  instance, built in no block - and `free.FillText` took a fixed fill only in a block (wt-freecond, after wt-fillcopy's
+  fillOwners): an array held by value inside an owner's region would have its elements' own regions hide the owner's,
+  whose release finds its region from its anchors. That concern is about regions. A text element of a slot place is
+  built in a slot, as every copy's text of a slot place already is wherever the copy lands (lower.copySlots,
+  textSlotCopy), so FillText now takes a fixed fill outside a block where its element place is a slot place; a fill of
+  arrays of plain elements (part regions) or of anything built in a region of its own still needs the block.
+- **`v[j] = P($"p" + $i, Array<String>(2, ...))` into a Vec<P>** - SetAt's gap, "lets go of what the element held": P
+  was no PartsOnly type, since its Array<String> field was neither the prelude Vec's text buffer (walked by the count)
+  nor a split field (an array of PartsOnly values, walked by its length).
+- **`ts[j] = Array<String>(2, $"t" + $i)` into a Vec<Array<String>>** in a loop: the buffer's element place was no
+  part place - `free.elemArray` took run-time arrays of plain elements or of PartsOnly values only.
+
+The last two are one gap: an array of text. Its text elements' place is the type's (`Array<String>.-1`, a slot place by
+the type alone), every store into it builds in a slot, every copy builds its text in slots (splitArray, copySlots) and
+every fill does (fillText). `free.TextArray` names that place for a run-time array of slot text. elemArray now takes
+such an array, so a Vec<Array<String>>'s element place is a part place: each value built in a part region of its own
+(elemArrayCopy), its text in slots of the region's parent; and SplitField takes a struct's field holding one, so P is
+PartsOnly and its copies split (partsCopied). Their let-go is a walk by the array's length putting each element's slot
+back - a relPath with Data -2 and Slot, guarded by the text place's decision exactly as a Vec of text's walk is - before
+the array's part region is released: in partReleases (an element array), at a split field's own store, and in
+walkReleases (a VecWalk of Count SplitCount whose Texts is the text place). On the free pass's side PartsLet of a text
+type names the text place, so a walk's let-goes of it are judged against the views in use as a Vec of text's are.
+
+Fixtures freeing/fixeddefaults (a local instance and instances in a Vec), textstructs (fills of new text and of a
+constant, an element's element replaced in place) and textarrays (elements replaced whole and in place, the Vec held in a
+struct's field): 200,000 turns under 8 MB, master fails -check on each; built, `-free late`, `-sanitize` and interpreted
+print the same. Probes - an element copied out and read after its replacement, one returned by a function, its text
+pushed into another Vec, Push and Pop around the replacements, a struct holding a Vec<Array<String>> replaced whole,
+Vec<Vec<Array<String>>>, a P copied out then replaced - agree in every mode. Left: a fixed outer array of arrays of text
+(a constant-length `Array<Array<String>>` fill whose elements are replaced) keeps by wt-fillcopy's rule; and a keep by
+the rule made in the prelude's code (`v[j] = P("a", 1)`: SetAt copies a constant's text) is not counted among the
+let-goes "in code that runs again" - the report says none where the call is in a loop.
+
+## 2026-11-22: M19g follows a lambda's growth of what it captured (mine; review7)
+
+The bulk soundness review of the week's freeing merges (review7, /home/user/review7.md) probed every target clean and
+found one M19g hole on the way. A lambda capturing a second name of a Vec and growing it -
+
+    r mut Vec<I64>& = v
+    f := fn() { for i in range 100: r.Push(i) }
+    d := v.View()
+    f()                  # or callIt(f), fn callIt(f fn&()) { f() }
+    io.PutLn($d[0])
+
+- was accepted, though rule 1 (a second name the function made) and rule 2 (a call through a lambda grows what its
+body grows) say the use is an error. The view pass recorded a body's growths only at its parameters and globals, so a
+lambda's growth of its capture (a local of its body) was dropped, and a call through a local holding a lambda - or a
+call given one - was an unknown function value given nothing writable. Built, the program read the buffer the growth
+replaced; with `Vec<Vec<I64>>` elements that is an element the growth moved out, an empty Vec indexed (a segfault).
+`-sanitize` and the evaluator reported it, and nothing was freed under it (the let-go of the old buffer keeps where a
+function value runs code not followed).
+
+Now a lambda body's growth of a capture local is a summary fact like a parameter's, numbered Params.Len() + the
+capture's local; a local remembers the lambdas it was given (bind, flow-insensitive within the body); and a call through
+a lambda written there or a local given lambdas, and a call given one as an argument (which may call it), grows what
+each growing capture was made of (`capGrows`: the capture's Outer expression's places). A call merely storing a lambda
+(`fs.Push(f)`) counts too - refusing where unsure. Not followed: a lambda held in a struct or a collection, and a
+capture of a capture holding a lambda; the evaluator and the sanitizer still report those. Cases m19gcapture,
+m19gcapturegiven (fail) and m19gcaptureread (a lambda reading its capture and setting an element grows nothing).
+
+## 2026-11-22: growing in place reads nothing another thread rewrites (M19d, O8f, P2b; mine; wt-growrace)
+
+The full `make verify` on master e4f67394d failed `make race`: std/sync's "a Mutex guards a collection, and a copy of it
+is the same lock" reported a data race in `__olang_grow_in_place` (wt-pushperf's). Two tasks push into one `Vec`
+under the `Mutex`; the buffer one built lives in its stand-in's own chunk (a Vec reached through a reference is built
+into the stand-in, not a part region). When that task finished, the joiner folded its stand-in into the spawner's
+scope - rewriting the chunk's owner word (`__olang_chunks_own`) and nulling the stand-in's head - while the other task,
+holding the lock, asked `__olang_grow_in_place` about the same buffer, which read the chunk's owner word and that
+owner's header to learn whether it was a region. A second program (three Vecs the spawner filled, lent to three tasks)
+raced the same way on the spawner's own scope header, read by the walk up a part region's parents while the joiner
+spliced chunks into it.
+
+- **Benign today, a hazard in principle.** Every interleaving read a word whole (old or new owner, old or new head)
+  and every answer was "not here" - the copying path - so nothing was corrupted on x86. It was still a race in LLVM's
+  memory model, and on a weakly ordered target (the aarch64 cross build) the new owner - a keeper header just built -
+  could be seen before its contents. The bump itself was never at risk: a part region's chunk holds only its one
+  array, grown only through the collection, which the program's own lock orders, and the reservation bookkeeping is
+  thread-safe as it was (the hint thread-local, `__olang_reserve_ok` atomic, the large table under its lock, `mprotect`
+  on the grower's own chunk).
+- **The fix: decide from words no other thread writes while the buffer is in use.** A chunk's fourth word (whether it
+  is fresh from the system) gains a second bit, set by `__olang_region_alloc` as a region first bumps the chunk -
+  before anything in it is handed out - and written anew by every take; `__olang_scope_alloc_zeroed` reads bit 0 only.
+  `__olang_grow_in_place` and `__olang_region_release_part` read a chunk's owner only when that mark says a region holds
+  it (a region's chunk's owner word is written once, as the region first bumps it, no longer on every allocation), so a
+  scope's chunk and its header are never read. The ownership walk goes through the regions' own words - a region's
+  owner, the scope it was made in, else its parent region's - never a scope's header; `__olang_kids_move` stores the
+  parent and then the owner atomically (release), and the walk loads them so (acquire), as a join may move the regions
+  of a stand-in while a sibling task reads them. The rule is unchanged (SPEC M19d): only a part region of this thread
+  grows where it lies; nothing is added per push (the mark is read on a growth, set once per chunk).
+- Tested: std/sync gained "a Vec grows from tasks under a Mutex, from tasks it was lent to and in a task's own storage,
+  join after join" (two tasks under one Mutex, two tasks lent Vecs the spawner filled, one growing its own, four joins);
+  under -race the old runtime reports the race 2 runs in 60, the new one 0 in 120; -sanitize passes. Every test file
+  that spawns passes under -race; the Vec, List, Map and Columns tests, and the freeing and earlyfree scenarios pass.
+  bench push, 9 runs: Vec 0.538 s against C's 0.472 (1.14), List 1.01, List in vec.olang 1.05 - unchanged.
+
+## 2026-11-22: a write to a parameter nothing reads is an error (S4e; wt-mutassign)
+
+A report: `fn fill(out mut Box&) { out = Box.Make(3) }` left the caller's `b` unchanged, with no diagnostic. It was not
+a codegen bug: S4a says `=` on a reference repoints, uniformly, and on a parameter it repoints the callee's own copy (a
+cursor), never writing what the caller passed - and the evaluator agreed with the run time. The same held for a plain
+struct with no reference fields, and for the call nested one level (`outer(out)` calling `fill(out)`); writing the
+fields (`out.N = 3`) always reached the caller. Write-through was not taken: S4a's reasons stand (`x = y` must give
+`x == y`, references compare by identity, O15's one holder per value), and a whole-value write through a reference
+would be a second meaning for `=`.
+
+So the trap became an error, by the rule the user chose for loop names the day before (S9g, 2026-11-21): a store to a
+parameter or receiver - repointing a reference one, or into a value one's own copy (D9) - that nothing in the body reads
+after it is S4e, `LostParamWrite`. It reuses S9g's walk (`typed.LostStores`) over the function's body, so "read after"
+means exactly what it means there (later in the order written, anywhere in a loop around the store, any mention in
+deferred code, a task, a join or a lambda). A repoint read later - the cursor S4a describes - stays legal. The message
+says to write the fields through the reference, or return the new value. Constructor and lambda bodies are not walked.
+checks/cases lostparamwrite (the report), lostparamwritevalue (a field of a by-value parameter); tests/shared.olang
+"S4e: ..." pins the legal forms. The checker alone changed; codegen, scopes and the evaluator did not.
+
+## 2026-11-22: a split push settled by its one array (wt-pushjoin)
+
+A report from oagent (e55): `v.Push(S("..." + s, ...))` on a `Vec<S>`, S a struct of two texts, crashed; binding the
+value to a local first and pushing that worked. Minimal: two pushes of `S("item " + s, "k")` in `main`; `-free late`
+ran it, so it was early freeing's. The joined argument made `S.name` a part place, so Push's copy of its element became
+a part copy split by free.PartSplit (lower.partCopy): `name` copied into the element's part region, `tag` - which owns
+storage beyond that one array - into the region's parent, the Vec's scope. `settled` then settled the part region by
+the whole value's anchors (emit.anchorRegion), reading the region word before `tag`'s text - which a scope's
+allocation does not have - and `__olang_region_home` followed the garbage. A split copy (free.SplitPath) was already
+exempt from that settle; a part split was not. Now `settled` settles a part split's region by the array its path leads
+to alone (zeroed first where empty, as any part region's settle), which is exactly what the region was made for. Lowering
+alone changed; scopes, the runtime and the evaluator did not (the evaluator reads a region per object and was right).
+tests/valueparts.olang "a struct of texts pushed with a joined text built in the call" (baked K2 and run, after a
+churn); checks/fixtures/freeing/pushjoin.olang in the freeing scenario (flat under 8 MB, -memory -check, interpreted,
+-free late, -sanitize).
+
+A gap, found after it merged: `fn setp(p mut P&) { p = P()  p.A = 5 }` still compiled. The field write mentioned `p`,
+and every mention but a store's own target counted as a read, so it kept the repoint alive - yet after the repoint the
+write reaches only storage the callee made, and the caller sees neither. Closed in the same walk: `LostStores` now
+tracks whether L names storage the body gave a value (the repoint's value a `Promote`, E12c) on every path so far, and
+while it does, a write through L (a `Deref` of L's value under fields, elements, payloads - `p.A.B = 1` too) is a store,
+not a read. Kept conservative where the storage could be the caller's: a repoint at anything else (`p = q`, a call
+returning a reference, `+=`) clears it at any depth; a fresh repoint sets it only outside branches (`if`, match arms,
+conditional expressions, `try` clauses, loops), so `if c: p = P()` then `p.A = 5` stays legal; a loop whose body clears
+it counts as a read at its end (its next turn may write through the other storage); deferred code, tasks and lambdas
+never see it. The write through L gets its own note ("repointed at the callee's own storage ... write through it before
+repointing it, or return the new value"); the repoint, unread too, is reported as before. S9g's loop name follows the
+same walk, so the same holds there. checks/cases lostparamwriterepoint, lostparamwritenested; tests/shared.olang
+"S4e: a write through a repointed reference parameter ..." pins read back, `p = other`, a conditional repoint and a
+loop repointing elsewhere. Checker only.
+
+## 2026-11-22: a fill's item that holds references is built where the fill goes (O6, QCE; mine; review8)
+
+wt-keptlast2 had scope's valMake build a fill's item where the statement stands (`s.here()`), since the item is read
+only to be copied into each element (lower.fill, a value's own copy). That copy is deep through values but shallow at
+references, so an item holding a reference to storage it makes - `Array<R>(2, R(Vec<I64>(), $"x" + $i))`, R holding a
+`String&` - left every element naming text built in the statement's scope: stored into a local outside a loop it read
+the turn's freed text, returned from a function it read the callee's (`-sanitize` and the evaluator reported it; built
+and `-free late` printed garbage). Not early freeing's: the scope was wrong. Now the item is a temporary only where its
+type shares no reference (`SharesRefs`: references, function values, `any`, type variables); otherwise it is built in d,
+as before wt-keptlast2. Text, arrays of text and values owning storage outright - what wt-keptlast2 was for - are still
+temporaries (freeing/fixedfills stays flat under -memory -check). tests/valueparts.olang "a fill whose item holds a
+reference to text it makes ..." (baked K2 and run, after a churn; master fails it). Scopes changed; lowering, the runtime
+and the evaluator did not.
+
+## 2026-11-22: constant text given to a mutable array is a copy, not constant data (O8f; mine; review8)
+
+wt-keptlast2 judged any store of constant text read through a conversion (`ConstRead`) a store needing nothing, as
+constant data stored itself is, so that `v[j] = P("a", i)` frees at once. For a place holding text that never changes
+(a `String`, P's field) that holds: the value is the constant. For a mutable array it does not: `t Array<Char> = "abc"`
+is a copy - a text local from a literal held in its frame's slot (docs/optsurvey.md item 9) - and with both its stores
+judged sole, `if i == 3: t = "longer than abc"` let go of the slot with a region release, which read the word before a
+stack address: built and `-sanitize` crashed (tests/textslot.olang under `make scopesan`, master and -debug). The rule
+now takes only a place whose value type is immutable, as the ConstLocal rule above it does; P's text fields still free
+at once (freeing/constargs flat under -memory -check). checks/cases/constrelit.olang (run: master crashes). Early
+freeing alone changed.
+
+## 2026-11-22: rows held in place are copied in where rows of a run-time length are held (T7d; mine; review8 F2, F3)
+
+review8 F2: an array of arrays whose rows a fill gave one length (`Array<Array<I64>>(2, Array<I64>(2, 7))` - rows laid
+out in place, its outer length run-time) stored where rows of a run-time length are held - a struct field
+`Array<Array<I64>>`, a `Vec` push, a mutable global's initializer or store - was read as pairs: wrong values or a
+segfault. The checker let it fit (flowsInto: element lengths only) and lowering reinterpreted it: the fast path that
+builds a converted fill where it is made took only a fixed outer length, and `widen`, which already copied rows apart
+(QCE), took only a fixed outer length too, so a run-time outer one fell through to a plain Convert. The decision, two
+options weighed (copy at the store, or refuse naming T7d): copy - T7a already says a store copies the parts it is
+given in, and the copy is the store someone wrote, so PRINCIPLES' "a copy of an array is an assignment someone
+wrote" holds. Now lower.fill widens a fill's in-place item to the run-time-row element before copying it into each
+element (each element its own copy, made where the array is), the converted-fill fast path also takes such a fill,
+and `widen` copies a run-time-length array's rows in a loop (`widenRows`). The local half: `a := Array<Array<I64>>(1,
+Array<I64>(1, 0))` then `a = Array<Array<I64>>(2, Array<I64>(2, 7))` gave E12 "expected Array<Array<I64>>, found
+Array<Array<I64>>" (T7d's local rule only made the outer length run-time); a local assigned as a whole now holds its
+rows' lengths at run time too (check.runRows), and SPEC T7d's "a local whose stored values' element lengths disagree
+is a compile-time error" is replaced by the copy rule. F3 (the evaluator refusing `G[1] = ...` on a mutable global
+`Array<Array<String>>` with "reaches outside the storage") was the same reinterpretation in the MIR it runs, fixed with
+it. tests/fixedrows.olang (each shape, baked and run after a churn; built, -sanitize, -free late, OLANG_EVALUATE=1,
+-memory -check). Checker and lowering changed; scopes, the runtime and the evaluator did not.
+
+## 2026-11-22: a constructor's value copied keeps no text built in slots (O8f; mine; wt-falseb18)
+
+tests/valueparts.olang with tests/fixedrows.olang's `FrG[1] = Array<String>(...)` beside it failed `-memory -check` with
+B18 on that store, its note at an unrelated `team("b")`; the store alone passed. A real keep, not a false proof: place
+keys are by type, so the elements of every Array<String> are one place, and free.viewCtor - the copy of a constructor's
+value that hands back views of what it is given (D9h) - marked each place the copy's value holds (heldPlaces) as made
+with no store into it (RCopied). team holds a Vec<String>, so that place kept, and the global row's old text stayed
+until the program's end. The minimal shape: a struct of a String and a Vec<String>, `w := team("b")` with a Push into
+`w.members`, and a loop giving a global `Array<Array<String>>`'s row a new array of text. But the copy builds text of a
+place built in slots in slots of where it goes, as the place's own stores do - copyAt's copySlots on the plain path,
+splitArray's slots on the split ones (ownerCopy, splitCopy) - which untracked already exempts (its `slots`). viewCtor now
+skips a SlotPlace the same way, split or not, unless the type runs a declared Copy (E31d). checks/fixtures/freeing/
+ctortexts.olang (the freeing scenario: -memory -check, flat under 8 MB, interpreted, -free late, -sanitize). Freeing
+changed; lowering, scopes and the runtime did not. gaps.olang (B18a) loses its second row - a MapEntry<K, V>(key, value)
+constructor copy at map.olang:90, the same keep - and keeps the one its copy `c := rows[...]` makes.
+
+## 2026-11-22: review 4's shapes - a split local, and a split array released under a view (O8f; mine; wt-gapsb18)
+
+Review 4 named six shapes `-memory -check` reported (/home/user/review4.md). Re-measured on master 9e3a27fd7, four were
+closed by the rounds since (keptlast, keptlast2, falseb18): a user function forwarding its by-value Q to `SetAt`, `v[i] =
+v[j]`, `v = Vec<Q>()` over elements with owner fields, and a view of one owner field held while a sibling is assigned -
+each passes `-memory -check` and stays under 8 MB at 800,000 turns.
+
+Built: an array local of PartsOnly elements given another array (`rows = Array<Q>(4, src[i % 3])`) kept every array's
+elements, "its elements may hold storage built with it". Such a local is now a split local (`free.SplitLocal`, an
+owner local - keyField -3 - whose value is `partsArray`), handled as c1's split field is: the fill builds the elements'
+parts as their stores do, the let-go walks the old array by its length releasing each element's parts (lower.releases'
+SplitField branch), then the array's region; the free pass records the walk's let-goes (PartsLet, WalkIn).
+checks/fixtures/freeing/splitlocal.olang: out of memory under 8 MB at 200,000 turns on master, flat now.
+
+Found on the way, a soundness bug of the split field (wt-keptlast) the split local inherited: `for x in s.qs[1].a {
+s.qs = Array<Q>(...) }` released the array the loop still walked - `-sanitize` stopped with a use after the scope
+closed, the evaluator likewise, `-memory -check` named a keep. The view the loop walks has the elements' owner place
+(`Q.a`) as its origin, not `S.qs`: `Q.a` kept for it (the report's row), `S.qs` was decided sole and its walk ran. Now a
+view of a place a split array's elements hold, in use across the array's let-go, keeps the array (`free.splitInside` -
+the element type's PartsLet and held places - read in `walker.views`), and a walk's let-go of the elements' parts is
+also one through the array's place (`goWalkPl`, set where SplitField, SplitLocal and an element array's walk go).
+checks/fixtures/freeing/splitviews.olang (a split field and a split local, each under such a loop): built, `-free
+late`, `-sanitize` and the evaluator agree.
+
+Tried and not built: letting owner places go with a value stored whole as part places do (`storeAs`'s ownParts) for
+an element holding `R{q Q}` - `-memory -check` then passed, but the program still grew ~1 KB a turn (the nested owner's
+region is not released at the element's let-go): a false proof, so the keep stays named. Left open, with what closes
+each, in docs/freeing.md 2.4: a fixed fill widened into a local given new arrays (`rows := Array<I64>(4)` then `rows =
+Array<I64>(4, i)` keeps for any element type: the declaration is a T7c conversion copied from the innermost block, read
+as existing storage), the nested owner element (a3), and gaps.olang's Map copy (B18a's last row, unchanged). No design
+decision is needed for any of them. Freeing and lowering's releases changed; scopes, the runtime and the evaluator did
+not.
+
+## 2026-11-22: review6's task programs under the oracles (O8f, P1; mine; wt-taskcheck)
+
+Every test file with tasks (tests/any, drops, errdata, facts, keptfacts, reads, reclaimtasks, shared; std/cancel, chan,
+net, os, sync) passes `olang test` under `-sanitize`, `-free late` and `-race`; under `-memory -check` all but the three
+importing tests/shared pass - those keep everything (a task hands back a reference, `taskAll`) and B18 names two Map.Put
+and catch-payload let-goes, the guarantee's exceptions reported as it says. The task fixtures (spawnerr, interp's tasks,
+strheld's concurrent/lambdaspawn/manyplaces, vecalias f3, frameescapes, freeing's joins/texts/pushjoin) print the same
+built, `-free late` and `-sanitize` (texts' peak line aside: the sanitizer's address space is its own) and pass
+`-memory -check`. New probes, checks' freeing `taskvals`: text and Vecs of text the spawner made read by reference and
+given by value while the join replaces the spawner's, a task building and replacing its own Vec of text, tasks failing
+mid-way (caught in the task, and failing the join), a join inside a task, a channel carrying Vec<String> - flat over
+100,000 turns, `-memory -check` passes, built, `-free late`, `-sanitize` and `-race` agree at 2,000 turns; the
+evaluator runs no channel between a join's tasks (interpret runs them one after another, a known limit). No bug found.
+One shape keeps: a joined task's result stored into a long-lived Vec's element past the join grows ~500 bytes a turn -
+for condition 3 (the spawn target's type places, RTask, accepted by -check) and, without the task, as a gap -check
+names (a local given its value by an assignment rather than its Let). Recorded in docs/freeing.md 2.4 "Still open"; the
+fixture's default leaves that part out. `-memory`'s "until main's scope closes" names the function for a local declared
+in an inner block (scopeName), where the storage goes with that block - a wording to sharpen.
+## 2026-11-22: a local declared with a fixed fill, and an element read by a function building its own value (O8f; mine; wt-gaps2)
+
+Docs/freeing.md 2.4 left three shapes `-memory -check` named or that grew; the coordinator added a fourth.
+
+**A local declared with a fixed fill** (`rows := Array<I64>(4)` then `rows = Array<I64>(4, i)` each turn) kept every
+array, whatever the element type, where the same local declared with no value freed: the declaration is a T7c
+conversion of a fixed array, which `made` saw as a `Prim` - existing storage - so the local's place kept for its first
+store. The fix judges a conversion widening a fixed fill or literal as the Make's own store (`free.WidenedMake`); the
+free pass then gives the Make's site the place's region (its `redirect`), and lowering widens the array into that
+region rather than the local's block (`lower.widenAt`, read where a Make's site was given a region - both the
+declaration's `fitAt` and a written conversion's `Prim` lowering), the fill's elements (text, a Q's Vec) already built
+there by `fill`. The loop's stores needed nothing: they were already fresh. checks' freeing widenlocal covers
+`Array<I64>`, `Array<String>` and `Array<Q>`; built, `-free late`, `-sanitize` and the evaluator agree.
+
+**An element read by a function building its own value** (the coordinator's item: `fn make(x Grid&) Grid` returning a
+fresh `Grid` of arrays, `y := make(ps[0])` each turn) grew by one Grid a call; a local argument stayed flat. The
+element's At value was copied (D9h) - into where At's result lives, the Vec's scope, one Grid a turn - because only an
+argument of a call whose result "holds no reference" was read where it stands, and a `Grid` holds arrays. But `make`'s
+result views none of its arguments (check's ViewResults is 0) and holds nothing beyond its own storage, so the argument
+is dead when the call returns: such a call's read-only arguments are now read where they stand (`lower.viewsNoArg`, the
+same window as a result holding no reference). With the copy gone the free pass still kept `Grid.a` and `Grid.b`:
+`make` lets go of its zero `g`'s arrays while the statement's view of `ps[0]` - a value of those places - is in use.
+`ownGoes` (review4's g1: a call given plain data alone lets go only of what it built) now also takes an argument for a
+parameter that is a reference the callee cannot write through, to a value holding no reference beyond its parts, with
+the callee writing through no parameter (`Writes`, `Impure`) besides reaching no global. checks' freeing elemarg.
+
+**Still open, analysed** (freeing.md 2.4 says what closes each): the element holding `R struct(q Q, n I64)` built by
+`R(q, i)` leaks because the constructor's instance views `q` and is copied at `w`'s declaration (D9h; `movedViews`
+fails as `w` lands outside `q`'s block), the original instance and `q`'s `Q.a` region left in main's scope - letting
+owner places go with the stored parameter, as tried before, only hides that. Under gaps.olang's Map copy lies a false
+proof: a Map local filled by `Put` and stored into an element grows by the Map a turn while `-memory -check` says
+nothing lets go - the store copies the lent local split, its original (lifted to main's scope, where `Put` built its
+arrays) never released. Both are the same pattern - a value copied at its store, its original placed for where the
+copy lands - and want the scope pass's placement or the free pass's judgement of such a store changed, a round of
+their own; no design decision.
+
+## 2026-11-22: a Map filled by Put moved into an element, a lifted local's copy named, a Map copy's values split (O8f, B18a; mine; wt-gaps3)
+
+Docs/freeing.md 2.4's false proof came first: `m := Map<I64, I64>(); m.Put(i, i); rows[i % 10] = m` grew by the Map a
+turn while `-memory -check` passed. The cause was not the free pass's judgement of the store but lowering refusing a
+move the scope pass had prepared: item 17 lifts a value local copied whole at its last mention to where the copy goes,
+so that lowering moves it there (D9i); `free.MovesLeaves` refused any value whose copy into a part region is split
+(`PartSplit`: a value owning more than the region's one array - a Map's three slot arrays), so lowering copied the
+local out of storage it had lifted to main's scope, which no let-go names. Two changes:
+- **The move is made** where every place the value holds is decided sole (each of its values then built in a region
+  its new holder's let-go releases). Letting it through for any value was tried and measured: a Map whose values own
+  storage, their place not sole because a copy elsewhere splits it (`m.Put(i, Vec<I64>[i]); rows[j] = m; c :=
+  rows[k]`), still grew - `Put` builds the entry's value bytes where the local lives - so the rule stays strict.
+- **-memory -check names the rest**: lowering reports a local built outside a loop's turn for such a move that it
+  copies all the same (`lower.liftedCopy`, a `-memory` row "'m' keeps until its scope closes: ... that copy is made"),
+  counted into B18's error. Run over every freeing and earlyfree fixture before the move was widened, it named only
+  this shape. checks' freeing mapfill (a Map, a struct of two Vecs and a Vec of text built in a turn and stored):
+  out of memory under 8 MB on master, flat now; built, `-free late`, `-sanitize` and the evaluator agree.
+
+**The Map copy** (gaps.olang's row, `c := rows[(i + 3) % 10]` of a `Map<String, Vec<String>>`): `splitLetOf` left
+Maps out, so the copy was untracked and named. With the exclusion gone the copy splits as a PartsOnly one does, and a
+second false proof showed - present on master for `Map<I64, Vec<I64>>`, whose copy -check accepted: an entry's owner
+value whose place is not sole (a split copy makes it RSplit) was copied whole into the element's scope by
+`regionCopy`, while the element's let-go releases such an owner by its parts. It is now copied by its parts
+(`partsCopied`) where the value is PartsOnly. checks' freeing mapcopies (a Map of Vecs of text stored as a copy, copied
+out of an element and given entries by Put): flat, the oracles agree. gaps.olang's row is now the Map literal itself:
+FromIter's entries are the iterator's values copied (D9h), and `MapEntry.Value` keeps for that - with it a Put on the
+copy (two rows; the scenario expects both).
+
+Not reached this round, analysed further in freeing.md 2.4: the element holding `R{q Q, n I64}` (a scope-pass
+placement change - the D9h-copied constructor's result placed as a temporary), and a local given its value by an
+assignment before its store (`r = build(i); kept[j] = r`: a local assigned whole is no move candidate in the scope
+pass or lowering, so the SetAt is given a copy - the move rule, `LastCopies`/`movable`, extended to a local whose last
+assignment builds a fresh value, with the free pass's let-go at that assignment kept in step), and its task form.
+
+## 2026-11-22: a local given its first value by an assignment moved into an element, a constructor's viewing instance not lifted (O8f; mine; wt-gaps4)
+
+Docs/freeing.md 2.4's two remaining element gaps.
+
+**A local declared with no value, given a call's result by one assignment** (`r Vec<String>`, `r = build(i)`,
+`kept[i % 4] = r`, ~500 bytes a turn): three things kept it from the move a `:=` local gets. The scope pass's item 17
+and lowering's `movable` refused any local assigned whole, and any local declared with no value (D13d's Unset); the
+free pass made it an owner local (keyField -3), sole, whose held arrays then keep (RCopied) and refuse the move
+(`MovesLeaves`); and lowering's store let go of the local's old value. For such a local the assignment is its first
+value, as a Let's would be: `LocalUses.FirstSet` (Unset, assigned whole once, by a call's result - `WholeOther` - and
+not where the assignment may run again, a loop, a comprehension or deferred code its declaration is outside -
+`WholeAgain`) lets it be lifted and moved, `free.SetOnce` keeps it out of the owner locals, and `lower.releases` lets
+go of nothing at its assignment. The last one is not only bookkeeping: moved at its last mention, an Unset local's
+storage still holds the value the last turn moved on (lowering writes nothing at its declaration), and releasing it
+there freed the element's value - found by -sanitize and the evaluator on the first try, built output wrong. Tried
+first: relaxing `Whole` for any assignment of a call; a `:=` local given a second value (`r := build(0); r = build(i)`)
+then still leaks - its owner-local place keeps the arrays - so the rule stays with the first value; that form stays
+open. checks' freeing assignkept (a Vec of text and a Vec<I64>): flat under 8 MB, the oracles agree.
+
+**Its join form** (`join: spawn r = build(i)`, taskvals part 2) is not closed: beside the spawn target's own keep, the
+task's code (`build`'s Push) lets go of the very places the result holds on the task's thread, which condition 3 keeps
+program-wide; freeing them needs a region made or grown on one thread released on another, which the runtime's
+per-thread pools do not allow - a section-8 design question, freeing.md 2.4's question 1 (default: they keep; part 2
+stays out of taskvals' default).
+
+**A struct holding an owner by value built by its viewing constructor** (`w := R(q, i)`, `rows[i % 10] = w`, ~1 KB a
+turn): the analysis (wt-gaps2) held - the instance copied at `w`'s declaration (D9h, `q` escaping into it so never
+moved), `w` lifted where its store goes (item 17), and with it the instance and the copy of `q` given to it, while
+lowering copies `w` at the store all the same (its value's call has a region). The closure is the first of the two
+named there, done at the lift: a local whose value is a constructor's instance viewing what it is given is not lifted
+(`scope.viewCtor` in `lastCopy`), so the instance and `q`'s copy are temporaries of the turn and the element is given
+the store's copy. Lifting such a local could only help a move of the instance uncopied (D9i, `movedViews`), which needs
+the instance inside its viewed locals' blocks - a lifted `w` puts it outside them. checks' freeing ctorkept: flat, the
+oracles agree. A zero fill `Array<R>(10)` still keeps `R.q` (the fill's value copied with no store - viewCtor's
+RCopied), a shape of its own.
+
+## 2026-11-22: an array literal widened to a place keeps; only a fill is the Make's store (O8f; mine; review9)
+
+Bulk review 9 found that wt-gaps2's `free.WidenedMake` - a conversion widening a fixed fill or literal judged as the
+Make's own store, the place then given the Make's region - is unsound for a literal. `fill` builds the array where its
+site's region is and copies its item into each element there (`fillCopy`: for a split place each element's parts in
+part regions). A literal is built where it is written: `arrayLit` moves each item into the array where the item was
+built, and the widened copy is made in the statement's scope - a mutable global's store copies it into the program's
+scope - so the region the site is given never holds it. With the store fresh, the place's next let-go released
+storage no region held. Shapes: `rows Array<Vec<I64>>` given `Array<Vec<I64>>[Vec<I64>[i, i + 1], Vec<I64>[7]]` each
+turn, a split local (wt-gapsb18) whose walk released each old element's buffer as a part region; a split field
+(`s.qs = Array<Q>[...]`); a text local; a local of numbers given `Array<I64>[i, i + 2, 3]` (each once another call
+built storage in the turn); and two mutable globals initialised with literals and given others - checks' strheld
+globals, which `make quick` failed on master (wt-gaps2 merged on a smaller check). Each a segfault built and under
+`-sanitize`; `-memory -check` passed. Master before wt-gaps2 judged these stores "existing storage" and kept. Now
+`WidenedMake` takes a fill only (widenlocal's shapes, all fills, still free); a literal's store keeps with a reason of
+its own ("its new value is an array literal, built where it is written and widened to an array of a run-time length
+there ...; build the array with a fill, or element by element"), and `reported` counts such a store as one giving the
+place storage - a local declared with no value given only literals kept unnamed before (an older false proof of
+`-check`: 400 MB over 200,000 turns, nothing named). Closing the keep is lowering's (the widened literal built in the
+site's region, its items copied in as a fill's are), freeing.md 2.4. checks' freeing litstores (a split local, a split
+field, a text local, a number local and a mutable global; built, `-free late`, `-sanitize`, the evaluator, and `-memory
+-check` naming it). Freeing changed; lowering, scopes and the runtime did not.
+
+## 2026-11-22: an assignment reads its own place first (O46; mine; wt-f32select)
+
+oann's Potts sampler (wt-annealprof) measured its softmax pick written as an F32 select at 105 ns a cell update
+against 50 for a branch-free count, "the compiler's code for that loop, not the work". A repro of the pick loop (16
+lanes, 10 values, 2M draws, one thread) timed `p[l] = v if u[l] <= 0.0 and p[l] == k else p[l]` over F32 at 1588 ms,
+the same with `q := p[l]` read first by hand at 154 ms, the `if` form at 153 ms; oann's own form over I64
+(`pick[l] = v if ... and pick[l] == k - 1 ... else pick[l]`) at 298 ms against 112 for the `if`.
+
+The cause: lowering evaluates `and`'s right side and each arm of a choice under branches, so the target's element is
+read under a branch. LLVM folds such a diamond into a select only where the load is safe to speculate, and an element's
+address is not known valid there (it scans for an earlier access to the same pointer, and the store comes after), so
+the loop stayed branchy - two unpredictable branches a lane, each with its own load. Not aliasing: an `if` form over
+the same two `mut Array<F32>&` parameters is fast, and the two may legally be one array (`f(a, a)` compiles).
+
+O46: an Assign whose target is a number or Bool place (not packed, not weak) and whose value is plain - constants,
+reads of plain places, arithmetic, comparisons, conversions and choices; no call, `try`, `.Get`, Seq or anything that
+leaves - and reads the target (a place written the same way: one local, global, field chain, element at one constant
+or local index, through one reference local, or the compound assignment's Target) reads it once into a local right
+after the target's address is computed, and the value's reads of it use that local (lower.olang readFirst, samePlace).
+Nothing the value does can write the place and the store follows unconditionally, so the place is read where it is
+written anyway: changes no meaning, no check added.
+
+After: the repro's five forms run 65-81 ms (the select forms 4-24x faster, the `if` forms faster too through the
+counting loop's `total +=`); oann's bench/potts 33 x 33 x 11 grid at 46-49 ns a cell update with its select form
+against 67 for the `if` form, on a machine at load 14 (PROGRESS's 33.5 ns was measured idle). checks' readfirst pins
+it: pick's IR loads its two elements once each (three before), and the program's answers.
+
+Found beside it, not O46's: checks' strheld/globals segfaults in __olang_region_drop on master 0241ccc40 built clean
+(the compiler without O46 too) - `$H + " " + $sameH() + " " + $H` where another function reassigns global G with a
+longer array; left for the freeing work (O8f) that last touched it.
+
+Followed up (wt-f32pick): oann's drawLanes with its pick as an F32 select (oann wt-f32select b15913a) still ran at
+125-132 ns a cell update on bench/potts' 33 x 33 x 11 grid against 37-39 for master's I64 select, both under this
+compiler. olang's IR for the statement is O46's shape (one load of low[l], the choice as a diamond over locals), and a
+repro of the pick loop - the F32 and I64 forms over 16 lanes, local arrays in a caller, 2M draws - runs both at 84-114
+ms with no gap. The gap is LLVM's, once drawLanes is inlined into Sampler.group: the 16-lane loop fully unrolled, u
+and low split into 32 scalar registers, no SLP vectorization (the I64 form gets zmm/ymm compares and masked
+broadcasts), low stored back each step and ~40 register-to-register moves a step from the allocator rotating 32 live
+floats. Nothing in lowering to change; oann keeps its I64 form.
+
+## 2026-11-22: an array literal widened to a place is its store; a zero fill's empty value copied keeps nothing (O8f; mine; wt-gaps5)
+
+Docs/freeing.md 2.4's open gaps, three of them taken up.
+
+**An array literal given to a place each turn** (review9's litstores: a split local, a split field, a text local, a
+local of numbers, a mutable global). Review9 made such a store keep, named, because judging it the Make's store
+released storage no region held. The cause was one step later than recorded: lowering's `prim` already builds a widened
+literal in its site's region (the adopted `arrayLit`, items moved in where each was built), but the store then copied
+it out again - `copiesValue` counted every widening as existing storage - into the place's scope, and the next let-go
+released that copy as a region. Now a widened fill or literal made in a region of early freeing's (`lower.regionMade`)
+is taken uncopied, and `free.WidenedMake` takes literals again. Two things came with it: the literal's origins are its
+items' owned storage, not views of it (`makeOf`'s `unowned`, as for a fill - else the split field `s.qs` kept, `s`
+judged to view its elements' parts read after the walk); and a literal holding a local's value (`Array<Vec<I64>>[v,
+Vec<I64>[7]]`) is left out (`builtItems`): `v`, moved or copied where it lives, is outside the region - judged the store,
+`v` lost its move and was lifted (a B18a row). It keeps, named ("one of whose items is not built for it"). The
+`unowned` is only for the literal an assignment's value widens (`walker.widenLit`): applied to every literal it broke a
+Vec literal's array (`Vec<Vec<I64>>[Vec<I64>[i, i], ...]` stored into an element read wrong values built, ownertexts -
+found by the `-free late` oracle). And a global's initializer still copies its widened value into the program's scope
+(lower `regionMade` is false there), so that store is no region's: judged one, growG's later let-go in strheld's globals
+released the copy - kept, named, as before. checks' freeing litstores joins the flat list (N 20000, under 8 MB; the
+oracles agree). Found, not fixed (also on the installed compiler): a mutable global initialized by a fill and given
+another fill in a function (`G mut Array<I64> = Array<I64>(2, 1)`, `fn growG() { G = Array<I64>(5, 9) }`) is read
+after its scope closed under `-sanitize`.
+
+**A zero fill of a struct holding an owner by value** (`rows := Array<R>(10)`, `R struct(q Q, n I64)`): R's zero is
+`R(Q(<zero Vec>), 0)`; Q's zero call is not fresh for FreshViews (its argument zero bits, no call), so R's is no fresh
+view, and in the Zero helper's body - where no fill exempts the call - its value copied was untracked: RCopied on `R.q`'s
+places, keeping each element's let-go. A constructor's value holding no storage (`free.emptyCtor`, which the fill
+already used) is no copy anything keeps. checks' freeing zerofill.
+
+**A `:=` local given a second value before its store** (`r := build(0)`, `r = build(i)`, `kept[i % 4] = r`): still
+open. A `Vec<I64>` local of the shape frees already; `Vec<String>` keeps (an owner local whose storage is one region).
+Tried: widening `LocalUses.FirstSet` to a local declared with a call's value, so it is no owner local and is moved at its
+last mention, its assignment letting go of nothing. Unsound - the local is lifted where its store goes (item 17), and the
+Let's call builds its value there too: `-memory -check` passed while the program ran out of 8 MB. Reverted. Closing it
+needs the scope pass to place the Let's call result in the local's own block while the local's storage and the
+assignment's result go where the store is, or the owner local handing its leaves to the element (freeing.md 2.4).
+
+## 2026-11-22: import order in a cycle never matters (M13; mine; wt-debts)
+
+The last of plan.md's "small known debts" from the stage-0 era. SPEC M13 stated a rule: a module in a raw import cycle
+that also re-exports a third module had to declare the re-exported import before the cyclic one, or its partner could
+not reach the third module through it. tests/worker.olang's imports were reordered around it in the C compiler's time
+and the cause never fixed. The port kept it: `Loader.load` parsed each module as soon as its own imports had loaded, so
+in a cycle the partner was parsed while the module above it on the load stack still had imports without targets, and
+the parser's name oracle (`chains`, the `alias.Alias.Name` names it uses to read `<` as type arguments) missed the
+names behind them. Most chains still parsed by the fallback rules (`F<T>(...)` is read as a call by C#'s rule); a
+generic function's instance taken as a value (`co.Pk.First<I64>`) was misparsed as comparisons, so the module failed or
+passed by the order of its imports. Fixed at the cause: `load` registers and loads every reachable module first and
+parses them, in the same post-order as before, once the outermost load returns (`Loader.parseLoaded`); a load from
+`Decide` (a branch decided late) is an outermost load of its own. M13 now says the order never matters, and M2's
+pointer to it was reworded. Pinned by tests/cycleorder.olang, cyclepartner.olang and cyclepick.olang (the cyclic
+import declared first; each file a root in turn), which failed before (L9 on the misparse) and pass after.
+
+The same round closed plan.md's other two debts. The "must not compile" shapes named only in early tests/ comments
+(tests/shared.olang, runner.olang, Base.olang) were each looked for in checks/cases: twelve were not pinned and are now
+cases (m19nominalsibling, e12valuekeepstype, p1spawnoutsidejoin, p1ajoinwaitsfornothing, p1ainnerjoinonly,
+s11breakinfn, s11breakinjoin, l10ahexnodigits, l10cbinarynodigits, l10cbinarybaddigit, t30traitastype,
+t2cgenericnozero), the comments pointing at them; about fifteen were already pinned. Nine named shapes compile today -
+the scopes are inferred (a local stored past its block, a task argument from a closed loop block, a field written
+through `&`), a method may share a field's name, and the `&s`-style scope tags no longer exist - so their comments
+describe history. `structContainsBareScopeField` was stage 0's walker for the removed `<>` scopes; the port has no
+counterpart, and its own walkers are recorded in plan.md as the remaining debt.
+**An array place read where it stands across a later operand's let-go** (wt-globalfill, 2026-11-22; found by wt-gaps5):
+`G mut Array<I64> = Array<I64>(2, 1)`, `fn growG() I64 { G = Array<I64>(5, 9) ... }`, then `$G + $growG()` or
+`show(G, growG())` read G's old storage after growG's let-go released it (`-sanitize` stopped; the plain build printed
+what the freed chunk held). Not a global's matter: a struct's `Array<I64>` field given a fill by a call in the same
+statement (`total(q.a, grow(q, i))`) did the same. The cause: the free pass records a read in a statement as a view only
+where the value's type holds a reference (`walker.readOf`'s `holds`), and an array of plain values holds none by type -
+but read where it stands (lent to a call, a run-time array's piece rendered) it is the place's storage, so the
+statement's check of reads against a call's let-go (condition 6) never saw it, and the place was decided sole. Fixed:
+`readOf` records the read of an array place (`f.arr`) as a view whatever its element type; such a place keeps where a
+later operand's call lets go of it, as a Vec's would. A literal initializer had hidden it (its value copied into the
+program's scope, never the place's own: RMade). checks' freeing globalviews (built, -free late, -sanitize, the
+evaluator agree; master's build printed a different sum and -sanitize stopped).
+
+**A `:=` local's first value unread before a call's result is assigned** (wt-globalfill, 2026-11-22): the shape freeing.md
+2.4 named, `r := build(0)`, `r = build(i)`, `kept[i % 4] = r` (`Vec<String>`, ~500 bytes a turn, -memory -check naming the
+element's let-go). wt-gaps5's widening of FirstSet to a `:=` local was unsound because the Let's call kept building where
+the local was lifted. Done instead before any pass sees it: the checker, emitting an assignment of a call's result to a
+local declared by a `:=` of a call's value in the same block (`check.deadLet`), asks whether anything between - or the
+assigned value - reads the local (`definit.ReadIn`, D13d's walk: any mention but a whole assignment, captures and deferred
+code included); where nothing does, the Let becomes an Eval of its value (computed and dropped where it stands) and a
+declaration with no value (Unset, its zero for the type). The local is then gaps4's FirstSet shape - no owner local,
+moved at its last mention into the element, the assignment letting go of nothing - and every pass (scope, free, lowering,
+the evaluator) reads what it already reads. Same meaning: the dropped value was never read. Left to a type with no
+destructor (the drop's moment would move) and of a zero value; a value local, not a reference. SPEC D9i says it. checks'
+freeing againkept (flat under 8 MB; built, -free late, -sanitize and the evaluator agree; master fails -memory -check).
+Still open: a first value read before the assignment (`n := r.Len()` between) - a split of the local's two versions.
+
+
+## 2026-11-23: one enumeration of what a type holds in place (mine; wt-walkers)
+
+The debt wt-debts left: the port's type walkers each listed a type's parts on their own, the C compiler's
+`structContainsBareScopeField` problem in a new form - a walker that misses a kind of part (an anonymous enum's payload,
+a declared type's base) answers wrongly for it, and nothing says so. `types.Table.HeldParts(id)` is now the one
+enumeration: a list (a struct's fields, an enum's or anonymous enum's payloads, a tuple's or record's parts) and one more
+part (a fixed array's element, a declared type's base, an error value's code). `Embedded` (layout, emit, eval, generic,
+check, lower) is built from it, and typed's `holdsOwned` and `mayHold` and effects' `heldIn` walk through it, each still
+deciding first what a kind means for its question (a run-time-length array's element, a reference, a type without a
+body). It returns list ids, not an array: the walkers run per expression, and `Embedded`'s array would cost an
+allocation each step. Two walkers stay on their own and say why: `holdsWritableRef` follows references and a type's
+arguments, more than what is held in place, and `mir.DropsParts` looks one level down, field by field. Behaviour is
+unchanged: the self-build reaches its fixed point, the run, layout and diagnostic goldens and every check pass as they
+were.
+
+## 2026-11-23: accumulating into a `mut` parameter, measured (O43; mine; wt-walkers)
+
+plan.md queued "alias facts for `mut` references" from oann's gemm, where accumulating straight into the `mut tile&`
+parameter measured ~3x slower than into a local. O43 (2026-11-17) already writes such a parameter `noalias`; what is
+missing is `writable`, which O43 gives only where no task can run beside the call (mir.Alone). A copy of groupWide
+shows it: in a program that starts no task the two forms run alike; add one `join { spawn ... }` anywhere and the
+in-place form takes 79-104 ms against 26-36 - LLVM keeps the lanes in registers through the loop only when it may store
+them back on every exit, the bounds checks' failing exits included, and without `writable` that store could race with
+another task writing a part the call never touched, which P8b allows. In oann (bench/int8, 512^3 and 1024^3) the
+in-place form gives 130 GOPS against 254-360. Nothing changes: the local accumulator stays oann's idiom, and whether a
+writable reference parameter should hold its whole referent for the call beside tasks is asked (decisions.md 2).
+
+## 2026-11-23: the front end's analysis goes when Analyze returns (build memory; mine; wt-mempeak2)
+
+The test build of compiler/olang.olang peaked at ~4.7 GB under memgate and was OOM-killed under `make quick`. Its
+parent kept everything the front end made - loader, checker, scope pass, lowerer, emitter - through clang's compiles
+and the link: `Passes.Analyze` placed them all in the scope of its `d` (the caller's diagnostics) and its `cfg`.
+The cause is how a struct holding a `mut` reference is placed: its field's tag is its container's scope and a `mut`
+reference's scope is exact, so an instance holding `mut X&` is built in X's scope (a two-type program shows it: a
+`Worker(L mut Big&)` made in a method of `Big` is allocated in `Big`'s scope; with `L Big&` in the method's own).
+`load.Loader` held `Diags mut diag.Diagnostics&` and `Consts mut cond.Consts&` (cfg's), the checker holds the loader,
+and so on up: `explain` gave Analyze "d outlives cfg, cfg outlives d, d outlives prog".
+
+The fix, in the compiler's own code: Analyze reports to diagnostics of its own, made in its scope - `diag.SetFrom`
+copies the caller's in, and a `defer` copies them back however Analyze ends; the loader holds the build constants
+read-only (it only reads them); and what Analyze hands the program - test words, links, exports, unit names, the
+listing's codes, the fuzz corpus - is copied (`$`). `explain` now gives Analyze no obligations, and its IR allocates
+the loader, checker, lowerer and emitter in its own scope; the objects' IR is the one thing built in the program's.
+Output is unchanged (the self-build's fixed point, the suite).
+
+Measured (`OLANG_TIMES=1 olang test compiler/olang.olang`, a 4-core 15 GB container; tree = the process and its clang
+workers, sampled every 0.2 s): cold (a fresh build directory) the parent stays at 4335 MB through compile and link
+before, and drops to 2987 MB once Analyze returns after; the tree's peak 5044 -> 4287 MB. Warm (every object reused)
+the tree's peak 2946 -> 2807 MB, the parent after the analysis 2795 -> 2361 MB. What is left after Analyze is the
+objects' IR and what the runtime's chunk pool keeps for reuse (up to an eighth of RAM).
+
+Left: the peak is now lower+emit's (2.5 -> 4.3 GB cold, against ~176 MB of IR written), the same placement at a
+smaller grain. Each function is lowered by a `lower.lowering` (holding `L mut Lowerer&` and `T mut types.Table&`) and
+written by an `emit.fnEm` (holding `E mut Emitter&`), so both - their scratch and the function's MIR - are built in
+the Lowerer's or the Emitter's scope and kept until Analyze returns (`explain` gives `Lowerer.LowerKey` "return
+outlives lw"). Closing it in code would mean those helpers holding their parents read-only, a large restructuring of
+lower.olang and emit.olang; giving a `mut` field a binding of its own in the scope pass would close it for every such
+helper - section 8's, reported to the session that owns it.
+## 2026-11-23: a literal's local item copied into its region, a global's first literal in a region, a read local split (O8f, D9i; mine; wt-gaps6)
+
+Docs/freeing.md 2.4's three named shapes that stayed open after wt-gaps5 and wt-globalfill.
+
+**An array literal holding a local's value given to a place each turn** (`rows = Array<Vec<String>>[v, Vec<String>["x"]]`,
+`v := build(i)` or a Vec pushed into): kept, named ("one of whose items is not built for it"). The local's copy is its
+last mention, so the scope pass lifted it to where the place lives (item 17) for lowering to move it - outside the
+literal's region. Now a copy that is an item of a literal an assignment's value widens is no last copy
+(`typed.LastUses.Literal`, left out of `LastCopies` and of lowering's moves): the local stays in its block and its value
+is copied into the literal's region as any item is built there, so `free.builtItems` takes it. The cost is a copy where
+a move was possible, D9h's meaning. A second gap behind it: the copy reads the local in the statement, and condition 6
+judged that read in use across a later item's let-go (`Vec<I64>[7]` built by FromIter), so `Vec<I64>.0` kept everywhere
+- the build function's growth leaked ~250 bytes a turn while `-memory -check` counted nothing kept (a keep of a part
+place by a growth let-go is not one of its rows; found, not fixed). Such a copy reads only until it is made
+(`makeOf`'s `copying`, as `readCopy` already did for a view call's temporary). checks' freeing litlocal (master: two
+places keep, out of 8 MB).
+
+**A mutable global's initializer a literal or a fill** (`G mut Array<I64> = Array<I64>[1, 2]`, later `G = Array<I64>[i,
+...]` each turn): kept, named by `-check` ("its first value is a fixed array widened, copied into the program's
+scope"), so every later value was kept too. Judging the initializer's store as nothing to release crashed: G's let-go
+is a `Release`, the region read from the word before the array, and the copy in the program's scope has none. Now the
+initializer copies a widened fill or literal into a region of its own in the program's scope (`lower.storeHome`: a
+global's initializer, freeing on, a widening), and the free pass takes that store as letting go of nothing (SOk); G's
+next let-go releases the region. checks' freeing globalinit (an `Array<I64>`, an `Array<String>` and a fill; master
+keeps two of them, out of 8 MB); strheld's globals and globalviews unchanged.
+
+**A `:=` local whose first value is read before a call's result is assigned to it** (`r := build(0)`, `n := r.Len()`,
+`r = build(i)`, `kept[i % 4] = r`): the local was an owner local of the free pass, sole, and the arrays its value held
+kept (B18a naming the element's let-go). wt-globalfill's road (the first value dropped) does not apply - it is read.
+The version split it named: where deadLet's Assign case finds the first value read (`definit.ReadIn`), `check.splitLet`
+declares a second local of the same name with the assigned value and binds the name to it for the rest of the block, so
+every pass sees two `:=` locals - the first the block's, the second moved into the element as any. Same meaning only
+where nothing holds the first local past the assignment, so it is refused where `LocalUses.Over` (Uses over the
+statements of the block checked so far) finds it EscHard, returned or aliased (a reference local `p Vec<I64>& = r`
+reading the new value after), where a top-level `defer` of the block stands between (it runs after, reading the new
+value), where the type has a destructor (its moment would move), where the assigned value reads the local (a compound
+assignment's old value is lowered only as an assignment's - tests/shared's `c |= OpBits(1)` failed to lower), or where
+a call given a read-only reference to it may keep it (`mayKeepRef`: a result holding references, a writable reference
+parameter - tests/kept's `hs.Push(H(p))`, whose `H` reads the new value after `p = P(i + 100, 0)`, failed its decided
+assert). A lambda's capture copies a value (D16c), so the
+split keeps its meaning; a value array borrowed by a capture is EscHard. Checked by hand that a reference local, a
+`defer` and a capture print what master prints, the evaluator agreeing. SPEC D9i says both. checks' freeing againread
+(master fails `-memory -check`).
+## 2026-11-23: a collection's own storage kept by a growth is a row of the report (B18, O8f; mine; review10)
+
+wt-gaps6 met a `Vec<I64>.0` kept program-wide (~250 bytes a turn) while `-memory -check` counted nothing kept. The
+cause is the report, not the decision: a library collection's own storage - every `Vec<I64>`'s buffer is one place,
+`Vec<I64>.0` - is let go of only in the library's code (Push's growth), and `free.reported` took a field place only of
+a type the program declares, `shown` a let-go only in the program's own code or at a removal or `SetAt`. So whatever
+kept that place - a view of one Vec in use across a call growing another (condition 6 as the place is judged), a task,
+a gap's reason - was neither a row nor counted, and a gap kind (RInPlace, RCopied, RSplit) there never failed `-check`.
+Now such a place (`free.libraryStorage`: an array place of a library type some call of the program's own code, in code
+that runs again, may let go of) is reported at that call: `what a Vec<I64> grows out of in calls here is kept until its
+scope closes`, with the note of its reason, counted kept, and a gap where its reason is one. checks' freeing growkept
+(`r Vec<I64>& = base` in use across `rows[i % 4] = mk(i)`: 90 MB at 200,000 turns, the report said "no place lets go
+of storage"); the freeing and earlyfree fixtures gain rows (genviews, globalviews, ownertexts, taskvals, viewholders,
+viewlocals, earlyfree's server), none a gap. Left (a design question, docs/freeing.md 2.4): the place is the type's,
+so a view of one `Vec<I64>` keeps the growth of every other - the spec's condition 6 is a view "of the old storage".
+
+## 2026-11-23: an alias-qualified type its module does not declare is said (M9; mine; wt-unktype)
+
+From oann (repro/unknowntype.olang): `fn ms(t0 time.Instant)`, std/time declaring no Instant, passed the checker - a
+bare unknown name is T2 where it is written, but a qualified one was recorded as nothing by the resolver and never
+looked at again, so a function never called built silently and one called with any value stopped in lowering ("does
+not lower an unknown type"). The resolver now notes, where a type path is written, the module its last name was looked
+for in and not found (`Resolver.MissingIn`), and the checker's namedMet says M9 there through the message a value path
+gets ("module std/time declares no 'Instant'", with its nearest-name hint). checks/cases/m9missingtype.olang.
+
+## 2026-11-23: an import a decided condition adds is known to every parse (M13, B9c; mine; review10 F2)
+
+review10 F2: M13 says every module's imports are known before any module is parsed, but an import inside a top-level
+`if` that only evaluation decides (B9c) is loaded by `Loader.Decide` during checking, after every module was parsed. A
+chain through it to a generic function named as a value (`x.Pk.First<I64>`, no call after it) was misparsed: the
+parser's name oracle did not know `First`, read `<` as a comparison - G12 "not a value", or L9 inside an import cycle,
+where the parse error stopped the build before the check could decide the condition. The review recommended stating the
+limit in SPEC; I chose to close it, since a re-parse is cheap and M13 then holds as written. Now: Decide loads what the
+decided branch imports without parsing it, and when the branch added an import, marks every parsed module whose alias
+chains (the oracle's four aliases deep) reach the deciding module to be parsed again; `Loader.ParseDecided`, at the
+top of each round of `interp.Analyze` (before the round's mark), parses them with a fresh oracle, the records the
+earlier parse said dropped (`Diagnostics.DropRecords`). The loader no longer stops on a parse error while some import
+waits on such a condition (`Loader.ImportsPending`): the check decides it and the last round's errors are the
+program's. Two bugs met on the way, fixed: a module loaded by Decide was parsed after the round's mark, so its syntax
+errors were forgotten with the round (only a consequence, D10a, was said); and scripting mode's warnings (D3b, M5a)
+were never forgotten with a round, so a round reading the misparsed body warned "nothing here is reached through 'x'"
+after the next round had read it rightly (`Forget` takes the warnings' count too). tests/condimport, condimportx,
+condimportcycle (fail on master: G12 and L9), built and evaluated.
+
+## 2026-11-23: the front end's hot spots outside scope and freeing, second round (B3, B3i, M19g; mine; wt-speed)
+
+Compile speed is a first-class goal; this round follows 2026-11-21's (wt-buildspeed) with the same method. The
+compiler was profiled building itself (`olang profile compiler/olang.olang -- build ...`, the optimized build - a
+`-quick` profile misleads, its uninlined accessors such as types.Table.at showing as hot spots that -O3 folds away),
+and each front-end phase timed with `OLANG_TIMES` on the 4-core cloud box, cold (a fresh build directory: no build/rec,
+no objects), the old and new compilers alternated. Of the front end's ~16 s of one core, placement (scope.olang and
+free.olang, ~7.7 s of the profile) is another session's and was left alone; the runtime's chunks are another ~2 s (the
+first touch of fresh pages in `__olang_new_chunk`, and `madvise` when a closing scope gives the pool more than its
+bound, an eighth of the machine's memory, ~0.65 s at the analysis' scope close) - a memory-for-time trade not made
+here. What was cut:
+
+- **A summary's fact looked for again on every round (M19g, views.olang).** `factPut` scanned the walked body's whole
+  Grows (or Views) list for each growth of each call, on every round of a cyclic component's fixed point (up to 100) -
+  ~0.5 s of self time. A summary's facts are only added, so a put asked once is covered for good: the puts asked are
+  kept by (list, body, parameter, module, name, path, any) and one asked again returns at once. And `below` joined
+  two interned paths as text and interned the result for every place a callee's fact names (~0.3 s): the joined id is
+  kept by the pair of ids. A call's quoted callee name is interned once per body. Interning order is unchanged (an id
+  is made where it was first asked before), so the summaries and their records are the same. Views 1.8-2.3 s ->
+  1.3-1.6 s.
+- **A global's body found by a scan of every body (emit.olang).** `globalBody` walked all of lowering's bodies for each
+  global emitted - ~0.6 s in the profile; now an index by (module, name), filled as far as the bodies scanned, the first
+  body of each kept as the scan returned it.
+- **foldSlots (emit.olang)** read every function's text four times (count the lines, find their ends, find the slots,
+  write it out) and kept three arrays the length of its lines; now two passes, the slots' lines kept by their starts,
+  a line's block found from the label lines' starts, and the text written in pieces between the folded lines and
+  temporaries. Its self time moved little (~0.65 -> ~0.6 s): the per-character scan is most of it.
+- **ReaderRecords (records.olang, B3i)** joined each reached module's record into one text per module and split and
+  sorted it again, and picked each record with a conditional expression that copied the Vec of its lines; now each
+  record's lines are kept once and a module's are gathered, sorted and deduplicated as lines (~0.4 -> ~0.3 s).
+- **codeSize (emit.olang, B3i)** counted every instruction of every function to compare with BulkFrom (42); it stops
+  once past it.
+
+Self-build, front end (cold; three alternated runs each; another agent's work beside, load ~3): user CPU up to the end
+of lower+emit 15.1-15.7 s -> 14.3-14.6 s; check 3.5-3.6 s (views 1.87-1.96) -> 2.9-3.1 s (views 1.31-1.42); lower+emit
+4.65-4.8 s -> 4.47-4.94 s (noise of this size); evaluate, scope judged, scope records and scope unchanged (another
+session's code). The back end is untouched. A mid-size program, tests/runner.olang (its suite's
+shared.olang, 18.8k lines, worker and geom, with std): front end ~1.6-1.8 s, check 0.73-0.96 s, lower+emit 0.31-0.45 s
+before and after alike - within noise, as each cost cut grows faster than the program (a fixed point's rounds,
+globals times bodies, modules times the records they reach). Also met: a Viewer field named `names` was refused
+(M20, an import's alias) in `olang test compiler/records.olang` but not in the compiler's own build; renamed.
+Every unit's IR record (294 files) and every other record of the self-build (608 files, the keys and checksums naming
+the compiler masked) are byte for byte the old compiler's, as are tests/runner.olang's records and binary; the
+compiler builds itself identically (the fixed point).
+
+## 2026-11-23: a for loop's name is the element's value - the 2026-11-21 references reversed (S9a, S9g; the user's call; wt-loopval)
+
+The user (2026-11-23), replacing their rule of 2026-11-21 ("loop variables get the type of what the iterator
+produces", built by wt-loopref, wt-looprows and wt-nestref's walk): "what we get from iterating over an array is
+exactly what that array contains ... like in C, an array of pointers, you get the pointer as a value ... we can write
+through those values ... if you want to update the entire array slot, you need to index the array." So a loop name is
+the element's value, however the array is reached: a struct or a row held by value is a copy, over a `ViewMut()` and a
+`mut` parameter too, and the slot or its fields are written as `a[i] = ...`, `a[i].f = ...`; a reference element is the
+reference, a write through it reaching its referent. `check.elemName` (the `mut T&` into the slot) is gone; the walk's
+Let is the element read, as it was before 2026-11-21. S9g stays: a store to the copy nothing reads after it is
+`LostLoopWrite`, its help now naming `a[i] = ...` or `a[i].f = ...` (the old help pointed at the writable walk's
+reference), its note "a copy of the element's value". T7c's reference locals of rows in place (wt-nestref) are
+unchanged: they were a bug fix of their own; only the walk over them gives copies again.
+
+**A reference held inside the element, the user's clarification (2026-11-23).** A by-value element may hold a `mut`
+reference; writing through it (`x.ref.f = ...`) reaches the referent, which may be another slot of the array or the very
+slot `x` was read from - the array then changes, as intended. Only replacing the slot, or its by-value fields, needs
+`a[i]`. The edge case - a write through `x.ref` to `x`'s own slot - is decided as a **snapshot** (the user's
+preference, which I found no reason against): `x` holds the element as it was when the turn began and does not see the
+write. That keeps "x is the element's value" exact - the same as `y := a[i]` before the loop body - and makes reading in
+place a pure optimization, allowed only where nothing can write the slot during the body (no write through any `mut`
+reference that may alias it). The alternative, reading in place always, would make `x`'s value depend on aliasing the
+program cannot see. As built, the copy is a Let of the element (an aggregate load) and LLVM's SROA/memcpy forwarding
+reads in place where alias analysis proves nothing writes the slot - which is exactly the condition stated; no
+checker-level in-place reading was added, since a reference name would change `y := x`'s meaning. SPEC S9a states the
+snapshot as part of the one rule; tests/loopvals.olang's "a write through a held reference to the very slot".
+
+How the snapshot and the in-place read are built, checked in wt-loopval. The name is a Let of the element read - a
+copy in the typed tree, always. Two things then read in place, both conservative and both existing: a plain-data
+element (numbers, references) is an aggregate load LLVM forwards only where its alias analysis proves no store
+between; an element owning storage (text, a row held as a pair, a Vec) is a candidate of lowering's D9h viewLocals,
+which keeps the view in place of the copy only where the local is never written, lent writably, escaping or handed
+back and nothing changes the storage it views while it lives (heldSrc). OLANG_VIEWDUMP on probes: a read-only walk
+over a ViewMut of structs holding text, and of a Vec's rows, "holds views"; the same walk whose body writes `w[i]`
+"copies". The evaluator runs MIR as lowered without the scope plan, every copy made, so it computes the snapshot by
+construction. tests/loopvals.olang pins both edges: a struct holding text written through its own reference
+(`x.me!.name = ...`, the name still reading the old text, under `-sanitize` and `-memory -check` too - an early free of
+the old text under a view would show there), and `assert selfSlot() == 102212`, decided while compiling, with a baked
+global.
+
+**Unique elements (mine).** A unique element (T13b) cannot be copied, so the name is a reference where the array holds
+it; it was writable where the array was reached writably. Under "the name is the value" it is now always read-only (a
+borrowed value): a change to the element goes through the index form, `a[i].M()`, as a Vec's walk through `Ref(i)`
+already gave. Also a run of S9f now names a unique element by reference as the array walk does (it was missed).
+A change through such a name is refused by the permission rules (T25c's "a read-only reference cannot become
+writable" for a `mut` method, T25b's "writes through a read-only reference" for a field), whose general help - a copy
+of your own - cannot apply to a type that has none; so both now carry a note at the loop, "'t' is a unique element's
+value, borrowed read-only (S9a) - change the element where it is, 'for i, t in a: a[i].M()'" (check.walkUnique,
+noteWalkUnique). checks/cases s9auniquewalk and s9auniquewalkfield.
+
+What changed for existing code: a temporary trace of every loop 2026-11-21's rule bound by reference, over every
+.olang file of olang (std, tests, tools, bench, checks, compiler and its tools), oann and oagent, found only
+tests/loopref.olang and the same read-only loops wt-loopref listed (bench/dispatch, bench/nbody's offsetMomentum,
+lower.payPlan, results/scopes/syntax_migrate) - no code outside the test wrote through a loop name. tests/loopref.olang
+(invalidated) was migrated to the index form; no `olang fix` tool (nothing to migrate, and a write later read cannot
+be told from one meant for the copy).
+
+Corpus: tests/loopvals.olang (a ViewMut's struct elements written by index, the name the snapshot; an array of
+references and a struct holding a `mut` reference written through; the self-slot snapshot; rows copied and written by
+index; `assert snapshot() == 1221` decided while compiling and a baked global). checks/cases: lostloopwriteviewmut
+(a field of a ViewMut's copy, the old rule's main use), lostloopwriterepoint now over an `Array<P&>` (a reference
+element repointed).
+
+Handed over unverified (wt-loopvals, another session) and finished in wt-loopval: the SPEC, settled and checker text
+stood as written; tests/loopvals.olang had never been built - its `Vec<Link>[]` literal is refused (T25c, "a copy of a
+read-only Link cannot be returned as a writable value", in ArrayIter's Next: a Vec literal of a type holding a `mut`
+reference cannot be built from an array literal - a limit of its own, not this rule's), so it is `Vec<Link>()` with
+Pushes.
+
+## 2026-11-23: a writable reference read out of an argument and kept by a local lives where the argument does (O25g, O26a; mine; wt-lwplace-exactlocal)
+
+Found tracing the compiler's lower/emit memory (docs/fieldscopes.md, item 1). `b := lw.Bodies[id]` on a
+`Vec<mut typed.Body&>`: `At` holds its result exactly to its receiver's scope (O25g - a writable reference to storage
+holding references), and the local `b` was placed where the call's result goes (O26a), so the call's result was bound
+there and the callee's exactness asked the vector's scope to be the result's - both directions, where §8 needs only that
+the vector outlive the place. Now (scope.olang) `bindResult` binds such a result - one the callee's summary holds exactly
+equal to one parameter's scope variable (`exactParamOf`: each outlives the other, nothing built in the result) and
+whose argument's scope outlives the place - to that argument's scope instead, recorded per call site (`heldExact`);
+`callValue` gives it as existing storage at that scope; and `letMoved` gives a reference local assigned once from what
+already lives longer than the local's place that scope as its term, fitted without exactness. The local names the
+element where the vector lives; what is stored through it or where it is kept is judged against the vector's scope, so
+every obligation the element's exactness carries still reaches the vector.
+
+The draft bound any such result, a value included, and `make quick` showed it unsound: a by-value result holding a
+writable reference its callee holds exactly to a parameter's (`fn Res.tried(id I64, bad Bool, log mut Tally&) Res`,
+`mkv(n, t) Vec<Logged>`) was given as existing storage where the argument lives, though its own storage is built where
+it lands - tests/heldfields refused at a constructor (C2d), and the interpreter read freed storage in checks' o17aparamhandon,
+e31bviewbuilds, c2dfieldmapput. Only a reference result is rebound now (`bindResult`, `s.isRef(ty)`).
+
+Checked: a function stored as a function type that keeps the element (in another vector, in a lambda's capture, a node
+linked through it, a vector read out of a vector of vectors and pushed into, the element stored with no local) is still
+refused as on master, the same T22b (checks' o25gheldkeeps, o25gheldkeepsdirect, o25gheldlambda, o25gheldthrough,
+o25gheldnested); tests/heldexact.olang reads the accepted shapes back after an arena churn, under -sanitize and under
+the evaluator. The Lowerer's `LowerKey` still has both directions: item 2 (lowering's bare `mut` fields, C2d) gives the
+second one on its own, docs/fieldscopes.md question 1.
+
+## 2026-11-23: a literal of elements holding writable references (E19, T25c; mine; wt-t25c)
+
+Found by wt-loopval: `Vec<Link>[Link(a), Link(b)]`, Link holding a `mut Counter&`, was refused with T25c inside
+ArrayIter's Next ("a copy of a read-only Link cannot be returned as a writable value"). The refusal is right for
+ArrayIter: it walks a read-only view, and handing out a copy holding a writable reference would make a read-only path
+writable - a plain `for l in ls` over a read-only `Array<Link>&` writing `l.to.n` is refused the same way. What was
+wrong is the literal: its array is its own, made where the call is, yet it was walked read-only. The prelude now has
+`IterMut()` on an array reached writably, giving an `ArrayIterMut<T>` (Next, Rest; Vec's FromIter reserves its count
+as for ArrayIter), and a literal whose element holds a writable reference (Checker.holdsWritable) is walked by it;
+every other literal is built as before. A Map literal of such values works through the same path. tests/litmut.olang
+(also decided while compiling).
+
+## 2026-11-23: the BF16 pair dot - `x += (a * w).Sum<F32>(2)` is vdpbf16ps's arithmetic (E39; mine; wt-bf16dot)
+
+oann's BF16 products widened every BF16 to F32 and multiplied there, because olang never formed vdpbf16ps: E39 said a
+dot instruction that reorders a float sum is not used, and `Sum<F32>` over BF16 is the sequential sum. Products are most
+of a language-model training step on the CPU, so the grouped total's in-place form - the shape E39 already gives
+vpdpbusd for bytes (`x += (a4 * w).Sum<I32>(4)`, LaneDots) - now has a BF16 twin: `x += (a * w).Sum<F32>(2)` with `a`
+and `w` BF16 arrays (either one a single pair, shared by every group) and `x`'s lanes F32.
+
+**The meaning is the instruction's, on every target.** For an integer total the order is free; for a float it is not,
+so the choice was between a target-dependent result and one meaning that the fallback computes exactly. The second
+holds what B12c holds (native code changes how fast, never what): the evaluator, `-i` and a build for another CPU give
+the same bits. What vdpbf16ps computes was measured on this Xeon (Sapphire Rapids class) rather than read: against 48
+million random lanes - normal, subnormal, zero, large and cancelling values - the instruction equals, bit for bit,
+`x = ftz(fma(a1, b1, daz(x))); x = ftz(fma(a0, b0, x))` with BF16 subnormal operands taken as zeros of their sign: the
+odd (second) product first, then the even one, each product exact (two 8-bit significands) and each addition rounded
+once to F32, to nearest even, a subnormal result flushed to the zero of its sign. Other readings were refuted by the
+same run: even-first (2.2M mismatches of 32M on normal values), the pair summed first, one rounding of the three-term
+sum, and the plain F32 sum with products rounded to F32 (a product beyond F32's range is not rounded: inf - inf gives
+inf). So SPEC E39 states the pair dot as the form's meaning, and says how it differs from `x + (p0 + p1)`: in the last
+bit and below F32's least normal. Any other use of `Sum<F32>(2)` over BF16 (taken as an array, a total) keeps E39's
+sequential sum.
+
+**Where.** `check.olang` `laneBF16Shape` and `laneDotGroups` build the same LaneDots for group size 2 (strides in
+elements, 0 for a shared pair); `mir.olang`'s verifier takes F32 lanes with BF16 operands; `eval.olang` `pairDots`
+computes the definition with `F32.Fma`; `emit.olang` `pairDotsFn` writes the helper. B12c turns avx512bf16 off in
+every function's features (LLVM would select vcvtneps2bf16 for `fptrunc`, which flushes subnormals), so the
+instruction cannot be the intrinsic: LLVM refuses to inline a function with more features into one with fewer, and the
+helper must inline for the accumulator to stay in registers. It is written as inline assembly (`vdpbf16ps $2, $1, $0`,
+which the assembler takes with the feature off), on 16 lanes at 512 bits or 8 at 256 with avx512vl; whether the
+processor has it is `Target.PairDot`, read from the probe's features before they are stripped, carried into the
+emitter and the build records' key. Elsewhere the helper goes lane by lane with `llvm.fma.f32` and the flushes, which
+the test runs under `-target x86-64-v3` and `x86-64-v4`. Tests: tests/lanes.olang (against the definition written by
+hand, at run time, baked and decided while compiling; the rounding case 1 + 2^-24 + 2^-24 = 1; a subnormal result as
+zero; bit patterns across the range below overflow, bit for bit), and the checks scenario `listing` greps vdpbf16ps from
+`explain -asm` where /proc/cpuinfo has avx512_bf16.
+
+## 2026-11-23: tdpbf16ps's arithmetic, found (B12c; mine; probes in scratch)
+
+For a proposed named AMX operation (tile.AddDot, not built): five simple models of AMX's BF16 tile product disagreed
+on 19-48% of elements, which would have made its result target-dependent against B12c. Crafted probes settled it,
+and a model matched bit for bit on ~115k outputs (16x16 tiles, K 32/64/704, exponents from +-2 to +-120, subnormals,
+C as BF16 or full F32): per instruction (one tile row, up to 16 pairs), under DAZ+FTZ and round-to-nearest-even,
+  e = +0; o = +0
+  for k in 0..pairs-1: e = ftz(fma(A[m][2k], B[k][2n], e)); o = ftz(fma(A[m][2k+1], B[k][2n+1], o))
+  C[m][n] = ftz(daz(C) + ftz(e + o))
+- even and odd lanes in two F32 accumulators, each in K order, each step one fused multiply-add rounded once (a
+subnormal product is kept into a normal sum; a subnormal result flushes); C added last; longer K chains instructions,
+each result the next one's C. Probes: (2^24,2),(1,0) gives 2^24+2 but (2^24,2),(0,1) gives 2^24+4 (lane split);
+2^24,1,1 gives 2^24 and 1,1,2^24 gives 2^24+2 (K order, no tree); C=-2^30 with (2^30,1) gives 0 (C last); C=-0 with
+zero products gives +0. NaN/Inf follow SSE rules; NaN payload choice among several NaNs is not fully covered. A
+fallback is two vfmadd231ps chains per output (even, odd lanes) under MXCSR FTZ|DAZ, then (e+o), then C+(e+o).
+
+## 2026-11-23: the lane dot helpers unswitched - the shared operand tested once, broadcast before the loop (E39; mine; wt-unswitch)
+
+An olang BF16 pair-dot tile kernel (C[2048,128] += A[2048,688] B[688,128], B packed [K/2][N][2], one thread) reached
+~22 GMAC/s against 40-43 for hand-written C of the same layout, and the helper looked like the cause: whether an operand
+is shared (stride 0) was tested inside the vector loop, the shared group loaded and broadcast every step, the lanes
+stored and reloaded. Both helpers (`emit.olang` `laneDotsFn`/`laneDotsBody` for vpdpbusd, `pairDotsFn` for vdpbf16ps)
+now share `dotsSteps`: which operand is shared is tested once before the loop, four loops follow (one per answer, none
+holding a branch), and a shared operand's group is loaded and broadcast there, once. The vdpbf16ps inline assembly is
+now marked `nounwind memory(none)`: an asm call without it may read and write memory to LLVM, so every load after it
+(the broadcast, the next lanes) was redone and nothing could be kept in a register around it. No meaning changes: the
+same instructions on the same lanes in the same order; the bench checksums are bit-identical.
+
+**What it bought, and why not more.** Medians of four alternated runs pinned to one core, old -> new: pair dot with a
+shape known only at run time 23.1 -> 21.2 GMAC/s (the inner loop is now the ideal load-dp-store with the broadcast
+hoisted, but LLVM had already unswitched it, the strides being constants after inlining; the difference is layout
+noise); the same with a run-time stride (`a[s:s + two]`, so the shared test is a run-time value) 19.9 -> 22.4; INT8
+(U8 x I8 packed [K/4][N][4], vpdpbusd) 56.2 -> 61.6. The gap to C is not the helper: C reaches 39-41 only because its
+N is a constant, so the j loop unrolls fully and the 8 accumulator vectors live in registers across the K loop; with N
+read at run time the same C (acc in memory) gives 26-27, and with one bounds check per step inside the K loop it keeps
+the values in registers but stores every step (34). The olang kernel with N constant unrolls the same way, but the
+per-step slice constructions (`a[...]`, `p[...]`, each bounds-checked once) are early exits in the K loop, and the
+accumulator is a scope allocation that may escape, so LLVM keeps the stores and reloads 7 of the 8 lanes: the loop is
+bound by the store-to-load latency of the accumulator chain, not by the helper's instructions. Closing it is register
+blocking in the kernel (a few rows x columns of lanes as locals, as oann's int8 tiles do), not a codegen change.
+
+Tests: tests/lanes.olang and tests/keptfacts.olang natively, under `OLANG_EVALUATE=1` and (lanes) at `-target x86-64-v3`
+and `x86-64-v4`; checks `listing` still finds vpdpbusd and vdpbf16ps; `make fixedpoint` byte-identical. No goldens
+move (none holds a helper's text).
+
+## 2026-11-23: tile.AddDot - a named BF16 tile product, tdpbf16ps's arithmetic on every target (E39a, X6; mine; wt-adddot)
+
+The user's direction (via the Orchestrator): a named std operation for the products that dominate a CPU training step,
+built on AMX where the processor has it. `std/tile`'s `tile.AddDot(c, cld, rows, cols, a, ald, depth, b)` adds
+`A[rows x depth] . B` into `C[rows x cols]` (row strides `cld`, `ald`, in elements), `A` and `B` BF16, `C` F32, `B` in
+the pair layout E39's pair dot already uses (`b[(p * cols + n) * 2 + t] = B[2p + t][n]`) - so a weight matrix packed
+for the pair dot needs no second packing. The signature is the brief's; the layout was kept after measuring it against
+AMX's own tile-packed layout (each 16 x 16 B tile contiguous): 383 against 444 GMAC/s in C, not enough to give the
+user a second layout to pack for. Rows and columns are multiples of 16 and the depth of 32, each stride at least its
+row and each array long enough; anything else fails with `tile.Error.Shape`, checked once a call (errors are errors;
+no per-element check). A depth of 688 is padded to 704 by the caller.
+
+**The meaning is the instruction's (B12c).** The arithmetic found the same day (above, "tdpbf16ps's arithmetic,
+found") is the rule, SPEC E39a: per 32-deep step, even and odd lanes in two fused-multiply-add chains from +0, each step
+rounded once and flushed, summed and flushed, then added to C (read with denormals as zero) and flushed. Where the
+target has amx-bf16 and amx-tile (`target.Target.TileDot`, read from the probe's features) the runtime computes it;
+elsewhere `std/tile` computes the same steps in olang (`step`: per row, 16 pairs into two F32 rows of chains with
+`F32.Fma` and an explicit flush, which LLVM vectorizes over the columns), and the evaluator runs that same olang.
+
+**Where the AMX code lives.** In the runtime (`std/runtime/runtime.ll`, `__olang_tile_bf16`, an X6 function `std/tile`
+declares), as inline assembly - LLVM's AMX intrinsics would need the feature on every caller and the tile type in IR,
+and olang has no inline assembly of its own. Blocks of 32 x 32 hold four C tiles (tmm0-3) across the whole depth, two
+A and two B tiles loaded per step (one asm statement per block, its depth loop inside, so no tile register lives
+across statements LLVM schedules); a last block of 16 rows or columns goes tile by tile. ARCH_REQ_XCOMP_PERM for
+XTILEDATA is asked once per process (a relaxed atomic flag; a refusal - an old kernel - makes every call return 1 and
+`std/tile` compute it), and the tile configuration is loaded at each call and released after it, so no thread keeps
+tile state and nothing per thread needs setting up: the call is long enough that ldtilecfg/tilerelease cost nothing
+measurable. Which code runs is a constant in the runtime's IR, `@__olang_tile_on`, false as written and set true by
+`runtime.Ir` for a TileDot target - not a new `; @if` condition, which the seed's own runtime filling does not know (the
+first try, an `; @if amx`, stopped the bootstrap at stage 1); under LTO the constant folds the branch away. The code is
+under `; @if x86_64`, and the assembler takes the AMX instructions whatever the target's features. The runtime object's
+records key already holds the target's features, `+amx-bf16` among them.
+
+**Measured** (C[2048 x 128] += A[2048 x 704] . B, one thread pinned, median of 15 calls over three runs): AddDot by AMX
+425-449 GMAC/s (best 486-496); the fallback (`-target x86-64-v4` on the same machine, AVX-512 FMA) 9.6-11.5. The
+earlier C experiment's 369 was below what the instruction gives: a C harness with `malloc`'d (16-byte aligned) arrays
+reached 212, the same kernel on 64-byte aligned arrays 383 - a tile row straddling two cache lines halves the loads'
+throughput; an olang array of 64 bytes or more starts 64-byte aligned (O8a), so AddDot gets the aligned figure where
+its rows start on 64 bytes (strides in multiples of 16 F32s and 32 BF16s).
+
+Tests: `tests/tile.olang` - AddDot against the rule written out by hand, one output at a time, bit for bit, on four
+shapes (strides longer than rows, depth 704) with operands over 2^-30..2^30 of 1 and one in eight subnormal or zero;
+the probes that tell the readings apart (lane split, C added last, -0 C giving +0); a product baked while compiling
+equal to the run time's, and an assert decided while compiling; the refused shapes. Run natively (AMX), under
+`-target x86-64-v4`, `cooperlake` and `x86-64-v3` (the fallback) and under `OLANG_EVALUATE=1`. `checks/cases/tileshape`:
+a global computing a refused shape is a compile-time error (K2). `compiler/runtime.olang` and `target.olang` test the
+switch and `TileDot`.
+
+## 2026-11-23: TargetHasTileDot, a build constant (B10a; mine; wt-tiledot)
+
+oann chooses its products by target with an ordinary `if` on build constants, and could not see whether tile.AddDot
+(E39a) runs on AMX tiles - `Target.TileDot` was the compiler's alone. `TargetHasTileDot` (a Bool, true where amx-bf16
+and amx-tile are enabled for the build's target) is the ninth constant of B10a beside `TargetHasFma`: cond's Builtins
+takes it (defaulted, so the tests' own calls are unchanged), the driver passes Target.TileDot, -define refuses to
+redefine it, and the evaluator reads the same value. true natively on an AMX Xeon, false under -target x86-64-v4;
+tests/tile.olang checks it only beside AVX-512.
+
+## 2026-11-23: tile.AddDot's fallback allocates nothing (E39a; mine; wt-tiledot)
+
+oann pins its products allocation-free (`assert not Gemm<...>.Allocates`), and AddDot's fallback made its two chains
+as `Array<F32>(cols)`. They are now `Array<F32>(64)`, a known length held in the call's frame (T7c), and the columns go
+64 at a time - each element's two chains and sum depend on no other column, so the result is the same bit for bit
+(tests/tile.olang unchanged, on AMX and under -target x86-64-v4). tests/tile.olang pins `assert not tile.AddDot.Allocates`.
+
+## 2026-11-23: a shared field has a binding of its own (C2d, O28, O23a, O23b; the user's call; wt-fieldscopes)
+
+The user read docs/fieldscopes.md's "Option B in full" and said "Yes, build this". The question was why the compiler's
+lower and emit phases grow from 2.5 to over 4 GB on a cold self-build: `lowering(L mut Lowerer&, ...)` and `fnEm(E mut
+Emitter&, ...)` hold a bare writable reference to a context something can be stored through, and C2d asked such an
+argument to live exactly where the instance does - so every function's helper, and the `mir.Fn` it builds, lived as
+long as the Lowerer.
+
+What was already there. The field inference (docs/rework.md 2.6) promotes a declaration's fields to a binding of their
+own where a quiet judging finds a refusal that needs it, and `dischargeRels` already asked for the promotion where a
+constructor's exact C2d relation failed at a call (`wantExact`) - B's reason to promote existed. What kept it from
+working: a promoted field built through by a call (`p.C.names.Push($i)`) had its temporary built in the caller's frame,
+since `requiredIn`, `argTemp`, `val` and `buildSite` built only at a run-time term, never at a derived scope; the refusal
+that followed gave the field back (step 4), and the instance went back to living with its referent. And a callee's
+obligation naming its own derived scope (`link`'s "x exactly D(p, C)") was never translated through the call when
+binding a temporary, so `p.link(Node(k))` was refused.
+
+What changed (scope.olang). `derivedBuilt`: a derived scope of one of this body's parameters, in a body that takes its
+derived scopes as hidden parameters (O23a), is a place a temporary is built - `requiredIn` returns it, `argTemp` and
+`val` build there, `buildSite` plans the hidden scope (passed, else found, O29). `requiredIn` translates a callee's
+`Derived(p, w)` through the call (`derivedAt`). `giveBackUnresolved`: a refusal at a call whose callee's derived scope
+the call cannot resolve (the argument reached through an element: Untraced, or an underestimate) gives the argument's
+declaration back - without it, `q := ps[0]; q.link(x)` was refused where it is accepted with the field in the instance
+scope, and B would no longer accept a superset. Trace lines (OLANG_INFERDUMP) for each promotion asked and each field
+given back. `make quick` showed the first `giveBackUnresolved` too wide: it gave back any argument's declaration whose
+derived scope a refused call could not resolve, and checks' rv3roclone (a List built from a read-only List of Lists'
+iterator, refused because its Iter's promoted `chunk` field is untraced through the for-in's hidden walk of a parameter)
+compiled - the old field inference had promoted Iter and the refusal is T25c's, not an unresolved binding. Now
+(`unnamedInstance`) only an instance reached through a path naming none is given back: an element, another instance's
+field, a payload, a global, what a reference not a parameter leads to, a part a call hands back (a call whose summary
+binds no construction binding for that parameter - `ps[0]` on a Vec, a value copy promoted for a receiver included), or
+a local holding one read so; a parameter, a constructor's result and a call result whose ResBind knows the binding keep
+it.
+
+O23b, as built. The doc's O23b equated an instance's binding with its instance scope at every store into an unnamed
+place (an element, a global, an `any`), per instance. Built instead at the declaration's grain, by the inference's
+existing step 4: where an instance is reached through such a path and a store, a build or a call there needs the
+binding, the declaration's shared fields go back to the instance scope for the whole program - today's equality, so the
+program is judged exactly as before. It accepts every program accepted before; it frees less than per-instance O23b in
+a program that both uses a helper from a local and stores through it from a vector (the local's helper then lives as
+long as its referent too). Per-instance O23b stays the refinement if such programs turn up. A lambda building through a
+captured helper's field and passed as a function value (not followed into its callee, T22c) gives the field back too:
+T22c refuses a build into an unfollowed capture's derived scope, so it falls back rather than finding at run time.
+
+The compiler's own code (lower.olang). One more statement equated the helper with the Lowerer: `ln.plan =
+lw.Plans[id]` copied a `typed.Plan` - writable references to arrays of references, something can be stored through it -
+into a bare field, exact. `lowering` now takes the plan by reference (`given typed.Plan&`, a sixth constructor
+parameter; `Lowerer.planFor(id, t)` picks the twin's, the body's or the Lowerer's `NoPlan` stand-in). `explain
+compiler/lower.olang Lowerer.LowerKey` now says "lw outlives return" alone (it said "return outlives lw" too); emit's
+`fnEm` had nothing tying it once E was promoted.
+
+Measured (cold self-build, this container, -quick, OLANG_TIMES): before, lower+emit 5018 ms and 3814 MB at its peak
+(1454 MB above the 2360 MB after facts), the build's peak 3834 MB; after, 4190 ms and 2990 MB (610 MB above 2380), the
+build's peak 3008 MB - 824 MB less. Scope judging unchanged within noise (3675 + 2729 ms before, 3589 + 2546 after). The
+inference promotes 35 fields over the compiler (21 given back), among them lowering's L, B and T and fnEm's E and F.
+
+Tests (checks/cases): run cases read back after an arena churn under -sanitize and the evaluator - fieldscopectx (the
+doc's Pass/Ctx loop, a top-level assert the evaluator decides), fieldscopereturn (lowerAs's shape), fieldscopeflat
+(20,000 turns of it flat; with the helper pinned it grew 320 MB), fieldscopelookup (through an `any`, a lambda called
+where it is made, a task), fieldscoperepoint, fieldscopedtor (a destructor building through the field),
+fieldscopegeneric (one generic helper over a referent holding references and over numbers), fieldscopeelem (the element
+path, judged with the field given back); refused: fieldscopeattach (the doc's frame-held store, O10c), fieldscopestash
+(an instance put in a vector its referent cannot outlive), fieldscoperepointshort (repointing the field to the frame).
+
+Found on the way, not B's: a lambda passed as a function value that pushes text into a vector reached through a
+captured struct's reference field (`viaValue(fn(k I64) { p.C.names.Push($k + "b") }, i)`) runs natively and under
+-sanitize but the evaluator reports a use after its scope closed - the build is found from the function value's own
+environment (T22c's capRoot), which the evaluator finds as the closing frame's scope and the native runtime, the
+environment being on the stack, as the program's. Same on master; left for the next T22c round.
+
+Recorded as freeing gaps after the merge (the Orchestrator's ask, 2026-11-23; docs/freeing.md 2.4 "Still open"): the
+equality O23b gives back is per declaration, not per instance - one instance reached through an element, a field, a
+global, an `any` or an unfollowed capture takes the binding away from every instance of the type, so their builds live
+as long as the longest-lived referent's - and the user wants freeing per instance; it joins the per-instance buffer
+places item (plan.md). And a lambda passed as a function value that builds through a captured helper's field gives the
+declaration back where O29's run-time lookup would serve.
+
+The evaluator's disagreement above, fixed the same day (mine): it was not the run-time lookup. The native code stores,
+for each capture variable of a lambda, the scope the plan recorded in the closure's `caps` (D16c) - here run's derived
+scope for `p`, where the field's referent lives - and the lambda builds there. The evaluator ignored `caps` and took
+each capture's scope from its value: a reference's referent's allocation, else the environment's own scope - for `p`,
+a struct held by value, run's frame, closed before main read the names. It now writes the plan's scopes over the
+value-derived ones as emit does (`eval.planCaps`, one per Capture variable in order). checks/cases/fieldscopelambda.olang
+(built, -sanitize and OLANG_EVALUATE=1 agree; a top-level assert the evaluator decides).
+
+## 2026-11-23: a promoted field's part handed back keeps its exact half (O23, O23b, O25g; mine; review 11)
+
+Review 11 (field scopes option B, before its merge) found a hole older than B that B makes common. A writable reference
+to a referent holding references, read out of a promoted field of an instance reached through another instance's field
+or an element (`b.p.C`, `b.ps[0].C`), is an underestimate - O23's container-scope reading, a `Derived` term with a
+floor - and `scope.fit` recorded its exactness only where the other direction could be shown: in the Obliged branch,
+`order(slot, t)` failing (always, for an underestimate: it is never shown to be outlived) dropped the second half
+silently. So `fn (b mut Bag&) First() mut Node& { return b.p.C }` summed "b outlives return" alone, and a caller
+storing `x := b.First(); x.next = y` held `y` to the Bag's scope while `x` pointed at a referent living longer: a
+read after the scope closed (segfault built, `WhyClosed` in the evaluator), on master as on the branch, for a result,
+a field (`s.n = b.p.C`), a payload (`Hold.N(b.p.C)`) and a build through the returned reference. A local taking such a
+part was already refused (and the field given back) by fit's FitLocal guard; the other kinds were not.
+
+The fix: in that branch, an exact half that fails gives the declarations read through back (`giveBackRead`, O23b's
+give-back) and reports fit's error where nothing gives back - so the declaration keeps no binding of its own, the
+instance lives where its referent does, and the program runs as it would without the inference. Nothing that B
+relaxes is lost (the probes accepted beyond master stay accepted; checks' fieldscopeflat stays flat).
+checks/cases/fieldscopepart.olang: the four shapes, read back after a churn, with a decided assert the evaluator runs.
+
+## 2026-11-23: Android as a target (B12e, X14; mine; wt-android)
+
+The first step of a native Android terminal app in olang: `-target aarch64-linux-android[LEVEL]` builds programs and
+NativeActivity libraries for bionic, with the Android NDK (r28c, clang 19.0.1), and an APK of an olang-only app is made
+by `make android-apk` (build-tools 36.1.0, platform android-36, the system's OpenJDK 21 for apksigner).
+
+**Decisions.** The spelling follows B12's triples: `aarch64-linux-android` is API level 29, `aarch64-linux-android35`
+names one; below 29 is refused (29 is the first bionic with ELF TLS, which the runtime uses throughout), and so is
+`x86_64-linux-android` (no bionic facts for it). `TargetOs` is `"android"` - a program must be able to tell bionic from
+glibc (std/os's memfd_create is the first case), and Android is what clang's triple calls it. The NDK is found through
+`ANDROID_NDK_HOME`, else `ANDROID_NDK_ROOT` - the two names the NDK's own documentation and Gradle use - rather than an
+option or a build constant: it is a property of the machine, like `OLANG_CLANG`, not of the build; without one the
+build says how to name it (B12e's message). Android is always built with the NDK's clang, whatever B12d would choose:
+only it knows the sysroot, the API levels' stubs and Android's linker defaults (16 KB pages, TLS alignment). `build`
+gives a dynamic PIE - what a phone runs and what `/system/bin/linker64` can load - while `test` and `run`, which run the
+program here, link it `-static` (the NDK ships `libc.a`; bionic's loader is not on a Linux machine, so a dynamic program
+cannot run under qemu - a fake `/system` tree would need a phone's `linker64` and libraries, which the NDK does not
+have). No `-static` option was added: where the program runs decides it. The sample's APK is signed with a committed
+debug keystore (PKCS12, password `android`) rather than one generated per checkout: the same checkout then gives the
+same bytes on every machine and an update installs over the last; it is a sample's key and says so.
+
+**The runtime on bionic.** Fill's facts and `; @if` conditions are not extended - the seed fills the runtime with its
+own table and would refuse a new placeholder or condition - so, as tile.AddDot did, the Android runtime is the aarch64
+glibc text transformed in `runtime.Bionic`: `__errno_location` defined over bionic's `__errno`; `sysconf` called through
+a shim mapping glibc's three names (30, 75, 85) to bionic's (39, 76, 98); `sigaction` through a shim translating the
+glibc layout (handler at 0, flags at 136) to bionic's (flags at 0, handler at 8). The other structures the runtime
+sizes are laid out alike or are smaller on bionic (measured with a static probe under qemu: stat 128, dirent's name
+at 19, pthread_attr_t 56, jmp_buf 256, posix_spawn_file_actions_t 8, ucontext's pc/fp/sp at 440/416/432), so the glibc
+row's sizes hold. The first run showed "memory mapped above 2^48": bionic's malloc tags heap pointers in their top byte,
+where a weak word (T13d) keeps its generation; a constructor turns tagging off (`mallopt(M_BIONIC_SET_HEAP_TAGGING_LEVEL,
+NONE)`), and the sample's manifest says `allowNativeHeapPointerTagging="false"` too. Under qemu bionic writes a line about
+it to the standard error (on a phone it goes to logcat).
+
+**Bugs and gaps found.** bindgen did not know clang's nullability qualifiers (`_Nonnull`, `_Nullable`,
+`_Null_unspecified`), which bionic writes on every pointer: `read`, `write`, `strnlen` had no olang form; they are passed
+over as `restrict` is. The prelude's RoundEven read `roundeven` from `<math.h>`, which bionic does not declare though
+it is an instruction (X8) - it is now an `extern fn` of the prelude's own. std/os's memfd_create is declared from level
+30, so below it std makes the system call; std/net's `poll` count is `nfds_t`, unsigned long on glibc and unsigned int on
+bionic - a `U32` flows into either. tests/shared.olang asserted `TargetOs == "linux"`. A real X14 bug, on every target:
+a library's C imports were compiled to IR with clang's default, a position-independent executable, whose "PIE Level"
+mark LTO merges - so the link's code generator reached the program's thread-locals local-exec, which a shared library
+cannot (lld: "TLSLE ... cannot be used with -shared"); it showed once the version script internalized them. A library's
+C imports are now compiled `-fPIC`.
+
+**What works.** `make android-test` runs the corpus's, std's and the prelude's tests built for Android under
+qemu-aarch64: all pass but those left out as for `make cross` (std/os: qemu reports a failed exec as exit 127) and
+std/net (name resolution goes through the system's netd), std/ffi and std/tls (no libffi or OpenSSL in the NDK);
+threads, join, files, processes, and a pseudo-terminal (tests/pty.olang: posix_openpt/grantpt/unlockpt/ptsname and
+forkpty, which a terminal emulator is built on) among them. A NativeActivity library cannot be loaded here (static
+bionic has no dlopen); its exports and its undefined symbols are checked against the level-29 stubs instead.
+
+**The sample's callbacks.** A NativeActivity sets its callbacks by writing function pointers into
+`ANativeActivityCallbacks`. olang can hand an export fn's C entry to C only as an extern's argument (X13), never store
+one, and a struct of function pointers has no olang form (it is a `CVoid`). The sample declares C's `memmove` with an
+export fn's type as its first parameter: `memmove(onX, 0, 0)` gives back its destination, the entry's address, which
+it writes into the table with `mempcpy` - correct and documented, but a workaround: a direction question (a C function
+pointer as a value an extern struct can hold) went to the ledger's owner. The checks of running shipped programs (the
+user's request through the Orchestrator: nativeLibraryDir exec, and `/system/bin/linker64 FILE` for a program copied
+into the files directory) run at onCreate and show as green or red bands, with logcat lines; they can only be judged on
+a phone.
+
+## 2026-11-23: a Map whose values hold writable references, walked read-only and writably (S9c, T25c; mine; wt-mapiter)
+
+Found by oann (tensor.Tensor values): a read-only `for e in m` over `Map<I64, Buf>`, Buf holding `mut Array<F32>&`,
+only reading `e.Value.d[0]`, failed inside the prelude - `map.olang: error[T25c]: 'MapEntry' writes through or keeps
+its parameter 'value'`. MapIter's Next builds a fresh MapEntry out of a slot of a map reached read-only; with such a V
+that value is a read-only copy, which no result may hand out as writable (T25c) - the same refusal the literal path met
+in ArrayIter (wt-t25c, above). `m.Keys()` plus `m.Ref(key)` worked.
+
+The Orchestrator asked for a writable walk where the map is the caller's, plus a read-only one. Decided (mine):
+
+- **Writable**: `IterMut()` on `mut Map<K, V>&` giving a `MapIterMut<K, V>` (entries copied out of writable storage,
+  legal), and `ValuesMut()` giving a `MapValueIterMut` - Values suffered the same. Keys were left: a key holding a
+  writable reference is not a case anyone has, and Hash/Eq over one is unusual.
+- **Read-only**: the least surprising meaning is the one an array of such values already has - `for l in ls` over a
+  read-only `Array<Link>&` gives each element as a read-only copy, reading allowed, writing through `l.to` refused.
+  A Next result cannot be a read-only copy (a result is writable), so the read-only walk is `IterRef()`, a
+  `MapIterRef<K, V>` whose Next gives a read-only `MapEntry<K, V>&` to the slot (useful on its own: nothing copied).
+  Handing the loop that reference as `e` would have let `e.Value.d[0] = 1` through - permissions are shallow, a
+  writable reference reached through a read-only one keeps its own permission (T25 example: a `Buf&` parameter writes
+  `e.d[0]`) - so the loop names the value the reference names as a read-only copy, exactly as the array walk does.
+- **The loop picks (S9c)**: where an iterable's `Iter()` gives values (not references) holding writable references
+  (Checker.holdsWritable), `for e in m` walks `IterMut()` when `m` is reached writably (a `mut` reference not read out
+  of a read-only copy, or a value whose place may be written - `check.walkedWritably`) and the type has one, else
+  `IterRef()` when it has one (each value read through the reference, marked a read-only copy; a unique one stays the
+  reference, read-only, as S9a's unique element), else `Iter()` as before. General, not Map's alone: any collection
+  declaring the two gets the same walk. Plain maps (and every iterable whose values hold no writable reference) are
+  untouched. `check.heldWalk` finds the walk from the methods' signatures, so MapIter's Next is never instantiated for
+  such a V.
+- The T25c write-through error (`ReadOnlyCopyWrite`) had no help row; it now says what to write: reach the place
+  writably and write through it there, a walk of a collection reached writably giving writable copies.
+
+`m.Iter()` named explicitly over a read-only map of such values is still refused inside the prelude (the user named the
+walk; `IterRef()` is the one that works). tests/mapmut.olang (read-only walk reading, writable walk writing through
+`e.Value` reaching the original arrays through a `mut Map&` and through the map's own local, ValuesMut, IterRef, a
+comprehension, a plain map; decided while compiling too), checks/cases/t25cmapwalk.olang (a write through the
+read-only walk refused, naming the help).
+## 2026-11-23: a joined task's results handed to the spawner at the join's wait (O8d condition 3, O8b, O8f, P2; the user's call; wt-taskhandoff)
+
+docs/freeing.md 2.4 asked how a value a joined task builds and hands back - a Vec of text grown by Push on the task's
+thread, then stored into a long-lived Vec's element past the join - could be freed early (question 1): (a) never, (b)
+the spawner making the regions the result goes into and the task locking them to grow, (c) a hand-off at the join.
+The user chose (c) (2026-11-23): the task's regions for its results re-parented under the spawner's scope at the wait,
+their chunks returned to the pool they came from when released, the pools made safe to release into from another
+thread by a lock-free return list per pool; no cost in the task, one step per join; condition 3 by origins narrowed
+so that a spawn target's type places keep only through the join that spawns into it.
+
+**The runtime.** The re-parenting existed: a stand-in's kids (its regions) went to the scope it stood in for as the
+wait folded it (`__olang_kids_move`, P2b). A part's did not - `__olang_scope_fold_parts` freed a part's header with its
+regions still naming it as their parent; they now go with the root. What was missing is where a region's storage goes
+when another thread releases it. Into the releasing thread's pool is correct - the storage is that thread's alone once
+released - but measured it does not settle: the spawner never makes regions of the sizes it releases, so its block
+lists grew by what it released while the workers carved new slabs (part 2 freed by the compiler alone grew ~190 bytes
+a turn). So each region names its maker (a ninth word, the header 168 bytes): the home of the thread that made it, a
+list (`%olang.home`) any thread pushes a released arena's whole chunk list onto with one compare-and-swap
+(`__olang_region_give_back`, `__olang_home_give`, from `__olang_close_kids` - the one place a region is closed) and its
+owner takes whole with one exchange where its own pool or block list has nothing that fits, before the pool every
+thread shares or the system (`__olang_home_drain`, from `__olang_new_chunk` and `__olang_region_blk_new`). A worker
+takes a home as it starts - a retired worker's, with what was given back to it since, else a new one; a home is never
+freed, as another thread may still give to it - and drains it as it retires. The main thread's home is a global, and a
+thread RunOnStack makes builds as its caller does, so any thread draining any home is sound: what it takes is its own.
+-sanitize keeps its quarantine and gives nothing back. The evaluator needed nothing: it runs a join's tasks one after
+another on one thread, so a hand-off there is the fold it already made; it agrees with the build on both fixtures
+(taskvals without its channel part, which it cannot run).
+
+**The compiler: condition 3.** It kept every place a task's code lets go of, every place a spawn target's type holds,
+program-wide. Three narrowings:
+- *A task letting go only of what it builds keeps nothing.* `free.ownBody` judges a body as `ownGoes` judges a call:
+  given only plain values or references it cannot write through to values holding no reference beside their arrays,
+  reaching no global, writing through nothing it is given or captured, calling through no function value, starting no
+  task (effects.olang's facts) - every value it lets go of it built itself, on the thread running it, in scopes only
+  that thread builds into (its frames, its stand-ins, its parts). The task summaries are new: `taskLets` and
+  `taskWalkLets`, the let-goes a body may make on storage it did not build - its own let-goes, and what each call passes
+  on, but nothing from a call of an ownBody callee, nor from a spawn's own call (judged at that spawn, whose let-goes
+  run on the task's thread; joinGoes no longer counts them as the join's code either - `inTask`). taskArgs keeps a
+  non-own callee's taskLets; taskKeeps walks from the non-own spawned bodies only (`taskRoots`), stopping at an ownBody
+  (`reached(.., ownCut)`), with destructors, Str, Eq and Hash as roots only where some task is not own.
+- *A spawn target's type places keep only through its join.* Where the result is handed over at the wait
+  (`handedAtWait`: a local target, every scope the task's call is given a block, a scope variable or inert), the places
+  its type holds are recorded against the join (`joinTargets`) and keep only where that join's own code lets one go
+  while the task runs. Not where the result is built elsewhere: the program's scope (a worker builds into a part of its
+  own, never folded), a scope found at run time, or a clause default (P4a) whose lambda allocates - the trampoline
+  calls it with the worker's part of the program's scope. The target's own place, its feeder and owner local still
+  keep: the store into it is made on the task's thread.
+- *Only a live body starts tasks.* `reachedTasks` (the bodies an entry reaches) now runs before the final walk, and a
+  spawn in a body no entry reaches records no keep, no reach and no task. std's test helpers (chan's `recvOrStop`,
+  cancel's `cancelOnExit`, each spawning a task given references) had made every place of any program importing
+  std/chan keep, with "a task's code may let go of any place".
+
+**Measured.** taskvals (checks' freeing) runs every part by default now: part 2 flat, where master grew ~500 bytes a
+turn. Places are by type, though: parts 64 (a task reading the Vec its join replaces) and 16 (a channel's ring, storage
+both its tasks replace values in) keep by condition 3, and with `Vec<String>` they kept part 2's places too - so part
+64's Vec holds a struct of its own and the channel carries `Vec<I64>`, said in the fixture. New fixture taskkept:
+results kept in a long-lived Vec's elements, four to a join, dropped (read, and `spawn _ =`), made by a join inside the
+task (two hand-offs), beside tasks failing into the join and caught in the task - flat at 100,000 turns, where master
+grows 136 MB over the second half; built, `-free late`, `-sanitize`, `-race` and the evaluator agree; with the shapes
+that keep on (a target an array element, a join's code replacing a value of the result's type, a clause default
+building text) `-check` passes and the oracles agree. Probes not kept: a task handing back what it was given, a copy
+of an element it reads through a reference, a target declared outside the loop, a struct and a Map of Vecs as results,
+two tasks' results replacing one another in a turn, a body reached only as a task with a reaching join (judged) - each
+printing the same built, `-free late`, `-sanitize`, `-race` and interpreted, or keeping as the rule says.
+
+**Found, open.** A clause default that builds (`catch default Vec<String>[pad(i)]`) is built in the worker's part of
+the program's scope and never reclaimed - ~250 bytes a failure on master as here; to close, the trampoline gives the
+handler the stand-in of the target's storage. And on master the evaluator diverges from the built program for a
+`:=` local of `Map<I64, Vec<String>>` filled by Put in a callee and stored into a Vec's element ("it indexes outside the
+array" at Vec.SetAt; `-free late` under the evaluator agrees) - its regions, not tasks; docs/freeing.md 2.4 has both.
+## 2026-11-23: a Map's slot array walked twice at its let-go (review12, O8f)
+
+Found by review12 behind the evaluator's "it indexes outside the array" at Vec.SetAt that wt-taskhandoff recorded as a
+divergence: `maps[i % 4] = mkmap(i)` then `x := maps[i % 4]`, the values `Map<I64, Vec<String>>`, crashed built too
+(master as well; the task hand-off reached it through a join's results, which kept before). The copy into `x` splits
+the element's slot array (its entries' parts copied into part regions, free.SplitField), and `free.vecWalksAt` then
+listed that field twice for the element's let-go: once as a split field, walked by the array's length, and once as a
+Map's slot array (entryBuffer), walked by its live entries. Each entry's text slots and its Vec's buffer were released
+by the first walk - the buffer field left empty, its count not - and the second walk read the strings through the
+emptied buffer: a null read built (a double release where it reads stale storage), out of range interpreted. A Map's
+slot array is now walked by its live entries only, the walk that skips a slot a removal emptied.
+checks' freeing mapsplit: the shape and a removal between stores; built, `-free late`, `-sanitize` and the
+evaluator agree, where master segfaults.
+## 2026-11-23: a test build of a prelude module writes all its functions (review12, B3i)
+
+`make race` failed to link std/prelude/place.olang and text.olang (undefined `Place.Str`, `Char.IsSpace`,
+`Array<String&>.Join`, `String.ParseFloat`), and `olang test -debug` of text.olang did too, depending on what the build
+directory held. Every module's object but the root's holds every one of its functions; the root's holds what this build
+reaches, or every one where a module importing it was reused (`reusedReachRoot`, B3i). A prelude module tested as the
+root is imported by every other prelude module without an import - and one written afresh holds the callers too - so
+the root's functions those callers name were never written; under full LTO the link drops the callers first, without it
+(-race, -debug, -sanitize) the link fails. `emit.othersReachRoot`: the root's every function is written where any other
+module imports it, or it is a prelude module.
+**C function pointers (X13a, 2026-11-23).** The Android sample's callbacks hack (above) went to the ledger as a direction
+question; decided within the user's direction: an extern plain struct may hold a C function pointer, assignable only from
+an export fn, the vocabulary X13 already uses for an extern's argument - and then (the Orchestrator, the same day) olang
+must also call through one read from C, as unchecked as any extern call, for JNI's `JNIEnv` table. The spelling reuses
+the function type with `extern` before it, `extern fn?&(x I32) I32` - the keyword already says "C's", and a word over a
+symbol (principle 3); a new type name (`CFn<...>`) would have needed a second signature syntax. It is a different type
+from `fn?&(...)`, never converted either way: an olang function value is two words (code, environment) and a C pointer
+one, and treating a struct's `fn&` field as C's pointer whenever the struct happened to be plain data would have changed
+the layout of existing structs silently. In the compiler it is a reference to the function type (`Ref(Func)`), which a
+function type otherwise never is: so it is one word, nullable by `?&`, narrowed, `!`-unwrapped, compared by identity and
+taken by section 8 for a value holding no reference exactly as an extern type's reference (types.ForeignRef), and only
+its making (an export fn's C entry, check.cEntry; emit's closure of that type, the entry's symbol) and its call (a MIR
+callee of its own, `Pointer`, emitted as an extern call through the loaded address, effects and free taking it as a
+call of C that may call back) are new. Decided details: reading one is allowed (it is a value C gave), calling one is a
+call of C (X1-X4); a null is unreachable through `!` or a test, and a null in an `extern fn&` is the program's word
+(X1a); its zero value is `null` for `extern fn?&` - a fresh callbacks table is all nulls, which is what C's tables mean by
+"not set" - and an `extern fn&` has none; a task through one is refused (emit has no task of an extern call); defaults,
+promises, errors and `...` are refused at the type (C fills in nothing and keeps no promise). A table behind a pointer
+to a pointer (JNI) needed no field of reference-to-struct: it is copied out with `memcpy` into a plain struct of
+`CVoid?&` and `extern fn?&` fields, as X22 already reads C's structs; a variadic function pointer has no form (its field
+is `CVoid?&`, JNI's `...A` forms take arrays). C imports (X18) now type a function-pointer field or result as
+`extern fn?&(a0 ...)` where it has the form - before, every such field was `CVoid?&`. The sample now writes its
+`Callbacks` table (sixteen typed fields, five set) with one `memcpy` and reads `internalDataPath` as a `CStr?&` field of
+an `Activity` struct, the memmove/mempcpy hack and its offsets gone. Tests: tests/cfnptr.olang (C calling a struct of the
+program's export fns, the program calling C's struct and lone pointer, a JNI-shaped table; its layout and nulls
+decided while compiling), checks/cases/x13a*.olang (glibc's fopencookie run with a by-value struct of pointers; the
+refusals). A library's header (X14) writes each C function pointer
+type as a typedef of its own (`olang_fn_K`), a struct it points to declared by its tag first, since the struct may be the
+one holding the pointer.
+Two bugs found by a program (an Android app's JNI module, a plain struct of one five-parameter `extern fn?&` called as
+`f.f!(...)` from four call sites in another module) were fixed the same day. The scope pass took a call through a C
+function pointer for one through an olang function value: its callee's type is a reference to a function type, which it
+read as a function type, so `valueRels` took the referent's type id for a list of parameters - past the end of the
+type table's lists, an unchecked read whose length was whatever memory held ("array length out of range" in the build
+from the repository's root, none from the app's directory, the type ids differing with the module paths). A call
+through one is now an extern call to section 8, as X1a says: no function type of olang's (`calleeType` gives none), no
+records followed, nothing kept, stored or put through its arguments (`cPointerCall`, `valueCall`); the views pass and an
+argument count's default read the function type it refers to. And an export fn's C entry, written in the root's object
+only, had no declaration for another module's object naming it - a C function pointer made of an export fn outside the
+root failed to link; the entry now carries its declaration. Test: tests/cfnptrmod.olang with tests/cfnptr/table.olang.
+
+## 2026-11-23: an array literal's item read by value is no view across the statement's let-goes (O8f; mine; wt-slotcopy)
+
+Found by archnet (OLang Debts): `v := Vec<Big>[b]`, `Big` holding an `Array<F64>`, then `x := v[0]` and `v[0] = x` each
+turn kept every replaced element's array until main's scope closed (~924 MB over 4000 turns of 240 KB). Not a recent
+regression: 046bf9d leaks the same, with or without a `Vec<Array<F64>>` field beside the array. `-memory -check` named
+the keep - "a value of it read in this statement is in use when 'Vec<Big>[b]' lets go of it" - free's in-statement
+view rule (walker.views): the literal is `Vec.FromIter` over the array `[b]`, whose summary lets go of Big's array
+place, and reading `b` into the literal's item counted as a view of that place in use across the call. One such view
+keeps the place for the whole program, so the loop's `v[0] = x` kept too. An item that is a local's whole value given
+by value - copied right there (wholeCopySite) or moved at its last use, of a type holding no reference - goes into the
+literal's new storage, which alone holds it then: it is read only until it is there, like the copied items of a
+literal an assignment's value widens (2.4). makeOf now reads such items as copies (walker.wholeItem). The variant with
+the Vec field still reports a keep under `-check` - the copy of `b` into the literal is made with no store into the
+Vec field's owner place (RCopied) - but that place's values are empty Vecs here and the arrays are freed: it runs flat.
+checks' freeing slotcopy: both variants, flat under 8 MB; built, `-free late`, `-sanitize` and the evaluator agree.
+
+## 2026-11-23: each function's plan read where the Lowerer keeps it (build memory; mine; wt-buildmem)
+
+The open item from wt-mempeak2 and wt-mutplace - each function's MIR and its helpers (`lower.lowering`,
+`emit.fnEm`) kept as long as the Lowerer and the Emitter, `explain Lowerer.LowerKey` giving "return outlives lw" -
+was closed by field scopes (wt-fieldscopes, the entry above): `explain` gives Lower, LowerKey and lowerAs "lw
+outlives return" alone, and the IR places a lowered function in `Emitter.function`'s frame (LowerKey's result scope),
+the `lowering` and everything it builds in that result scope, and the `fnEm` in `writeBody`'s frame - all freed as
+each function is written.
+
+What was left per function, found by attributing what the long-lived scope (the one holding the Lowerer, the Emitter
+and the type table) gains while functions are written: a scratch build of the compiler with frame pointers and a
+runtime calling a preloaded C library at each new chunk, each chunk given back and every 16 KB allocated, with the
+call stack (a throwaway tool, not committed). Up to the 8000th function written it took 146 MB of allocations, of
+which ~20 MB were whole copies of scope plans: `Lowerer.planFor` and `planOf` returned `lw.Plans[i]` /
+`lw.TwinPlans[t]` - an element read of a Vec of `typed.Plan`, a copy (vectors and maps deep) - as a `typed.Plan&`,
+so every function lowered and every call `passedFor` lowered with derived scopes copied a plan into the Lowerer's
+scope (planOf's fallback built an empty plan there too). Now both return `Plans.Ref(i)` / `TwinPlans.Ref(t)` (the
+plans are set before lowering and never grow during it) and planOf's fallback is the Lowerer's `NoPlan`; `DerivedN`
+and `DecideDerived` read `DerivedP` through `Ref` too (they copied a whole plan in their frame to read one length).
+The long-lived scope's allocations to the 8000th function: 146 -> 122 MB, nearly all the items' own IR.
+
+Measured (`OLANG_TIMES`, a 4-core 15 GB container; the same source tree compiled by the compiler before and after):
+the cold -quick self-build's lower+emit peak 2994 -> 2958 MB (612 -> 577 MB above facts), the compile phase's
+3012 -> 2976 MB; warm 2541 -> 2537 MB; the test build of compiler/olang.olang 3192 -> 3157 MB (692 -> 657 above
+facts). IR unchanged: every .ll of the cold build byte-identical (the location constants differ only by the tree's
+path); the self-build's fixed point holds, its lower+emit at 2946 MB (2990 when wt-fieldscopes measured it).
+
+Left: what lower+emit still grows is its output - the items' IR (~100 MB of text and ~30 MB of per-item names and
+declarations) kept in the Emitter, the objects' text assembled from it in Objects (~290 MB) beside it, both until
+Analyze returns - and ~60 MB more bumped in that scope than its allocations ask, not yet explained (no buffer grows
+in place there; alignment accounts for a few MB). Letting go of the items' text once the objects hold it is the next
+step (plan.md).
+
+## 2026-11-23: the objects' IR spilled as it is assembled, and each item's text copied once (build memory; mine; wt-buildmem2)
+
+The entry above left lower+emit holding its output until Analyze returns: the items' IR in the Emitter, the objects'
+text Objects assembles from it beside it, and ~60 MB "bumped beyond what was asked". Measured in a scratch build reading
+VmHWM around Objects (cold -quick self-build): emitAll grew the peak 291 MB for 106 MB of item text and 3 MB of
+declarations, assembling the 432 objects 236 MB more for 120 MB of object text.
+
+Letting go of each item's text once its object held it (a store of "" into `itemText`) was built first and measured: no
+change at all. The compiler gets no early freeing anywhere (`-memory` on compiler/olang.olang: "0 free it at once, 996
+keep it", every place kept by condition 3 - C is given a function value, and the program has tasks), so a store lets
+nothing go; storage is reclaimed only where a scope closes. Reverted.
+
+What did work:
+
+- **The objects spilled (Config.Spill).** In a build or test build (BuildProgram, testBinary; not -library, a cell, a
+  listing or one module compiled), the emitter writes each object to `DIR/spill/PID-XXXXXX/N.ll` as it assembles it
+  (`Emitter.spilled`, from `assembled`, so the text is made in that frame and gone as it returns); the Object carries
+  the path, its length and whether it names the dynamic call. `build.Unit` carries the path (`Spill`, `Size`):
+  `Unit.Text` reads it again one unit at a time where it is hashed (IrHashes' workers) and compiled (Objects, before
+  `want`), `Unit.Len` gives the length; a module record's part is the spill file linked into `rec/` (`keepPart`, read
+  and written where a link fails). `Config.Objects` removes the directory whatever its outcome, Analyze on an error
+  (errdefer), the drivers where the build stops after Analyze; a directory whose pid is gone is removed by the next
+  build making one. Where the directory cannot be made or a file written, the text stays in the Object as before.
+- **Each item's text copied once.** The "slack" was a double copy: a copy written as a by-value argument -
+  `e.itemText.Push($text)`, and `Push(b.ToString())` alike - is copied a second time into the callee's place, the first
+  copy left behind in the Emitter's scope (the IR: `olang_textcopy` into the scope, then a `memcpy` into the same scope).
+  A micro-benchmark of 20,000 strings of 24,000 bytes pushed into a Vec held in another scope: 469 MB asked, 960 MB
+  resident; bound to a local first (`t := $text`, then `Push(t)`), the local is moved at its last use (D9i) and it is
+  481 MB. `Emitter.item` now binds the symbol, text and declaration to locals. What is left of chunk rounding is small
+  (strings of 2,400 bytes: 15%; 24,000: 2.5%) - each request not fitting the head chunk takes a chunk of its own size
+  class, in a 128 KB slot whose untouched pages cost nothing.
+
+Measured (`OLANG_TIMES`, the 4-core 15 GB container; the same tree compiled by the compiler before and after, -O3 builds
+of both): the cold -quick self-build's lower+emit peak 3116 -> 2757 MB (576 -> 217 MB above facts), the compile phase's
+3133 -> 2775 MB, lower+emit 3.9 -> 4.0 s, compile 50 -> 48 s; warm 2710 -> 2663 MB (lower+emit 2694 -> 2657, 0.67 ->
+0.61 s); the test build of compiler/olang.olang 3333 -> 2947 MB (lower+emit 3315 -> 2923). Every .ll of the cold build
+byte-identical (434 files); the self-build's fixed point holds; the tests of compiler/emit.olang, build.olang and
+olang.olang pass.
+
+Left: the items' text (~106 MB) and the emitter's state stay until Analyze returns - without early freeing in the
+compiler only a scope closing reclaims them. The double copy of a fresh value written as an argument is general: 180
+`Push($...)` sites in emit.olang alone, more across the compiler and in every program; moving a fresh temporary into a
+by-value argument at its one use, as D9i moves a local, would remove it everywhere (lowering and the scope pass's
+placement; plan.md).
+
+## 2026-11-23: a fresh text or call result given to a reference is built where the reference goes (D9i; mine; wt-argmove)
+
+The entry above found ~60 MB of bump slack in the self-build and put it down to a by-value argument copied a second
+time. Measured again, the double copy is not a by-value argument's: `v.Push($s)` into a `Vec<String>` built the text
+in the statement's scope and Push copied it into the slot, the first copy reclaimed with the turn (482 MB resident for
+469 MB of text). It is a reference's: the Emitter's vectors are `Vec<String&>`, so Push's parameter is a `String&`, and
+a value given to it is promoted (E12c) - `promoteNew` made the value (`olang_textcopy` into the scope the plan put the
+text in, the Vec's), then `New` copied it into the reference's scope, the same one: the first copy left there until it
+closed. A call's result alike: `b.ToString()`'s result was built in the scope passed for it, the Vec's, then copied
+there again.
+
+E12c already says a value that is no lvalue (a literal, a call's result) given to a reference is allocated in the
+target's scope - construction, not a copy - and `promotedInPlace` did so for fills, array literals, comprehensions and
+a value's own copy. It now does so for a text and for a call's result too (`freshInPlace`, `promotedFresh`): the
+reference is the value's pair, no `New`. Only where nothing could tell: a read-only reference (a writable one could
+write constant data a callee handed back), no declared Copy (E31d), no region of early freeing's on either side (O8d);
+a text's site adopts the reference's scope (`madeAt`, as a copy's does); a call's result is taken only where its callee
+hands back no view of its arguments (ViewResults none, not a constructor viewing what it is given - its result is then
+storage of its own, a returned view or a global's copied by the callee itself, T7b) and the plan already passes the
+reference's scope as its result scope. No rule changes; the evaluator copies every time and agrees.
+
+Measured: 20,000 texts of 24,000 bytes pushed into a `Vec<String&>` held in another scope, by `Push($text)` and by
+`Push(b.ToString())`: 960 MB resident grown -> 480 MB, for 469 MB asked. checks/fixtures/freeing/pushtexts.olang pins
+both shapes by peak address space (100 texts of 256 KB each: 50 MB before, 25 after; limit 37). The cold -quick
+self-build: lower+emit 2756 -> 2742 MB - little, as wt-buildmem2's locals in `Emitter.item` had already removed most of
+it there; `item`'s `$decl` is again written as Push's argument, the symbol (also the map's key) and the text (a
+conditional's value) stay locals moved at their last use. Not covered, as before: a conditional's value (`a if c else
+$b`) given to a reference, and a call whose result the plan places elsewhere than the reference's scope - each still
+made, then copied.
+
+## 2026-11-23: emitdiff runs again (M5a; mine; wt-emitdiff)
+
+`make emitdiff` (the port-era acceptance tool, not in verify) died with "left no runtime in build/emitdiff/rt/build":
+its probe program was `import "std/ffi"` and an empty main, which M5a now refuses (an import used for nothing). The
+probe asks std/ffi one question (`ffi.Has("")`). It then runs over 152 files: 147 the same; the differences are the
+tool's own harness, not the compiler - tests/cfnptr, tests/cimport and std/tls do not link under emitdump (it links no C
+import or libssl), tests/follow and tests/reclaim fail only under emitdump's path (the twins and followed functions the
+driver's whole-program steps give; the real compiler passes both), and the runtime row differs from the driver's.
+
+## 2026-11-23: emitdiff retired (the user's call; wt-noemitdiff)
+
+The port-era acceptance tool (compiler/tools/emitdiff.olang and its emitter emitdump.olang, `make emitdiff`, never in
+verify) is removed: the suite and the self-build fixed point cover what it held the port to, and its second emit path had
+drifted from the driver (C imports, libssl, the whole-program steps).
+
+## 2026-11-23: UTF-8 in literals and comments (L1; mine; wt-utf8src)
+
+oagent writes Swedish words in its rules and had to spell å, ä and ö as `\u{..}` escapes; olang aims at natural
+language and the user is Swedish. Looking at what refused it: nothing did, for strings and comments - the scanner took
+any byte inside a literal or a comment, as L1 said, but SPEC still called the source "ASCII" and nothing checked the
+bytes, so a stray Latin-1 byte or a broken sequence passed silently into a literal. What was refused was a non-ASCII
+byte outside (a name, rightly, with the message "olang source is ASCII") and `'å'`, as L13's "more than one character".
+
+Decided (mine; it costs nothing at run time): source is UTF-8 text. Comments, string literals and raw text hold any
+character, and the scanner checks the UTF-8 is well-formed as it reads them - the shortest form, no surrogate, nothing
+past `10FFFF` (the same bounds `\u{...}` already had) - one L1 error per comment or literal, the help naming `\xHH`
+for a byte that is no text. A literal is its UTF-8 bytes, as `\u{...}` writes them, so `"på".Len()` is 3 and the
+evaluator agrees untouched (it reads the same bytes). Names stay ASCII: allowing letters beyond ASCII in names would
+need Unicode identifier rules (normalisation, confusables) for little gain, and the message now says a name is ASCII
+and where non-ASCII text goes. `Char` is one byte (T29h), so `'å'` cannot be one: it stays refused, now by its own L13
+message ("a character literal holds one byte, and this character is several in UTF-8", help: write the text in `""`).
+
+Around it: the diagnostics' caret already stood under the token by characters (diag skips continuation bytes); B11 now
+says the headline column counts bytes - what Vim's errorformat `%c` reads - and the caret characters. `fmt` aligned a
+run of trailing comments by byte length, so a line holding `"på"` pushed its comment one column too far; it counts
+characters now. The language server already counted UTF-16 units (or UTF-8 bytes when the editor offers them); a test
+now pins it. Tests: tests/utf8text.olang (decided, baked and run), the scanner's, diag's and session's unit tests, and
+checks/cases l1badutf8str, l1badutf8comment, l1nonasciiname, l13utf8char and the run case l1utf8run.
+
+## 2026-11-23: waits block, no polling (mine; wt-chanwait)
+
+oagent's low-power rule found that a wait given a token woke on a timer: a Token could not wake anyone, since it did
+not know who waited on it, so `cancel.WakeAt` capped every wait at `PollNs` (10 ms) to notice a `Cancel()`. chan's
+`RecvUntil`/`SendUntil` waited on the channel's condition variable up to that time, and `os.Process.WaitUntil` napped
+in a loop doubling from 50 us to the same cap. A `RecvUntil` blocked 200 ms with nothing arriving woke 20 times.
+
+Now a wait blocks until what it waits for comes, the token is cancelled or the deadline passes. A thread blocks on
+one thing only, so everything that may end a wait has to reach that one thing: each blocked wait takes a WAITER of
+std/cancel's - a mutex, a condition variable and a flag of its own, and for a wait in poll(2) an eventfd. `Cancel()`
+sets the flag, then wakes every waiter in use, whatever its token; each checks its own and sleeps again if that has not
+fired. A channel keeps the numbers of the waiters parked on it (`Chan.parked`) and wakes them
+wherever it already broadcast its conditions (a value placed or taken, a send withdrawn, Close). The waiter sleeps on
+its own condition variable, untimed without a deadline, else with pthread_cond_timedwait to the deadline itself (on
+the wall clock, as before). Inside time.Virtual the deadline is reached at once and what is waited for given a
+millisecond, as WakeAt did.
+
+Decided along the way (mine):
+- `Cancel()` wakes every blocked wait, not only its token's: telling tokens apart needs a number from a counter, a
+  global the constructor writes, which would leave Token with no zero value (D13c) - an API change. A `Cancel()` is an
+  event, so the extra wakes are one per blocked wait per Cancel, never on a timer; if a program with many blocked waits
+  and frequent cancels ever shows the cost, a token numbered on first wait (a handle field) is the way to target it.
+- Waiters live in one table for the program's life (a global `Vec` of references, so a waiter never moves - pthread
+  needs its address fixed), reused once let go, and are named by their index: neither the token nor the channel holds
+  a reference into the other's scope, which no scope rule could allow (the token and the channel are unrelated
+  arguments of the wait). The table grows to the most waits blocked at once.
+- Lock order is one way: the waited-on lock (a channel's), then the table's, then a waiter's. `Cancel()` wakes under
+  the table's lock, and `Done` lets a waiter go under it; a wake
+  writes a waiter's eventfd under the waiter's lock, which `Done` clears before the caller closes it.
+- A lost wake is impossible by the flag: the waiter clears it (`Rearm`) under the waited-on lock before checking its
+  condition, and every wake after that sets it. A wake of a waiter whose wait already ended is at worst a spurious
+  wakeup of the next wait given it, which loops and checks again.
+- One list of parked waiters per channel for senders and receivers alike - a wait woken by a change in the other
+  direction checks and sleeps again; senders and receivers rarely block on one channel at once.
+- `Process.WaitUntil` polls (blocks in poll(2)) on a pidfd (pidfd_open, system call 434 on every Linux architecture)
+  and the waiter's eventfd, with the deadline as poll's timeout (`Token.LeftNs`). Where pidfd_open is missing (Linux
+  before 5.3, a sandbox refusing it) a child's end cannot be waited for beside anything else, so it falls back to the
+  old doubling naps, capped at 10 ms - only that case wakes on a timer, and a `Cancel()` still wakes it at once
+  through the eventfd.
+- `PollNs` and `WakeAt` are gone (nothing but std's waits used them); new in cancel, for std's own waits: `Park`,
+  `Rearm`, `Token.Sleep`, `Wake`, `Done`, `Token.LeftNs`. `Select` is unchanged (it waits on no token: it backs off to
+  a sleep of a millisecond at most).
+
+Tests count wakes (a channel's `wakes`, a process's): a `RecvUntil` blocked 200 ms to its deadline wakes once (was
+20), a blocked `RecvUntil` woken by `Cancel()` or a `Send` once, a `SendUntil` on a full channel once per Recv, Cancel
+or deadline; `WaitUntil` once for a child's end, a deadline and a `Cancel()` (was ~20 in 200 ms). All pass under
+`-race`.
+
+## 2026-11-23: a local time zone in std/time, certificate pinning in std/tls (mine; wt-homestd)
+
+Two gaps a voice-assistant program found (programs use the language as designed; gaps come to std). `time.LocalOffset(wall = Wall())` is the process's zone offset at an instant in seconds east of UTC, daylight saving included, and `time.Date.Local(wall = Wall())` the instant as a `Date` in it. `struct tm` imports opaque, so no field is read: `localtime` then `strftime("%z")`, parsed as the program did. A runtime helper reading `tm_gmtoff` would have been a new LLVM-IR extern for nothing; the cost is `localtime`'s one static result (not for concurrent callers, said in the comment). Tested by setting TZ with `setenv`/`tzset` to UTC, Europe/Stockholm and America/New_York for a winter and a summer instant. Date.Offset stays in minutes (Date.Of's unit); LocalOffset is in seconds, as asked, and Local divides.
+
+`tls.Conn.Dial(host, port, ca = "", pin = "")`: a pin is the SHA-256 of the peer certificate's DER (hex, either case, `:` allowed, as `openssl x509 -fingerprint -sha256` prints it). Pinned, the context verifies nothing (SSL_VERIFY_NONE is OpenSSL's default for a client context that sets no mode) and no host is set for checking; after the handshake `X509_digest` of `SSL_get1_peer_certificate` is compared in constant time with the pin, and a difference - or a malformed pin, rejected before dialling - is `tls.Error.Pin`. No pin leaves every path as it was. x509.h and evp.h are reached through ssl.h's import (importing them separately gives distinct, incompatible X509 types). Tested against `openssl s_server` with the test's self-signed certificate: right pin (colon or lowercase form) passes even for a name the certificate lacks; a wrong or malformed pin fails with Pin.
+
+Trust on first use for the same program (the hub's certificate is self-signed and its fingerprint is not known until the first connection): `Conn.DialToLearn(host, port)` connects with no chain, name or pin check (the pinned path's no-verify context, `learn` flag in newSession) and `Conn.Fingerprint()` returns the peer certificate's SHA-256 as 64 lowercase hex digits, the form Dial's pin takes. No `"*"` pin was added: skipping verification is a different call with a name that says so, and its doc says the Conn is unauthenticated and only good for reading Fingerprint() before closing it and dialling with the pin. Tested: DialToLearn to the self-signed s_server, Fingerprint equals openssl's, Dial with it passes.
+
+## 2026-11-23: one C type per tag across C imports (X17; mine; wt-homecimp)
+
+A session using olang with OpenSSL found that the same C struct imported through two headers was two olang types:
+`X509` of `import ssl "openssl/ssl.h" link "ssl"` did not fit `X509_digest` of `import x509 "openssl/x509.h"`
+("expected X509& of <openssl/x509.h>, found X509& of <openssl/ssl.h>"); the workaround was an `extern link "crypto"`
+block redeclaring `X509_digest` over `ssl.X509`. X17 said so on purpose - each C module holds its whole translation
+unit, so two imports including one header each declared its types, two types of one name - and advised one import per
+library. But in C a tag names one type in the whole program, and a library's headers are meant to be included piecemeal;
+the rule made a second header of the same library unusable beside the first.
+
+Now a type two C modules translate alike is one type. Identity is the translation's own: the type's name and its
+declaration's text (X18's struct of fields, packed struct, opaque words, or the extern block's opaque `type NAME`), so a
+header included by both gives the same text and the same type, and fields naming other C types agree once those do.
+The first C module loaded declaring it keeps it; a later one's translation is loaded without that declaration
+(load.cImport, `sharedCTypes`/`withoutCTypes`, the cached file unchanged) and records the name in `Module.CShared`, which
+the resolver (names: `lookup`, `typeIn`, `memberOf`, `sharedType`) follows, so `x509.X509`, the module's own functions
+and every importer reach the first module's declaration - one DeclId, and nothing downstream of the resolver changed.
+Done in the loader and resolver rather than at the checker's DeclFor, which a dozen per-declaration loops (rules,
+generics, lowering) walk by module and would have seen twice.
+
+Decided: a tag translated differently - two definitions, or opaque in one translation and complete in the other - stays
+two types of one name, refused at a use by the type mismatch naming both modules ("expected cd_thing?& of b.c, found
+cd_thing of a.c", checks scenario `cdiffer`); no new diagnostic. C calls two definitions of one tag in two translation
+units incompatible too; opaque against complete is compatible in C, but X18 gives them different olang forms (an extern
+type against a struct), so they cannot be one. The canonical module is the first loaded, so a type's module in a
+diagnostic follows import order.
+
+Linking needed nothing: `link` is per import, but the libraries are the program's (X9) - importing `openssl/x509.h link
+"crypto"` beside `ssl.h link "ssl"` links both, and libcrypto's functions reached through either module resolve.
+Tests: tests/cshare.olang (two C files of the corpus including one header, a struct and an opaque type passed between
+their functions and an olang function naming the type through the other alias).
+
+Second fix, same branch: a C struct with an anonymous member lost every field. linux/gpio.h's `struct
+gpio_v2_line_attribute { __u32 id; __u32 padding; union { __aligned_u64 flags; __aligned_u64 values; __u32
+debounce_period_us; }; }` was opaque words (X18 listed "an unnamed member" among what makes a record no plain data), so
+`attr.id` was "has no member 'id'". Now bindgen links each anonymous member to its record (`record.Anon`, from the
+unnamed RecordDecl clang lists before the implicit FieldDecl), flattens the members C reaches by name - an anonymous
+struct's own, recursively - and asks clang, in the probe that already gives sizes, each one's offset, size and alignment
+(`__builtin_offsetof`, `sizeof`/`__alignof__` of `((S *)0)->m`). The struct is plain data when each member has a field's
+form and laying them at those offsets, with the bytes between them as opaque words (`c_gapOFFSET`, the widest word the
+offset and length allow), gives C's size and alignment; else it stays opaque words as before. The members of an anonymous
+struct are read and written as the struct's own, at C's offsets.
+
+Decided: an anonymous union's members are not fields. olang has no union and no type punning (T36): two fields over one
+storage of different types would be exactly the overlapping accesses T36 rules out (and TBAA relies on, across C
+inlined by LTO). So the union's bytes are held for C (opaque words) and the members around it are the struct's; reading
+or writing `flags` or `debounce_period_us` from olang needs a design (a question for the user). Tests: tests/canon.olang
+(an anonymous union between named members, an anonymous struct holding another, written from olang and read by C and
+back, sizes against C's; gpio_v2_line_attribute's id and padding).
+
+## 2026-11-23: an array's method picked by element type; Permutations (mine; wt-e73finds)
+
+Two findings from a research session using olang (oagent e73).
+
+**`Array<String>["a", "b"].Join(" ")` was refused** with E12 "expected Array<String&>&, found Array<String>". The
+prelude declares `Join` twice, on `Array<String&>&` and on `Array<String>&`, and M19 says an array receiver is
+identified by its element type. But method lookup (generic.olang `MethodOf`) walks the methods of one receiver key -
+every array shares `ArrayKey` - and `recvApplies`, which filters them by instance, answered "applies" for anything not
+a named generic type, so the first declared `Join` (the `String&` one) won for every array. `Vec<String>.Join` worked
+only because Vec is a named instance. Fixed in `recvApplies`: for an array, the receiver's element type is compared
+with the call's (`Same` where the receiver names one type, `Matches` where it is written with variables), and M21's
+precedence then picks the exact one. `Join` is the only prelude method overloaded by an array's element type; the
+others are written over `Array<T>`. Tests: std/prelude/tests/array.olang (owned and borrowed text arrays, a literal, a
+`Vec`'s `ToArray`, `Array<String>&` and `mut Array<String>&` parameters, baked while compiling as K2).
+
+**Permutations.** R23a refuses `fn nextPerm(a mut Array<I64>&) Bool` (an out-parameter beside a flag) and the `? E`
+form makes "no more" an error the caller has to catch per step, so the user hand-inlined the loop. Decided (mine): `fn
+(a mut Array<T>&) Permutations() PermutationIter<T>`, a walk (`for p in a.Permutations()`) that rearranges the array
+itself into each arrangement in lexicographic order by `<` (C++'s next_permutation), each step a read-only view of it
+valid until the next. Considered: a copy per step (an allocation per step, a cost the loop does not show) and a
+working copy inside the iterator (a hidden O(n) allocation, and a copy of elements holding references into storage of
+the iterator's own, which G11 makes awkward); the in-place walk costs nothing the call does not say - it needs `mut`,
+so the rearranging is written at the use site. The first step sorts (Sort, by `<` as Argsort compares, so T needs
+only a Less); each later step is O(1) amortized, O(n) at worst; equal elements give no repeats (n!/(m1!...mk!)
+steps); the empty array gives one, empty, arrangement. After the last arrangement the step reverses the array back to
+ascending, so a full walk leaves it sorted; a walk stopped early leaves it where it stopped. Its helper
+`nextArrangement` fails with `Exhausted.End` rather than returning a Bool (R23a holds in std too). Tests: duplicates,
+empty, one element, 6! = 720, texts, an early stop, and the walk baked while compiling as at run time.
+
+## 2026-11-24: a conditional's arm, a try's call and a text in its reference's region built where the reference goes (D9i; mine; wt-copyonce)
+
+wt-argmove's entry left two shapes still made, then copied into the reference's scope: a conditional's value given to
+a reference and a call's result the plan places elsewhere. Shown first by IR (`h.texts.Push(s if c else $s)`: the text
+copied into the Vec's scope, then that copy copied there again) and by checks/fixtures/freeing/pushtexts.olang's peak
+address space (100 texts of 256 KB: 50 MB for each shape against 25 for argmove's two). Looking for where a call's
+result is placed elsewhere found three shapes, not one:
+
+- A conditional (`a if c else b`) promoted is now each arm promoted (`promotedCond`): the chosen arm goes through
+  promote as a value of its own, so a fresh one (a text, a call's result, a fill...) is built in place and anything
+  else is copied there once - as before, when the conditional's value was copied once.
+- A try around a call (`try f()`, `f()!`) was the commonest "call placed elsewhere": the call already passed the
+  reference's scope for its result, but freshInPlace saw a Try, not a Call. A try whose clauses give no default is now
+  taken as its call (`freshCall`). One with a default (`catch default ""`) still copies: the default's value is no
+  fresh storage, and the slot would hold it uncopied.
+- A text stored in a field early freeing gives a region (O8d, `h.last = $s`) was built in the region and copied into the
+  same region again. argmove kept every region out; a text whose site the plan already builds in the reference's own
+  region (`Built` equal, a Region) is now taken: it is a fresh allocation, so the word before it names the region, as
+  release reads it. A call's result in a region stays copied (`h.last = made(s)`): what a callee hands back may be a
+  view into storage of its own that does not start where the region's word is (a `Trim()` of its own text), and
+  `__olang_region_release` reads that word - so that one needs a fact about the callee (hands back the start of an
+  allocation) that nothing records yet.
+
+Lowering only; the evaluator copies every time and agrees (tests/freshref.olang, run and under OLANG_EVALUATE=1).
+Measured: pushtexts' two new shapes 50 -> 25 MB each (its expected output now four "once"s); the cold -quick self-build
+(same tree, master's compiler against this one, two runs each) lower+emit 2742 -> 2688 MB, the compile phase's peak
+2760 -> 2702 MB. Fixed point holds.
+Found along the way: the goldens left stale by wt-homecimp (compiler/load's layout, std/time's line in diag.txt,
+canon's and cshare's runs) captured again; checks' taskvals "grew by 25 MB" fails on master's compiler in this container
+too, not from this change.
+
+## 2026-11-23: a spawn's target local declared outside its loop lets go of its old value at the spawn (O8d condition 3, P1g, P2, O8b; mine; wt-spawnrelease)
+
+review12's F3: `r Vec<String>` declared before a loop, `join: spawn r = build(i)` each turn, never released its previous
+value - ~9 KB a turn, 1.8 GB at 200,000 turns - while `-memory -check` reported no keep. The store into a target is
+the task's (P1g), and the free pass recorded the target's own place as keeping (condition 3) through `ownLocal`, but a
+local given values only by spawns was no owner local: there was no place, no let-go and no store, so the report counted
+nothing. Both halves were fixed the same way: the target became what an assignment's target is.
+
+**Named.** A local declared outside a loop the spawn is in is an owner local (`findStmt`, the loops around each
+declaration counted as findCands walks), and the spawn gives it the task's result as an assignment would - `give`,
+`store`, and the place's let-go at the spawn (`walker.spawnLets`). Where it keeps, `-memory` names the row; a target
+that is not a local was already named at the growth of what it holds.
+
+**Released.** The let-go of a target's old value cannot run on the task's thread (the value is the spawner's, in its
+scope's kids list since the last wait - condition 3's reason), but it can run on the spawner's, at the spawn, before
+the task starts: nothing but the task writes the target until the wait (reading it before is a data race, P8b). That
+is sound where (`free.SpawnLets`):
+- every task into it writes it - one failing into its join leaves the target unwritten (P4d), and the code after a
+  clause that leaves (`continue`) may read the old value; a clause's default that could be existing storage (a capture,
+  a global, anything allocating - `plainDefault`) is excluded as well, `catch default Vec<String>()` is not;
+- spawns alone give it values after its declaration (an assignment is the ordinary owner path, which releases by
+  anchors only - the handle below would go stale);
+- its own join's tasks reach none of the spawner's storage: the spawn's let-goes are judged as a join's code's
+  (`spawnGoes` beside `joinGoes`, keeping where `joinReach` or `taskReach` says), but not against `joinTargets` -
+  what the join's tasks build is not the old value, which an earlier wait handed over or the spawner made. A sibling
+  given the old value by value, a task given it by reference, a view of it in use across the spawn (condition 6), a
+  copy kept in a collection: each keeps or copies as for an assignment, measured below.
+Being an assignment's let-go, the place is decided as one: sole, each value is made for it in a region of its own at
+the call's site (writePlans, as `r = build(i)` gets). The first build of this put the task's result in a stand-in of
+the target's scope and released only its parts at the spawn (an owner kept, `ownerParts`): the Vec's buffer went,
+but its texts were slots in the stand-in's chunks, which the fold splices into the spawner's scope for good (their
+owner the stand-in's keeper, a forwarder `__olang_slot_release` passes over) - still ~2 KB a turn. A stand-in of a
+region cannot be folded either (`__olang_scope_merge` splices chunks into the region's header). So the region the
+spawner makes for the new value is handed to the task **whole**: `mir.Task.Fresh` marks the scope that is the site's
+region (kind 1 only - never a region a value already lives in, kind 2, which the spawner builds into too), emit passes
+it through `__olang_standin_or` (the region itself where the guard made one, a stand-in otherwise), the fold passes over
+a region, and the trampoline names the task's thread its maker (`__olang_region_adopt`), so that its storage goes back
+there when the spawner releases it (O8b, as the hand-off's kid regions do). The task alone builds into it until the
+wait. The evaluator needed nothing: it hands a task its scopes as they are and runs it at the wait.
+At the spawn, lowering (`lower.spawnLets`) releases the old value's region by its anchors (`Release`, the owner path of
+`releases`), and first - for a value that holds nothing, an empty result or a default, whose region no anchor names -
+the region by a handle kept beside the local (`Settle` of the previous spawn's region, then the handle given this
+one's); where the place is not sole at link time, the parts as an owner's that keeps (gap 22's `ownerParts`).
+
+**Measured.** The review's shape: flat (2 MB peak at 200,000 turns; master 911 MB). checks' freeing spawnlocal: that
+shape read past the wait, three targets in a join beside a task building its own with a copy kept every 1,000 turns, a
+clause default on failing turns, a target in an outer loop's body spawned in an inner loop - flat at 100,000 turns
+where master grows 909 MB; built, `-free late`, `-sanitize`, `-race` and the evaluator agree; with the keeping shapes on
+(a task failing into its join, a sibling given the old value by value, a view of it across the spawn) `-check` names each
+and the oracles agree. Probes not kept: a target given the task's own old value by value and by reference, a struct
+target (it frees as `g = Rec.Of(i)` does - both named as RCopied's gap), two targets of one call (kept: the destructured
+store is no value made for either), review12's a1-a9 and c1-c2 (unchanged under every oracle). Open: a `String` or array
+target keeps, named - a text built through a slot scope (the spawner's stack) and an array target written in place by
+T11b's copy in the trampoline need a design of their own.
+
+## 2026-11-24: the spawnrelease review - a builder's part released with its value's empty region, a guarded region's parent handed to a task (O8d, P1g; mine; wt-spawnrelease)
+
+A soundness review of the spawn release above, with probe programs: a sibling reading the old value by reference, a
+task given a reference into it, a view across the spawn, two targets of one spawn, a task handing back storage it was
+given, generic and struct targets, a String target built from the old one, a target in a nested loop - all keep or free
+correctly, `-memory -check` naming what keeps. Two findings.
+
+First, a struct target built by a builder, `fn Box.of(i I64) Box { return Box(build(i), i) }`, crashed the program -
+and so did the plain assignment `b = Box.of(i)` in a loop on master: the builder makes a region of its own for
+`build(i)`'s Vec (a part of the value, built where the result goes) as a kid of its result scope, which is the region
+the caller made for the value. The caller's settle (O8d: release the value's region at once where none of its anchors
+names it - the value holds nothing there) compared the anchors' region with its own region, found the kid instead,
+and dropped its region, kids and all: the Vec's buffer was gone while `b` held it. The spawn release reached the same
+crash by a second road: its settle of the old value dropped the old region with the kid, then the release by anchors
+dropped the kid again. The kid is now moved out to the region's parent before an empty region goes
+(`__olang_region_settle_in`, which walks up from the anchors' region to the kid of the settled one; the evaluator's
+`settle` does the same through `moveOut`), so the part is released with the value, by its anchors, as a sibling region
+built in the caller is - no leak of the emptied region, which is dropped. The evaluator had refused the same program
+("uses storage after the scope it was made in closed"), the same bug run as MIR.
+
+Second, the region handed to a task whole was marked by a static bit (`mir.Task.Fresh`), but in code outside the root's
+object the region's making is guarded by its place's decision (wholeprog 2.1): a place not decided sole leaves the
+handle at the region's parent - a caller's region where the target is the function's result - and that parent was
+handed to the task whole and named as the worker's, though the spawner may build there beside the task. The task now
+carries the guarding place (`FreshGuard`), read at the spawn, and `__olang_standin_or` makes a stand-in unless the
+region was made. Left as it is: two spawns into one target in one join (a loop of spawns inside the join) now crash
+where master stored one of the results - both store into the target unordered, a data race (P8b), whose behaviour is
+undefined; `-race` names it.
+
+Found beside it, not this branch's: checks' freeing `taskvals` grows ~25 MB on master too (its parts 2 and 16 together;
+transparent huge pages are `madvise` here, the measure is VmHWM). Since the channel's waits block on cancel's waiters
+(wt-chanwait), a plain `chan.Send`/`Recv` reaches cancel's global waiter table, so "a task reads a global" (condition
+3's `taskReach`); that makes every lambda of the program a task root, the prelude's sort lambda among them
+(std/prelude/array.olang, `fn(i I64, j I64) Bool { return try less(a[i], a[j]) }`, a call through a function value),
+which lets go of any place - every place keeps. Left to the condition 3 narrowing (wt-cond3): a lambda need be a root
+only where a task can reach it, and a task calling through a function value already keeps everything (`taskAll`).
+
+## 2026-11-24: oann's pair-dot slices measured against O44 - already hoisted, nothing to change (O44; mine; wt-slicehoist)
+
+oann's BF16 pair-dot kernel (kernels/gemm.olang pairTile, eaa9b08) reported that slices built in the depth loop at
+`i0 * kp + 2 * q + i * kp` kept their bounds checks in the loop (29-31 GMAC/s against the shipped form's ~35), and it
+moved to row and strip slices taken once per tile. Rebuilt here: that form written back into pairTile (`for q in range
+kp / 2`, `tb[j0 * kp + 2 * q * 16 * nv : ...]`, `ta[i0 * kp + 2 * q + i * kp : ... + 2]` under the comptime fors) is
+versioned by O44 on master - every copy of both spans proven, only `bs[v * 32 : v * 32 + 32]` (a base the loop declares)
+left checked, which LLVM folds since its length is a constant 64 - and bench/bf16gemm's pair-dot column is the same
+for both forms within noise, default target and `-target znver4` (e.g. 512^3 36.0-37.5 vs 38.0, 128 x 784 x 128
+31-33 vs 28-34 GMAC/s); standalone repros of the shape time the same too. So no codegen change: the check is
+per construction and already leaves the loop wherever O44's conditions hold. Where a form does keep it, the usual
+cause is one of those conditions - a bound through a local the loop assigns (a running offset `o += 2` rather than
+the counter), a call or a non-scalar store in the loop - which the kernel's shape should avoid, as the shipped one does.
+## Triage of three findings on master (wt-evaltriage, 2026-11-24)
+
+The std/time diag golden, the evaluator runs of tests/canon, tests/cshare and std/time, and checks' freeing `pushtexts`
+were reported failing; on master after ad0147dbe none reproduces. The golden was recaptured by d4961ffef (a re-capture
+changes nothing now); `evaldiff` and `interp@` say "same" for the three files, and std/time's TZ test sets TZ itself
+(`setenv`), so it passes under any ambient TZ (tried Asia/Tokyo, Europe/Stockholm); pushtexts prints
+`104857600 once once once once` on three runs under its 4 GB `ulimit -v`. No code changed.
+
+## 2026-11-24: freeing gaps 17 and 19 re-checked - open shapes found, fixtures name them (O8f, B18a; mine; wt-gaps1719)
+
+plan.md listed gaps 17 and 19 as "unverified, no repro". Programs of shapes beside the closed ones, measured by peak
+resident set at two sizes and built with `-memory -check`, found both still open in places. Gap 17: a struct holding a
+Map by value, built by its constructor from a local and stored into an array element, keeps the old Map (100 MB at
+20,000 turns): the constructor's value is a call's value copied, and a copy holding a Map is untracked - gaps.olang's
+literal shape by another route. And an `Array<Vec<Map<String, I64>>>` element, flat on its own, keeps beside a Map of
+the same Maps whose values Put replaces - its Maps become an owner in a one-region place, the places being per type
+(191 MB at 200,000 turns); the per-instance places decided 2026-11-23 should close it. -memory -check names both
+(checks' freeing gaps17, gaps17b, asserted as gaps.olang is). Gap 19: a returned local landing in an element keeps
+storage in the element's scope each call where it is text (~29 B a call, gap 19's original symptom), text reassigned
+before the return (~450 B), or one of two Vec locals returned by a conditional (~1 KB) - `Plan.RetFrame` covers a
+single Vec local only - and -memory -check reports all of it freed, so the check is not yet a proof here (gaps19,
+asserted over 8 MB). -sanitize, -free late and the evaluator agree on every shape: nothing is freed too early. Reported
+to the session that owns scope.olang/free.olang/lower.olang; no compiler code changed. docs/freeing.md's log has the
+shapes tried that free.
+
+## 2026-11-24: condition 3 for C, narrowed (O8d; mine; wt-cond3)
+
+The compiler's own build freed nothing early: `-memory` on compiler/olang.olang kept all 999 places, 389 of them
+reported "C is given a function value, which it may call from a thread of its own". The value was os.RunOnStack's
+lambda (`olang.olang`'s `drive`, parse's deep recursion): `__olang_run_on_stack` is the runtime's own, runs the function
+on a thread with a big stack while the call waits, and nothing else runs - the call `f()` would be. free.olang set `cAt`
+for any foreign call given a function value, and one such call anywhere live kept every place of the program.
+
+What changed, in free.olang:
+
+- **os.RunOnStack is a call** (`syncCall`): the extern's function argument is judged as a call through it with no
+  arguments - through RunOnStack's parameter `f`, so each caller's lambda composes into the caller (letsVia), as
+  `apply(xs, fn...)` does. A region released on that thread goes home through the per-thread return lists
+  (wt-taskhandoff), so nothing else is needed at run time.
+- **C's export fns are tasks' code** (`cRoots`): a C function given an export fn (X13), a `-library` build (X14), or C of
+  the program's own that may name one (X9, X21) may call those export fns from a thread of C's, beside anything and
+  with no join to wait for - so each export fn C may call (`exports`) is a task root: one reaching a global, or calling
+  through a function value, an `any` or code not checked, keeps every place (no join bounds when it runs, so every
+  let-go of the program may race it); else what its code lets go of on storage it did not build keeps, as a task's.
+  What else C could reach of the program's storage it reaches through a reference the program gave it, which keeps by
+  condition 2 as any reference given to C does. A function value given C that is not an export fn - only the runtime's
+  own externs take one (X13 refuses the rest) - keeps every place as before (`cOpaque`). `-library` and C of the
+  program's own had kept every place only on paper: the implementation set `cThreads` only for a value handed to C, and
+  kept every place where an export fn was callable at all (`f.exports.Len() > 0`); both now go through cRoots.
+- **A lambda's calls through what it captured** (`capVia`, letsVia's bit `CapBit`): std's `sortByPositions` sorts by
+  `sortMergeBuffered(p, fn(i, j) { return try less(a[i], a[j]) })` - a call through the captured parameter `less`,
+  which the walks did not follow, so the lambda, sortByPositions, every Sort and every caller of a Sort let go of
+  anything; os.ReadDir sorts, so fix's builder and checker tasks did. A call through a Capture local of function type the
+  lambda never assigns is now recorded by the local; where the lambda is written as an argument (letsThrough), the
+  maker composes it by what it captured there: its own parameter (letsVia) or capture (capVia again), never assigned;
+  anything else, and the lambda met any other way (viaCall), lets go of anything.
+- **Task roots**: taskKeeps took every function named as a value, and every lambda where a task reads a global, as roots
+  of the tasks' code. A function value runs in a task only where the tasks' code calls through it, and the walks judge
+  each such call - as the bodies it is (asRecord, letsThrough: an edge the reach follows), through a parameter or a
+  capture (judged by the callers, which are reached too), or as letting go of anything (goAll) - so neither is a root
+  any more. A body reached that lets go through its parameters, or a final walk's let-go through one (`CalleeVia`,
+  `CalleeViaGiven`), is judged by its callers; a root's own still keeps everything. Kept: every destructor, Str, Eq and
+  Hash, which run where no call is written.
+
+Tried first and dropped: narrowing the named and lambda roots by type - the parameter counts of the function values a
+global's type or a spawn's arguments may hold (a types.FuncArities walk). Sound, but the compiler's `cells.Builder`
+global holds `buildCell`, which builds a whole cell, so it stayed a root letting go of anything; the argument above
+makes the roots unnecessary instead.
+
+Cases: o8dcback (an export fn given qsort, a place freed elsewhere), o8dcbackglobal (the export fn writes a global:
+every place keeps), o8drunonstack, o8dcapturevia (tasks sorting through a captured parameter, main's place frees),
+o8dcapturekeeps (the lambda given through the capture lets go of a Log's text: every Log's place keeps).
+
+Measured on the self-build (`build -memory compiler/olang.olang`): 0 of 999 places free before, 0 of 1004 after; peak RSS of
+that build 2.69 GB both. The reason moved from C to the tasks: "a task reads a global, and the join's code lets go of it
+while the task may run" (397 rows) - `drive` runs the whole compiler in a join beside spin's ticker task, which reads
+spin's globals (Title, Frames, the atomics), and condition 3 keeps every let-go of a join's code where any task reads a
+global. With that join removed (a scratch build, not committed) 540 of the 1004 places free at once. Next: judge a
+join's reach by the globals its tasks read and the types their values reach, rather than every let-go of its code.
+
+Found by the suite once test builds froze less (they kept every place, as os.RunOnStack's lambda counted as C):
+tools/textjoin_migrate's and nulltest_migrate's tests crashed in `__olang_region_drop`, and so did the main build of
+textjoin_migrate on a Markdown file, on master too. `fence = "olang" if c else "other"`, a text local: free took each
+arm as constant data (made for the place), but lowering copies the conditional's value where the scope is - no region -
+so the next let-go released scope storage as a region. A conditional with an arm of constant text given a place whose
+text may change now keeps (`made`; case o8dcondconst). Also: the freeing scenario's taskvals, failing on master since
+wt-chanwait (chan's Send and Recv read cancel's global waiter table, so every lambda became a task root, std's sort lambda
+among them), passes: lambdas are no roots now, and the sort lambda's captured call is followed.
+
+## 2026-11-24: interp@array's "3 differ" was a stale stored run, and evaldiff now says so (B3e; mine; wt-arrayeval)
+
+The full verify failed interp@std/prelude/tests/array.olang: "built 11 ok, interpreted 14 ok, 3 differ", the three
+being e73finds' new Join and Permutations tests "not in the built run". Not a compiler or test-runner bug: built, the
+file runs all 14 (the verify log's own test@ run shows them); evaldiff's "built" side is compiler/goldens/run.txt,
+captured before those tests were added (recaptured meanwhile on master by wt-cond3's goldens). A test the
+stored run lacks is now reported as "not in the stored built run (compiler/goldens/run.txt is older than the test -
+make rungold)", so the next such failure names its remedy instead of reading as a lost test. The token and tree goldens
+(make tokgold, astgold) were recaptured too; every file changed since capture was changed by its committed edits.
+## 2026-11-24: a call's result in its reference's region and a try with a default built where the reference goes (D9i; mine; wt-copyonce2)
+
+wt-copyonce left two shapes copied twice. Both are lowering only (compiler/lower.olang); the evaluator copies every
+time and agrees (tests/freshref.olang, run and under OLANG_EVALUATE=1, and its baked `kept(4)`).
+
+- A try with a default given to a reference (`v.Push(try f() catch default "")`) was the try's value made, then copied
+  where the reference goes. `tryAt` - the try's lowering, given the promotion's site - now promotes its call and each
+  one-value default on their own (`defaultTry` picks such a try around a call), as `promotedCond` does for a
+  conditional's arms: the call's result built in place where it is fresh, the default copied there once.
+  pushtexts' new shape 50 -> 25 MB.
+- A call's result stored in a field early freeing gives a region (`h.last = copied(s)`): the plan passes the region for
+  the call's result already (free.redirect follows a promotion's call), but lowering copied it there again, since
+  `__olang_region_release` finds a region from the word before the value and a callee may hand back a view into
+  storage of its own that does not start there (a `Trim()` of a text it built). A function fact now says when it
+  cannot: `StartsAlloc`, derived while lowering per body as a least fixed point (a body being judged counts as not)
+  - every value it returns is a text, an array made or filled, a local declared with one and never given another
+  whole, a copy or a conversion of one (`String(out)` of `Array<Char>(n)`: StringBuilder.ToString, whose copy check
+  inserts and D9i may leave out - the local's own storage, a start either way), a conditional of two, or a call (a try
+  with no default around one) of a body it holds for; never a constant, a slice, a parameter's or a part's, nor an
+  extern's, a function value's or a constructor's. Where it holds, the view-free call's result the plan builds in the
+  region the reference is the value of is taken as is (`regionCall`); a region's part keeps the earlier rule. It is
+  read through no name (not one of G42's): what a module's IR read of another module's body is covered by the IR
+  record's key, the texts a module reaches, as D9h's view facts are. pushtexts' field shape (N holders, each keeping
+  one): 63 -> 25 MB.
+
+Left: `h.last = f()!` - the plan passes no region for a try's call (free.redirect stops at a Try), so it stays copied;
+that is free.olang's (OLang Cloud). Measured: the cold -quick self-build (same tree, master's compiler against this
+one, -quick builds of both, two runs each) lower+emit 2689/2688 -> 2695/2688 MB, compile phase 2704/2703 -> 2708/2702
+MB: the compiler has none of these shapes on a hot path. Fixed point holds.
+
+## 2026-11-24: freeing gap 19 - a returned text local and a copied choice's locals freed, the rest named (O8f, B18a; mine; wt-gap19)
+
+The fixture gaps19 (wt-gaps1719) had three shapes keeping storage in a receiving element's scope per call, all reported
+freed by -memory -check. Measured apart: `txt` (a text local returned) 32 bytes a call - the local's own 16-byte slot,
+made in the result scope (the slot scope an element of text gives its call) because `Plan.RetFrame` excluded every
+array value: the scope pass's `letMoved` set it only where the local was no `arenaValue`, and lowering's `retFrame`
+refused any array. A run-time array's slot is the pair naming its elements, which nothing can name apart from them
+(T11), and its elements are built where the result goes as a Vec's parts are (`fieldStor`, as a constructor's run-time
+array field already was), so both now admit it - a fixed array, whose slot is its elements, still goes where the result
+goes. 128 MB to flat at 4,000,000 calls (checks' freeing rettext, in `limited`).
+
+`pick` (`return a if c else b` over two Vec locals) ~1.1 KB a call: the scope pass moved both locals to the result
+scope (O26a: the return carries them), and lowering copied the choice there all the same (retOwns, copiesValue: a choice
+with a place read among its values is existing storage) - both locals and the copy kept. Where lowering surely copies -
+a conditional or a match, its value owning storage and sharing no reference (`ownsUnshared`), a body handing back no view
+(ViewResults), a place read among its values - the locals it reads whole are no longer carried to the result
+(`scope.dropCopied`), and `retOne` judges the value where it stands (the copy is what goes; the result scope still
+counted as built in). The locals are built in their block and closed with the frame: 48 bytes a call left, the copy's
+buffer. The first cut took any choice, and the compiler it built crashed building itself: `return w.held(p) if ... else
+w.storage(p)` is a choice of calls alone, which lowering hands back uncopied - its values built in the frame were read
+after it closed. `copiedChoice` now asks for a read among the values, as copiesValue does.
+
+`again` (a text local given a second value, then returned) ~420 bytes a call, and the copy above, are left - each
+needs a choice (docs/freeing.md 2.4, "Gap 19's open part"): the local's values are built each in a region of its own
+(its place is sole, O8d), made in the result scope, and the element's let-go puts back a slot, which text in a region is
+not; a return's copy is built in no part region, which the element's part let-go would find. -memory -check now names
+both, so it no longer calls them freed: `free.resultRegionGaps`, after the plans' regions are written, gives a row for a
+slot place's store of a call whose callee makes a region where its result goes (a site of its own, or a returned call
+given that scope, followed a few deep), and the walker's `unfollowed` one for a call whose callee copies the value it
+returns (`copiedRet`: a choice with a read among its values, or a read of anything but a local living where the result
+goes). checks' freeing gaps19 asserts both rows; -free late, -sanitize and the evaluator agree on every shape.
+
+## 2026-11-24: a view local of a mutable global's storage, judged by what its block calls (D9h; mine; wt-fieldborrow)
+
+Found by the OAgent phone app: a glyph lookup took 5 ms, 160x more than once worked around. `d := f.data` in a
+method on `f Font&` copied the whole array on every call where the program had a `mut` global of type `Font` - the
+receiver the global or a local alike (the finding's "global receiver" was the program having one). SPEC already had
+the local held as a view where nothing could tell (D9h); lowering's judgement of what a reference names
+(`heldReferent` -> `quietLife`) refused it wholesale as soon as a mutable global could be or reach the viewed storage,
+on the reading that "any call may write a mutable global". That is a sound over-approximation, not the rule: only
+something that can write a global can.
+
+Now `quietLife` and `windowFor` set `qGlobal` (the mutable globals that hit the view's storage, `globalHits`), and
+under it `quietCall` refuses only a call that may store into a global: a body by a new whole-program fact `D9h NAME`
+("none" or "writes", effects.Fact.WritesGlobals through everything it calls; decided for every body before any module's
+code is reused, only where the program has a mutable global - `DecideWrites`; read through the table, B3i), an extern
+but C's math functions and the runtime's own, a function value but one whose type promises `pure`; a helper is the
+language's own. Two writes that are no call are refused under it too: a local with a destructor declared in the block
+(`NeedsDrop`, run as it lets go) and an atomic or lane store or a `Drop` (`globalWrite`). Direct stores into a global's
+place were already unquiet (`quietStore`: a global's object is unknown). The statement-level `quiet()` (a view read
+where it stands) keeps its wholesale `mutStorage` refusal - nothing needed it.
+
+The effects fact `Allocates` still counts the copy (it does not replicate lowering's view-local judgement: `assert not
+Font.Sum.Allocates` stays false either way), so the proof is a run under a limited address space: checks' freeing
+`globalview` (an 8 MB array summed 50 times through `d := f.data` on a `mut` global receiver) runs under 14 MB, where it
+needed more than 20 before. tests/globalview.olang pins the meaning: a block calling something that writes the global
+holds the copy and does not see the write (run, and under OLANG_EVALUATE=1, which copies every time and agrees).
+
+Checked against B3i the same day (wt-writesfact): `D9h NAME` conforms - decided whole-program at the top (`DecideWrites`,
+beside `DecideBuilds`/`DecideExclusive`, on the effects they already found) and read by a module only through the table,
+its record keyed by the values read. It adds no recompilation: a module reading a body's fact reaches that body's text
+(an instance's code is the root's), so any edit flipping the fact already rebuilds it. Measured on a 3-module program
+(app holding a `mut` global of mid's type, mid's view block calling leaf, side unrelated), OLANG_FACTSTATS: leaf
+starting to write its global, dropping it, or only a comment in leaf - leaf and mid lowered, side reused, each alike;
+side edited - side alone. What does recompile more is the older mutable-globals fact (2026-11-21): leaf gaining a `mut`
+global of a type no global had (`Array<I64>`) lowered side and std/prelude's columns, text and vec too - every module
+whose views are judged against the globals' types. Cost on the cold self-build: `DecideWrites` 33 ms and 4 MB resident
+(of 3.2 GB peak).
+
+## 2026-11-24: freeing gap 19 closed, and a try's call built in a field's region (O8f, D9i; the design the coordinator gave; wt-gap19b)
+
+wt-gap19 left two shapes of gap 19 named by -memory -check (docs/freeing.md 2.4). Both are closed as decided:
+
+- (a) A text local given a second value before it is returned (`s := ...; s = s + "!"; return s`), its call's value
+  landing in an element of text. Each of its values is built in a region of its own made in the result scope, which
+  for an element of text is the slot scope the store gives its call - a record on the caller's stack. The region was
+  linked into that record's kids, so nothing ever closed it, and the slot's let-go (`__olang_slot_release`) did nothing
+  for text in a region. Now `__olang_region_make` makes a region asked of a slot scope a kid of the scope the slot scope
+  builds into (its tail), and marks it: its flag word holds 2. The part flag moved to bit 0 (a part region's flag is 1,
+  or its count shifted above bit 0, M19d), so the four places reading it test that bit; `__olang_region_make_part`
+  writes its flag over the mark, so a part region made in a slot scope is never released by a slot's let-go. A slot's
+  let-go of text in a marked region releases the region: a region made there holds that one value. `again` at 100k and
+  400k calls: 43.9 and 170.6 MB peak resident -> 1.7 MB both.
+- (b) The copy a return of a choice makes (`return a if c else b` over two Vec locals): lower's `retArrays` copied it
+  whole where the result goes, in no part region, so the element's part let-go found none. A PartsOnly result (no Copy
+  of its own) is now copied part by part as a store into its place builds it (`partsCopied` over the value's bytes):
+  each array in a part region of its own where its place is decided sole, else in the result scope as before. `pick`:
+  8.0 and 26.9 MB -> 1.7 MB both.
+
+Both rows of -memory -check went: `free.resultRegionGaps` (and `resultRegions`) are removed, and `copiedRet` holds no
+more for a PartsOnly value. gaps19 moved to checks' `limited` (flat under 8 MB, -memory -check clean, the same output
+built, under -free late, -sanitize and the evaluator).
+
+Also `h.last = f()!` (left by wt-copyonce2): `free.redirect` stopped at the Try, so the plan passed no region for the
+try's call and lowering copied its result into the field's region. A try whose clauses give no default is now followed
+to its call, as lower's `freshCall` takes it, and `regionCall` takes the result in place. pushtexts' seventh shape
+(N holders each keeping `built(s, true)!`): twice (57 MB) -> once.
+
+## 2026-11-24: a value result is never a view of what a `mut` reference names (D9h; mine; wt-vecclear)
+
+oagent found `taken := a.Outs; a.Outs.Clear(); return taken` in a `mut Ap&` method handing back a `Vec<Out>` whose
+elements were garbage once `Out` held a `String`: the length kept, the text released. The spec is clear (a copy of a
+`Vec` value is a `Vec` of its own, its elements copied as values), so this was a lowering bug, not an open question.
+Cause: D9h's result views (typed.ViewWalk.Settle, check's settleViews and lowering's resultViews) judged `taken`'s
+declaration copy a view of parameter `a`'s argument and left it out, its caller to copy the result where it keeps it.
+But the body changed what the view names between taking it and handing it back - Clear vacated every element, letting go
+of each `String`'s part region - so the caller's copy came too late. Without the `String` the bug was hidden only
+because vacating a plain element changed nothing the test read; `s.Outs = Vec<Out>()` replaced the buffer and left the
+old one alone. The eligibility of a parameter (ParamWritten) caught a by-value parameter assigned whole, never writes
+through a reference. Fix: `refRoots` gives no root for a writable reference - what a `mut` reference names is never
+handed back as a view, so the copy is made where it is taken. A reference read out of what a writable one names (a walk's
+read-only `w.v` behind `w mut Walk&`) still roots views (refsOf): the body cannot change its storage through the
+writable one. A first version refused those too, which left FromIter's entries copied and moved the freeing scenario's
+gaps.olang report. Decided against tracking whether the body writes through
+the reference after the view: a `mut` parameter is nearly always written, and the copy is the value's meaning anyway.
+Test: tests/handover.olang `Take` (run time, -sanitize) and a decided `assert takeKeeps()` the evaluator runs.
+
+## 2026-11-24: a reference parameter repointed at a new value is refused (S4e; the coordinator's decision; wt-mutparam)
+
+S4e refused a store to a parameter only when nothing read the parameter after it. The trap it left: `if not ok: p =
+S("fallback", ...)` followed by a read of `p` compiled, and the caller silently kept its old value; so did `p = S(...);
+p.xs.Push(1)`. Decided: pointing a reference parameter (or receiver) at a value built in the function is refused
+whatever reads follow. The boundary of "built here" is what the checker already knows: the assignment's value is a
+value, not a reference, so E12c gives it storage where it is given (`typed.Expr.Promote`, `freshStorage`) - a
+constructor call, a literal, any call returning a value. A call returning a reference, another reference, or a field
+reached through one is existing storage, and the repoint a cursor (S4a), still allowed. `typed.LostStores` records
+which of its stores repoint L at fresh storage (`Fresh`); `check.freshRepoints` says `FreshParamRepoint` for each and
+then leaves the parameter's lost-store reports out, so one mistake gives one error. The help names the three ways out:
+write the fields (`p.f = ...`), return the new value, or a local `t := S(...)` for a scratch value. S9g's loop names keep
+the read-after rule: a loop name is the body's own local, and a fresh value there is seen by the rest of the turn.
+
+The rule makes S4e's "write through a parameter repointed at the callee's own storage" clause unreachable for
+parameters (it still serves loop names). Tests invalidated and replaced: shared.olang's `paramRepointRead`,
+`paramRepointMaybe`, `paramRepointLoop` (each repointed at `ParamBox()`) gave way to cursor shapes - `p = other`, a
+call returning a reference, a linked-list walk `n = n.Next!`, the last also baked at compile time
+(`ParamNodeLastBaked`) so the evaluator agrees; checks/cases `lostparamwriterepoint` now names the new message, and
+`freshparamrepointread`, `freshparamrepointpush`, `freshparamrepointcall` hold the refused shapes. The evaluator needs
+nothing: the checker refuses before it runs. Nothing in the compiler or std was refused.
+
+## 2026-11-24: Windows as a target (B12f, X1, X11; mine; wt-windows)
+
+Asked for by the OAgent app, which needs a native Windows desktop build; modelled on Android (B12e). `-target
+x86_64-windows` (any of the four spellings mingw-w64 triples take) resolves to `x86_64-w64-windows-gnu`, `TargetOs`
+`"windows"`, x86-64 alone. It is cross-compiled from Linux with the build's own clang (no separate toolchain as the NDK
+is): mingw-w64's headers and import libraries from the distribution's `mingw-w64` package, linked by lld (`-fuse-ld=lld`,
+the linker that links LTO objects for COFF) and `-static`, so a program is one `.exe` needing only the system's DLLs.
+`build` names it `NAME.exe` (lld adds the extension; the driver now names the file it made). `test` and `run` run it
+under Wine (`env WINEDEBUG=-all wine64`), as qemu runs aarch64 programs.
+
+**The runtime.** As with bionic, a transformation of the filled x86-64 runtime rather than a condition of Fill's (the
+seed fills runtime.ll itself and must not meet anything new): std/runtime/windows.ll is appended and each function it
+defines replaces the definition and declarations of that name in runtime.ll (runtime.Windows). It gives mmap and its
+family over VirtualAlloc (a writable mapping asked to charge nothing, MAP_NORESERVE, is refused - Windows has no lazy
+commit - so the slot range falls back to its strict mode: reserved, each slot committed as carved; MADV_DONTNEED
+decommits and commits again so a reused slot reads zero), sysconf's three names, getrlimit, pthread's threads (a
+trampoline over CreateThread, the stack reserved not committed), mutexes, condition variables and read-write locks over
+SRW locks and condition variables, clock_gettime and nanosleep, an exception filter for os.OnCrash, and the runtime's own
+OS functions (a file's facts by `_stat64`, `_fullpath`, `_mktemp`+`_mkdir`, the error classes by msvcrt's numbers).
+glibc's spellings become msvcrt's by text: errno through `_errno`, stderr/stdout through `__acrt_iob_func`, setjmp as
+`_setjmp(buf, NULL)` (no frame: longjmp restores registers alone, no SEH unwind through code that has no unwind tables),
+the printf family and strtod as mingw-w64's C99 ones (msvcrt prints three exponent digits), aligned_alloc's chunk given
+back by `_aligned_free`. A Windows facts row (FactWin) gives msvcrt's 256-byte jmp_buf and mingw's `d_name` offset.
+The compiler's own generated code changes the same three things for Windows (emit's `jmpBuf`, `setjmpCall`,
+`stderrLoad`).
+
+**Found along the way.** (1) The 16-bit float conversions LLVM calls where the CPU has none (`__extendhfsf2`,
+`__truncsfhf2`, `__truncdfhf2`, `__truncsfbf2`, `__truncdfbf2`) are broken against clang 18 in mingw-w64's GCC 13
+libgcc - a plain C program converting a half gets garbage - which showed as F16/BF16 rendering 17 digits and `F16.Exp`
+wrong. The runtime has its own, on the bits alone with ties to even (the double ones round once, from the double),
+kept through LTO by `@llvm.used` (LTO sees no call: code generation makes them after it; `-Wl,-u` did not keep them).
+(2) msvcrt's descriptors are in text mode: `\n` written as `\r\n` - the standard streams are set binary by a global
+constructor and every file os opens is opened `O_BINARY`. (3) A `weak_odr` definition is a COFF weak external without a
+comdat, and two objects holding one (the location strings, B3l) collide as `.weak.NAME.default`: on Windows each is put
+in a comdat of its own. (4) Bindgen read every `long` as `I64`; Windows is LLP64, so on a Windows target `long` is `I32`
+(`timespec.tv_nsec`, `lseek`'s result) - std's two stores of a nanosecond count convert with `I32(...)`, which widens
+back on Linux. (5) mingw-w64's headers write `__attribute__((cdecl))` in every function type, which bindgen now reads
+past. (6) The C ABI for Windows (cabi, arch "x86_64-windows"): a struct of 1, 2, 4 or 8 bytes as an integer, any other
+by a pointer to a copy or through sret; no extension of narrow integers but a Bool's.
+
+**pthread.h.** winpthreads' `pthread_mutex_t` is an `intptr_t` that must start as -1 (zero crashes), and a typedef of a
+number has no olang name (X1), so std's lock fields could not be declared from it. Rather than give sync, chan and cancel
+a second form, a C import of `pthread.h` in a Windows build reads the runtime's own header,
+std/runtime/windows/pthread.h (each lock a struct of one word, zero when ready), which declares exactly what windows.ll
+defines; winpthreads is not linked. A read-write lock is exclusive for readers too (unlocking does not say which way it
+was held) - correct, less concurrent; recorded in docs/windows.md.
+
+**std.** The changes are `if TargetOs == "windows"` branches (S8b) and one top-level conditional import (B9): the prelude's
+and io's read and write (msvcrt's count is an unsigned int), io's test pipe (`_pipe`); os's POSIX imports (sys/wait.h,
+poll.h, sys/mman.h, sys/eventfd.h, signal.h, sys/stat.h) only off Windows, with Process over the runtime's CreateProcess
+(arguments quoted as msvcrt takes a command line apart; the process handle kept so the id names it until waited for;
+Kill is TerminateProcess with 137), WaitUntil napping as where Linux lacks pidfd_open, the memory file a temporary file
+deleted on close, `_lseeki64`, mkdir with one argument, remove falling to rmdir for a directory, rename and link over
+MoveFileEx and CreateHardLink (msvcrt's rename will not replace), TEMP for MkTemp, ExecInPlace running the program and
+exiting with its status, ReadLink failing; time's LocalOffset from `_localtime64` and `_mkgmtime64` (msvcrt's `%z` is a
+name). Not ported: net, tls, zmtp (Winsock), prop (fork), ffi (libffi).
+
+**Tests.** Under Wine: every test of the corpus, std and the prelude passes but the ten WINDOWS_SKIP names (makefile,
+docs/windows.md, each with its reason); tests/shared's `extern fn write` declares msvcrt's prototype on Windows, and its
+TargetOs assertion admits `"windows"`. The checks' cases built for Windows (`CHECKS_TARGET=x86_64-windows`) all pass
+but nine (checks.olang `WindowsSkip`: glibc's own - fopencookie, getuid, bits/waitstatus.h, /proc - mingw-w64's inline
+printf family, std/net). That run found the cross run of a run case broken for every target: checks ran another
+machine's program as `olang FLAGS FILE`, scripting mode, which B12a refuses for another machine - it is `olang run` now.
+Programs reserve an 8MB stack (`-Wl,--stack`), as Linux gives, for the main thread and every new one; mprotect's
+PROT_NONE closes pages keeping what they hold (VirtualProtect), as the scope sanitizer would need - though `-sanitize`,
+`-race` and `-profile` are not built for Windows yet (their signals, ThreadSanitizer and the sampler's timers). examples/windows
+(a window, its message loop and window procedure as an export fn, OpenGL through WGL, the clipboard) passes its `-check`
+under Wine on Xvfb: the window made, a frame drawn and a pixel read back green, a clipboard round trip, the window closed.
+Codegen for the other targets is unchanged (every change is keyed on the target's OS; `abiArch` is the arch elsewhere).
+
+## 2026-11-24: sockets and TLS on Windows (B12f; mine; wt-windows)
+
+The OAgent desktop app needs HTTPS to model APIs, so std's net and tls had to build for Windows.
+
+**net over Winsock.** mingw-w64 has no `sys/socket.h`, `netdb.h` or `poll.h`, and a C import of `winsock2.h` pulls in
+the whole of `windows.h`, whose COM declarations bindgen cannot all give a form (a struct field named `Number`, a
+function pointer returning a pointer). So net declares the ws2_32 calls it makes by hand in a top-level `if TargetOs ==
+"windows"` branch (B9), and the calls that differ - socket, bind, listen, accept, connect, recv, send and their
+datagram forms, the names, setsockopt, shutdown, the timeouts, poll, getaddrinfo's walk, the error and the close - are
+`sys*` functions defined once in each branch; the rest of net is shared. A SOCKET is kept in the I32 descriptor field
+(Windows keeps handle values within 32 bits for 32-bit programs), INVALID_SOCKET read as -1. Winsock's constants differ
+(AF_INET6 23, SOL_SOCKET 0xFFFF, SO_RCVTIMEO 0x1006, IPV6_V6ONLY 27); the timeouts are a DWORD of milliseconds;
+Windows' ADDRINFOA has the name before the address; WSAPoll takes POLLRDNORM | POLLRDBAND for "readable"; WSAGetLastError's
+codes (WSAECONNREFUSED, WSAEADDRINUSE, ...) map onto the X6 classes raise already reads, and getaddrinfo's Winsock answers
+(WSAHOST_NOT_FOUND, WSATRY_AGAIN, ...) onto UnknownHost and Unreachable. WSAStartup is called for each socket and lookup
+rather than once at start: it counts its callers, needs no lock that way, and leaves programs that use no sockets
+without the call; the process's end gives it back. SO_REUSEADDR is not set on Windows - there it lets a second socket
+bind a port in use (net's own test of InUse caught it under Wine), and Windows lets an address be listened at again
+without it. zmtp needed nothing more. checks' m9builderold case (std/net) builds for Windows again.
+
+**tls over Schannel.** OpenSSL has no mingw-w64 package here, and building and shipping it with each program is the
+largest route; Schannel is the system's own TLS, nothing to install beside the program, and Wine implements it (over
+GnuTLS), so the test runs. Decided: Schannel through SSPI (secur32) and crypt32 for the checks. The client asks for
+SCHANNEL_CRED version 4 with manual validation, so every check is tls's own, as with OpenSSL: the chain is built by
+CertGetCertificateChain from the certificates the server sent, and CertVerifyCertificateChainPolicy's SSL policy checks
+the root, the dates, the usage and the host's name; a `ca` file is read (PEM, std/base64) into the chain's store and the
+chain must end at one of its certificates - then an unknown root is no failure, but Windows' own roots never count, as
+OpenSSL's `ca` file replaces its default paths. A pin compares std/sha256's digest of the certificate's DER form.
+DialToLearn checks nothing. The handshake loop, records (EncryptMessage/DecryptMessage with their header and trailer,
+data kept across reads, EXTRA bytes kept for the next record), SEC_I_RENEGOTIATE (TLS 1.3's messages after the
+handshake), close_notify in the destructor (ApplyControlToken) are written in tls.
+
+SSPI's structures hold pointers to the caller's buffers, and olang has no address-of (E5); X22 passes an array's storage
+only as an argument. Rather than a runtime helper per SSPI call, tls builds each SecBuffer and SecBufferDesc as bytes and
+writes in it the address of an array it holds, which memcpy hands back as its result (an extern call's argument is kept,
+so the array stays alive across the call, docs/memory.md 2.6); pointers C hands back (a token, the certificate, a chain's
+elements) are copied out by memcpy. The session runs over a duplicate of net.Conn's socket (WSADuplicateSocketW), as the
+Linux form runs over a `dup`: a unique net.Conn cannot be held in tls.Conn (T13b).
+
+Schannel's session is state each read changes (records half-received, plaintext not yet read), so `Read` and `Write`
+take a `mut Conn&` - on every target, since the API is one; OpenSSL's state was simply out of olang's sight. The Linux
+form is otherwise unchanged: its OpenSSL calls moved into the other branch, the pin comparison shared (`sameDigest`).
+
+**Tests.** std/net (8), std/zmtp (2) and std/tls (2) pass under Wine; WINDOWS_SKIP loses them. std/tls's test needs the
+host's `openssl` to make a certificate and serve it: under Wine a Windows program starts it with Wine's `start /unix`,
+which neither waits for a program of the host's nor passes back its status, so the test writes a script that goes to
+the test's directory and writes its status, and waits for that. An HTTPS GET to a public host works from the Windows
+build under Wine, the chain checked against the host's roots.
+
+
+## 2026-11-24: condition 3 by the globals a join's tasks reach (O8f; mine; wt-joinreach)
+
+After wt-cond3 the compiler's own build still froze nothing early: `drive` runs the whole compiler inside a join beside
+spin's ticker task (`spawn spin.Run()`), the ticker reads spin's globals, and condition 3 kept every let-go of a join's
+code wherever any task of the program read any global (`taskReach`, one flag for the program) - 397 rows. Scratch
+build without that join: 540 of 1004 places freed.
+
+The rule now (free.olang `joinReached`, `globReach`; SPEC O8d condition 3): a let-go in join J's code keeps for a
+global only where a task J itself spawns - the bodies its spawns call, recorded by the final walk as `joinTasks`, and
+all they call, make as lambdas or give a slot (`taskBodies`, over the scope pass's callees and effects' calls) - reads
+or stores into a global that may reach the place. effects.olang now records, per body, the globals it reads or stores
+into where they count as ReadsGlobals/RefGlobals/WritesGlobals (`GlobalsOf`, `GlobalAt`). What a global reaches is
+judged by type, as places are keyed by type: its own place; a field's or an element's place whose container type a
+value of the global holds, by value or through a reference (`reachTys`); any place whose value holds, by value, a
+type a reference in the global names (`refTys`, `holdsRefTy` - an owner local, another global, a field holding such a
+value); and every place where the global's type holds a function value, an `any`, a type variable or a type with no
+body. A global that is not `mut` and whose initializer, with all it calls, reaches no global but itself and calls
+through nothing (`initClean`, `onlyGlobal` - the initializer's own store into it is not counted) refers only to static
+data or to what its initializer built, which no other place holds: where its type holds no writable reference nothing
+can change or let go of what it refers to, so it reaches nothing; with a writable reference, only the containers (a
+write through it lets go of a field's place of a type it holds). Why per join and not per program: a let-go in J's code
+runs while J's tasks run; a nested join's tasks run only during that join's code, and a let-go there is recorded for
+every join around it (`go`), so it is judged against each; a task's own let-goes stay `taskLets`' as before.
+
+Tried first: the rule over every task of the program (one place set). It freed only 41 places - other joins' tasks
+(the build's workers) read globals reaching most types; judging each join by its own tasks is what the brief asked
+and what makes drive's join free. Also found: the initializer of every global stores into it and reads it, so
+effects' flags called every initializer unclean - `initClean` reads the globals it reaches instead.
+
+Cases: o8fjoinglobalfree (a ticker reading `Quit` and a text `Title`; main's `l.last` frees at once - kept on master),
+o8fjoinglobalkeeps (the ticker reads a global Log; every Log's `last` keeps, naming "a task reads a global that may
+reach it"). A scratch case with a `String?&` global read by the ticker kept a Box's Log field and its text, as it
+must. Measured on the self-build (`build -memory compiler/olang.olang`): 0 of 1001 places freed at once before, 538 of
+1007 after; peak RSS of that build 2.71 GB before (master's compiler), 2.60 GB after (the compiler built by itself).
+The remaining keeps are views and references kept (126 rows), instances with destructors to run (30) and the rest of
+the -memory report's usual reasons; no let-go keeps for a task's global any more.
+
+Not merged yet: with drive's join freeing, the compiler built by itself crashes in `olang test` of 15 compiler files
+(compiler/needs.olang, lsp, check, ...; -sanitize: "use after scope closed" in Checker.ExprBodyIn). Master's own
+free.olang does the same with drive's join removed by hand (539 places freed), so the bug is an older early-freeing
+one this change exposes, not condition 3's. A bisect over the decisions (each place kept in turn) names one place:
+keeping `Map<I64, mir.ScopeRef>`'s field 2 (`buckets`; lower.olang's `fieldStor` and `regionPar`, let go of by
+Map.Put's first buckets and rehash) alone makes the tests pass. To fix before merging.
+
+## 2026-11-24: a D9h view handed back while the body changes or lets go of what it names (D9h, O8f; mine; wt-joinreach)
+
+The crash above was not in the freeing analysis's places but in D9h. The trace under `-sanitize -debug` stops in
+Checker.ExprBodyIn copying `onlyFixed`'s result, a `Map<NameId, I64>`: `onlyFixed` saves `c.fixedOut`, gives it a new
+map, `defer: c.fixedOut = saved`, and `return c.fixedOut`. Check had recorded the body as handing back a view of its
+receiver's storage (ViewResults), so the return handed `c.fixedOut` back uncopied for the caller to copy - and the
+deferred assignment then ran, letting go of that map's parts (its Vec and Map places are sole), before the caller
+copied what the view named. The same holds without a defer: `r := c.out` then `c.out = Vec<I64>()` (or a growth, or
+`c.out[0] = 99`) then `return r` - `Settle` counted `r` a local handed back holding views of the parameter, so its copy
+was left out though the body changed the storage it viewed; a scratch program printed `99 99` where `1 99` is right
+(an element written after the copy), built and interpreted alike, so it was a meaning bug before it was a freeing one,
+and master's compiler has it too. The bisect's `Map<I64, mir.ScopeRef>.buckets` was a layout accident: keeping it moved
+what the released chunks held. Joinreach only exposed it, by freeing the checker's places for the first time.
+
+Fix, at D9h's two judgements, as SPEC's "where nothing could tell" already required, both in typed.olang so check and
+lowering decide alike: a body with deferred code or a destructor to run as it returns (a Defer, ErrDefer or Drop block,
+a local of a type needing a drop) hands back no view (`NothingAfter`, read by check's settleViews, so ViewResults, the
+free pass, the scope pass and lowering all see the same zero); and a local handed back holding views - a constructor's
+field too - holds views only of by-value parameters holding no reference that the body never writes (`StillParams`,
+the mask both callers pass `Settle`). What a reference parameter names can change under any name for it - a write
+through it, another parameter or a global naming the same storage - while a by-value parameter's storage is the
+callee's own by meaning (D9b: where the caller lends it in place, nothing may change it during the call).
+
+Tried first and replaced: banning such locals in lowering alone, by quietLife over the whole body (`stillWhile`, with
+part stores into the body's own locals quiet). A ban check does not see is a second answer to one question - check's
+CtorViews, which the scope pass places a constructor's instance by, would still say a banned field views its argument
+while lowering copies it - so the rule now has one answer, in typed.olang. A constructor's field viewing a writable reference parameter that a later field's initializer grows was a live
+case of the same bug (scratch, now in d9hstillret: -free late printed the right sum by luck, -sanitize and the evaluator
+stopped on the freed buffer). Also fixed on the way: `PartsLet` put -1 (a type with no place) into its list, which
+walkBufs then indexed - an out-of-range read a -debug compiler stops on (master's too).
+
+Case d9hstillret: a field replaced and an element written after the local took it, a deferred restore of a Map, a write
+through a second reference to the same storage, a by-value parameter written, a constructor field grown by a later
+initializer; under -sanitize, baked and decided by the evaluator.
+
+The second crash (D16d, scope.olang). After the rebase on master the compiler built by itself still crashed, in `olang
+test` of cells (and, with the lowering-only ban, of prompt, jupyter and notebook), always in lowering's viewWalk lambda
+`fn(id) { return lw.ViewsOf(id) }`: its environment pointer read back as -1, the storage refilled by a Map's
+`Array<I64>(n, -1)`. A bisect over the freeing decisions named `Map<I64, mir.ScopeRef>.buckets` again (keeping it moved
+what reused the storage), but the program alone shows it, with early freeing off: `lw := ln.L` (a reference read out of
+the receiver's field, its scope derived from the receiver's, O23a) captured by a lambda returned in a struct - `-free
+late -sanitize` and the evaluator both stop on the call in the caller. scope.fnVal found the lambda's home in that
+derived scope, judged the value to live there (so the return was allowed), but built it with `home if home.Runs() else
+s.here()` - in the block it was made in, which closed at the return. Now it is built where buildSite can build in a
+derived scope (passed, or found at run time, O29) and, where no build there is possible, in its block with that block
+among the scopes it is judged to live in (D16d's "or else the block it is made in", which the code built but did not
+say). Case d16dfieldscope (-sanitize, the evaluator's run). With both fixes the compiler built by itself passes `olang
+test` of needs, lsp, check, cells, prompt, jupyter and notebook. Measured on the self-build after both
+(`build -memory compiler/olang.olang`, the compiler built by itself, rebased on master): 547 of 1008 places free at once,
+461 keep; 144 returns hand back a view; peak RSS 2.68 GB under -memory, 2.66 GB for fixedpoint's plain build.
+
+## 2026-11-25: AArch64 ThinLTO links inline what they import; Android's ThinLTO link in lld's own flags (B3i, B12e; mine; wt-thin)
+
+Found by the OAgent app work: liboagent.so for aarch64-linux-android, once its IR passed ThinFrom (32 MB) and it
+linked by ThinLTO, called oann's `kernels/gemm.mulAdd<F32>` per element (203 `bl mulAdd`, 0 against full LTO's 533
+`fmla.4s`; Whisper's encoder 13.5 s on the phone instead of under 1 s). Reproduced with the NDK r28c (clang 19) on a
+library of an export fn calling `gemm.Gemm` beside one loading speech/transcribe's model, ThinLTO forced: 11 `bl
+mulAdd`, none on x86-64. The link's inlining remarks said why: "not inlined ... (cost=never): conflicting
+attributes". The backend's import (`--save-temps`, the .import.bc) showed the imported `mulAdd` carrying
+`"branch-protection-pauth-lr"="false" "branch-target-enforcement"="false" "guarded-control-stack"="false"
+"sign-return-address"="none" "sign-return-address-key"="a_key"` - written by LLVM 19's IR mover on every AArch64
+function it moves from a module that names no branch protection - while the module's own functions, `columns4`
+among them, carried none, and the inliner holds those attributes' absence and presence incompatible. Every small
+function imported across objects on AArch64 stayed a call. Now every AArch64 function of ours carries the same five
+attributes (target.BranchProtection, appended to the target's Attrs by FromProbe): the mover adds nothing to a
+function that has them, so the import and the function it goes into agree. Measured on the repro: 0 `bl mulAdd`, 116
+`fmla.4s` against full LTO's 122. A test in compiler/target.olang pins the attributes on an AArch64 probe and their
+absence on x86-64. The app builds can drop their raised ThinFrom.
+
+The same repro's link failed first: `ld.lld: error: -plugin-opt=: unknown plugin option 'cache-dir=...'` - the NDK's
+ld.lld, the linker of every Android build, refuses `-plugin-opt`'s cache options, as lld's MinGW driver does (B12f,
+1438210eb). Android's ThinLTO link now passes lld's own `--thinlto-cache-dir`, `--thinlto-cache-policy` and `-mllvm
+-import-instr-limit`, as Windows' does.
+
+## 2026-11-25: T13b's walk records each holder once (T13b; mine; wt-thin)
+
+Found by the OAgent app work: a loop of three `try ... catch e { ...; continue }` blocks, a struct holding a socket
+(a destructor's, so unique) built in the loop and live across them, took the compiler from 19 s to past 18 minutes at
+99% CPU; the same loop with one catch-continue and a helper built in 8 s. Reproduced synthetically (a `Conn` with a
+destructor in a `Link` built from a `try ... catch ... continue`, then n blocks each of a `try l.send(...)` and a `try
+l.next(...)` caught with `continue`): the check phase alone took 5 s at n = 1 and ran past 300 s at n = 2. gdb put
+the time in typed.Landings (T13b: whether each read handing a unique value on is its local's last mention). `holds`
+and `keptBy` pushed a (holder, held) pair each time they walked a statement - twice for a loop's body, once again for
+each catch clause, so the pairs grew with every walk - with no check that the pair was there already, and `mention`
+went through every pair recursively, a holder's holder again through each of its copies: the work multiplied along
+holder chains. Now a pair is recorded once (addHolder) and a mention reaches each local through holders once
+(expanding): the relation was a set all along, so nothing judged changes. The repro checks in 0.04 s at every n up to
+8. checks' scenario catchcontinue runs the eight-block program under a 60 s timeout, interpreted; the compiler before
+the fix ran past it.
+
+## 2026-11-25: condition 6 judged per value, and an owner's slot places per value (O8f, O8d; the user's direction, the design mine; wt-perinst)
+
+The user, 2026-11-23: "We want to free when we can ... do vectors and views not per type, but per instance" - after
+review10 showed a view of one `Vec<I64>` keeping every `Vec<I64>`'s growth (growkept). A place is a declaration's:
+every `Vec<I64>`'s buffer is the one place `Vec<I64>.0`, decided once, a link-time constant every module's sites read
+(B3i). Two reasons a place keeps were judged per declaration too:
+
+- condition 6 took any view of the place in use across any let-go of it. So growkept's `r Vec<I64>& = base` across
+  `rows[i % 4] = mk(i)` kept the growth of every `Vec<I64>` in the program, and so did the everyday
+  `for x in base: other.Push(x + i)` - the walk's hidden local views `base`'s buffer, `other`'s growth lets go of the
+  place (90.6 MB at 200,000 turns of growkept; 79 MB for viewother);
+- the owner rule (free.decide: an owner held in a sole place has its storage in one region, so the array places it holds
+  keep) kept `Map<String, I64>`'s key slots for every such Map because a `Map<String, Map<String, I64>>`'s values are
+  owners (gaps17b, wt-gaps1719: 13 MB to 185 MB at 200,000 turns).
+
+**The directions weighed** (docs/freeing.md 2.5). The growth and let-go code is the prelude's, run for every value, so a
+decision per value has to reach it at run time: (a) a mark the value's storage carries - a "pinned" region flag read
+before every store into a part place builds the new array, set at each construction of a pinned value, a sentinel
+buffer for an empty Vec, modelled by the evaluator - or (b) the library code cloned per decision, chosen at the call by
+the argument's origins, which needs the decision handed down through every user function taking a `mut Vec<T>&` (a
+hidden argument per call, a clone per decision, and B3i's one object per module bent). Neither fixture needs a value
+kept that the other values must not keep: the analysis kept the declaration because it did not tell values apart. So
+the judgement is per value, at compile time, and the decision stays per declaration - no run-time mark, no clone, no
+cost per operation or construction.
+
+**Condition 6 per value (free.olang instRoots, instNames, instReaches).** A viewer whose every value (its declaration's,
+never given another) traces to a root - a by-value local of the body holding storage of its own and no reference
+(`SharesRefs` false), through borrows and slices of its parts, references read out of a local that traced to it, and
+calls of bodies reaching no global, no code not followed and no task whose every argument holding a reference traces
+to the same root (`base.View()`, a for-in's walk) - is in use across a let-go only where that let-go may reach the root.
+The root's names are its own and its second names': the locals that may hold a view given a value whose text names it
+or another second name, to a fixed point over every declaration's and assignment's value. The root counts only where it
+is contained - neither it nor a second name escapes (typed.LocalUses: EscHard, EscOwn, RetRefs, a lambda's hold), every
+call given one keeps nothing past the call (RefsKept.NoneKept of its lends, references and gives; no linked value going
+elsewhere), no value naming one goes through a reference or into a global, it is never moved out at its last mention
+(typed.LastCopies, D9i), it holds its own storage (written, assigned or stored into - lowering copies, lower.viewCand -
+or its declaration's value built for it), and a second name it could be written through has a name. Then a call, an
+assignment or a vacate reaches the root only where its text names one of the names as a word; a drop where a block is
+left, a yield or a let-go with no text reaches everything. Soundness: a value's storage is let go of only through a path
+to it; for a contained root every path is one of its names in this text, so a let-go naming none lets go of another
+value's storage, and the viewer reads only the root's own. Anything else is judged per declaration as before.
+
+**What keeps still.** A view of a root in use across that root's own let-go (viewself: `r := rows[i % 4].View()`
+across `rows[i % 4] = mk(i)`) keeps the place for every value - the program needs the old storage by its own text, and
+M19g refuses the growth form outright; the pin of direction (a) would spare the other values' growth in such a program
+at a cost on every store into the place - recorded in 2.5, not built. Views whose root is a parameter (two parameters
+may name one value), a global, or a local not contained are judged per declaration. SPEC's O8d now says condition 6 is
+of the value let go of, what the compiler shows, and that a view across its own value's let-go keeps the place.
+
+**The owner rule's slot places per value.** A slot place no anchor of the owner's type is at (types.Anchors; a Map's
+keys sit in its slot array) no longer keeps with the owner: a key is built through a slot scope of the scope its map is
+in, which inside the owner's value is that value's region, and `__olang_slot_release` already leaves text in a region it
+did not make for one value - so the owner's keys go with its region and every other Map's keys with their slots
+(free.anchorPlace). gaps17b: 185 MB to 1.9 MB at 200,000 turns, -memory -check passes.
+
+**O23b per value: not by this.** O23b's equality is a field's scope binding needed at run time where an instance is
+reached through an element, a global, an `any` or a capture - per instance that is a scope handle each instance carries,
+a word per instance, which field scopes option B was built to avoid; it stays per declaration.
+
+Checks: freeing growkept and viewother (flat at 200,000 turns under 8 MB: 90.6 and 79 MB on master), gaps17b (moved to
+`limited`, 185 MB to 1.9 MB), viewself (keeps, named); each built, `-free late`, `-sanitize` and interpreted, agreeing.
+The compiler's own build gains one place: it frees 552 of its 1016 places at once (master's compiler on the same source
+551) - its views are of receivers' fields and parameters (`for x in g.fields` across `g.fieldType(t)`), which a root by
+local does not reach; peak 2721 MB (2715), the free pass's final walk 959 ms (1065).
+A local given values no text shows (a binding, a destructured part) that could be written through makes every root of
+its body uncontained. Where to pick up: a parameter or field as a root - contained where every caller's argument is,
+an interprocedural judgement - and direction (a)'s pin.
+
+**The review's two use-after-frees: a walk's name and a match binding were no copies (S9a, S13b).** A review of the
+branch built two programs early freeing broke. `for row in rows { for j in range 100: row.Push(j) }` over an
+`Array<Vec<I64>>`, then `rows[1]` read: early printed 47541000, `-free late` and master 29008500, `-sanitize` and the
+evaluator stopped on storage a closed scope gave back. And `case Box.Some(x)` grown with `x.Push`, the payload matched
+again: the same on master too. The brief read it as condition 6 missing a second name - `row` held in place of
+`rows[k]`'s storage but by value, so instNames did not count it. The cause was below that: check gave a for-in's name the
+element as read and a binding the payload's field as read, with no MakeKind.Copy, though S9a and S13b say each is a copy
+and `x := v` makes one (QCE). A struct copy of a `Vec` shares its buffer; growth retires the old buffer, so `row.Push`
+let go of `rows[k]`'s, and with owned elements moved them out. With `Vec<String>` elements master's `-free late` itself
+printed `rows[1][3]` as an empty string - wrong under every freeing mode; with `Vec<I64>` only early freeing showed it,
+per value for the walk (`row.Push`'s text names `row`, not `rows`), and for the binding already on master, where no
+viewer watched the payload. Counting such locals as second names (tried first) made early agree with late but left the
+meaning wrong and kept a place that need not keep. So the copy is made where the meaning is: check wraps a walk's name
+and a binding owning storage in ownCopy, and lowering leaves it out where nothing could tell (D9h viewLocals) - a
+binding is a view candidate now, its value LocalUses.Bound - so an unwritten walk name or binding still reads in place
+(the self-build's places and peak as before: 552 of 1016, 2530 MB cold against 2538). Soundness of condition 6 per value rests on it: every by-value local holding
+storage is its own copy or a never-written view local, so no let-go goes through a by-value name of another value's
+storage (docs/freeing.md 2.5). Left open: a type holding references beside storage of its own is still given in
+place - with the copy the scope pass refuses tests/loopvals.olang's element referring into its own array (O25h, as it
+refuses `x := a[i]` there on master), so growing such a name stays wrong as on master; per value, such a walk name is a
+second name and such a binding makes its body's roots uncontained. Checks: freeing walkcopy and bindcopy (`Vec<String>` elements and payloads grown, read
+back; built, `-free late`, `-sanitize` and interpreted agree; freed at once); tests/valueparts.olang's grown copies,
+baked (K2) and run - master's evaluator refuses the bake.
+
+## 2026-11-25: gap 17's open part closed - a constructor's instance viewing a Map local, copied where it is kept (O8f, D9h, D9i; mine; wt-gap17a)
+
+The open part of gap 17 (wt-gaps1719): an array element holding `S struct(m Map<String, I64>)`, given `S.mk(i)` whose
+body ends `return S(m)`, kept the old element's Map until main's scope closed - 13 MB to 100 MB at 20,000 turns,
+-memory -check naming "a call's value copied: 'S(m)'". Measuring the neighbours found more than the report said: the
+same program written `s := S(m); return s`, or `rows[i % 10] = S(m)` in the loop itself, passed -memory -check and grew
+just as much (66 MB and 65 MB at 20,000 turns; a `Vec<String>` field 32 MB; a `Vec<I64>` field stayed flat). Three
+things, each in its own pass:
+
+1. **Early freeing (free.olang `retCtorOf`).** A constructor whose instance views what it is given (D9h) is copied by
+   its caller where the value is kept. At a let into a struct local that copy is the leaves' new value (letCtorOf,
+   viewCtor - a store for each owner leaf at the call's site, lowering's ownerCopy splitting its parts there); at a
+   return it was a call's value copied, untracked, so the element's owner field kept. A return of such a call is now
+   judged as the let would be, the value handed back holding the type's leaves as `return s` does (readOf).
+2. **The scope pass (scope.olang `viewedCopies`, `dropViewed`).** The local was built where its copy goes: item 17
+   lifted a value local copied whole at its last mention (`S(m)`'s argument is m's copy, QCE) to where the instance
+   lands - the element array's scope - and O26a's flow moved a local a returned instance carries to the result scope,
+   which is the caller's element scope again. Lowering then moved the local into the argument (D9i) but copied the
+   instance all the same (early freeing judges an instance viewing a copy never fresh, FreshViews), so every turn's Map
+   was built in a scope that never closed. A copy a constructor's instance views is now never lifted, and the locals a
+   returned or result-bound instance views copies of do not flow to the result scope - as `dropCopied` does for a
+   returned choice (gap 19).
+3. **Lowering (lower.olang `keptCtor`, `keptView`).** With the local in its block its argument copy was built where
+   the instance would live, then the instance copied again: two copies, the first kept. Where the instance is copied as
+   the call returns (a view call neither read in place nor fresh) and the argument copies a value local that nothing
+   in the call writes - the constructor writes nothing of the parameter (D9a) and every other argument is a constant or
+   a plain place's read - the argument's copy is left out: the instance views the local just until its own copy,
+   which copies the same storage.
+
+Considered: building the local in the instance's own region (MovesLeaves, gap 22's move for a `Vec<I64>` field) -
+it holds only where every place the value holds is sole and the copy is no split, and the instance is copied anyway,
+so the local's storage would be a second copy there; leaving it in its block and reading it once is simpler and frees
+it with the block.
+
+Checks: freeing gaps17 moved to `limited` (66 MB to 1.8 MB, flat under 8 MB), ctormaps (new: a builder's let, an
+element given S(m) in the loop, a `Vec<S>`'s element through SetAt, a local read again after the constructor; 81 MB
+to 1.8 MB); each built, `-free late`, `-sanitize` and interpreted (OLANG_EVALUATE=1), agreeing. The self-build frees 556
+of its 1017 places at once (552 of 1016 on wt-perinst), peak 2658 MB (2721); fixed point holds; scopefuzz 200 programs,
+no finding.
+
+## 2026-11-25: a joined task's clause default built where its result would be (P4a, P2, O8f; mine; wt-taskdefault)
+
+docs/freeing.md 2.4 had it open: a spawn's clause default (`join: spawn r = try vec(i) catch default
+Vec<String>[pad(i)]`) runs on the task's thread, and emit's trampoline passed the handler `@__olang_prog_scope`, so
+what the default built went into the worker's part of the program's scope - never reclaimed, ~390 bytes a failure on
+master with or without early freeing, and no hand-off: `free.handedAtWait` refused every spawn whose clause handler
+allocates, so the target's places kept. The fix follows the doc's note: the handler is given the stand-in of the
+target's storage, as a target's copy is (P1g, `copyF`). Lowering names that storage on the task (`mir.Task.Default`,
+`lower.taskDefault`: a spawn with one target, a local whose storage is not the program's; none otherwise); emit makes
+a stand-in of it at the spawn beside the task's own (`__olang_standin_in`, on the merge list the wait folds) and passes
+it, null falling back to the program's, as every scope the handler takes; the evaluator gives the handler that scope
+instead of the program's. So the default lands where the task's result would and is handed over at the wait like one.
+
+The freeing side narrowed only where the argument is plain: `handedAtWait` now admits a building handler for a spawn's
+one target where the handler builds only its default (`free.ownDefault`): a lambda whose captures are all numbers or
+Bools, reaching no global, calling through no function value and of known effects - everything it allocates is in its
+own frame or its result's scope, now the stand-in. A capture holding storage could be handed back as the default
+(existing storage of the spawner's, not the stand-in's), so it still keeps; several targets still take the program's
+scope (which part of a tuple default goes to which target's storage is not one scope). `plainDefault`, which decides
+whether the spawner may let go of a target declared outside its loop at the spawn, asks something else - whether the
+default could be existing storage - and is unchanged; with a building default no region is handed whole (`Fresh`), so
+the stand-in of the target's storage is the only place it can go. SPEC O8f's list of what is not handed over at the
+wait names the narrower case. checks' freeing taskdefault (new): defaults building a Vec of text, text, and a few kept
+in a long-lived Vec - flat at 100,000 turns where master grew 9.5 MB and 6.4 MB over the second half; built, `-free
+late`, `-sanitize`, `-race`, `-memory -check` and the evaluator agree. (Text defaults alone were already flat on master.)
+
+## 2026-11-25: a task's clause default for several targets, and by a handler reading what it captures (P4a, P2, O8f; mine; wt-taskdefault2)
+
+wt-taskdefault left two shapes building their default in the program's scope, their targets' places kept: a spawn with
+several targets (`spawn a, b = try two(i) catch default Vec<String>[pad(i)], pad(i) + " b"`) and a handler capturing
+more than numbers (`catch default Vec<String>[pre + pad(i), pre]`, `pre` a turn's text).
+
+**Several targets.** A handler takes one scope for all its results - ScopeVarsOf gives a function one ResultVar however
+many results it has - so the defaults cannot each go to their own target's storage without a scope per result, which
+no function type has. They go where the task's call's results go: the scope the plan gives the call's ResultVar
+(`lower.callResultScope`, through the new `types.ResultVarAt`), which the plan already chose to outlive every target as
+an assignment of those results must. Where that is a block's or one of the body's scope variables the handler is
+given a stand-in of it (`mir.Task.Default`, emit and the evaluator unchanged) folded at the wait; `free.defaultHanded`
+asks the same question of the same plan, so the two agree, and anything else (a region, a scope found at run time, the
+program's) keeps as before. This is P4a's own wording - "what it builds is built where the call's result lands".
+
+**Captures.** `ownDefault` asked that every capture be a number or a Bool, so a capture holding storage could not be
+handed back as the default. That reason did not hold: a handler that builds nothing (`catch default fb`) already gave
+the target a capture's storage with the places handed over, and the store of such a value into a long-lived place
+copies it (checked with a capture outliving the loop handed back whole and in pieces, each turn's value stored into an
+element: `-sanitize`, `-free late` and `-memory -check` agree, the capture read intact at the end). What can build
+beside the default is a write: so ownDefault now reads effects instead of types - no write through what it captures
+or through what it reads out of it (Writes, Impure, WritesOut), no global, no function value, no spawn, known effects.
+A handler reading a `mut` global still builds in the program's scope and keeps (taskdefault's `M=63`, named by
+`-memory`, its output agreeing under `-race`).
+
+checks' freeing taskdefault gains both shapes, their defaults kept in a long-lived Vec each failure (`M=31` by
+default): flat at 100,000 turns where master grows 22.2 MB (two targets) and 6.3 MB (captured text) over the second
+half; built, `-free late`, `-sanitize`, `-race`, `-memory -check` and the evaluator agree. kept's taskDefaults reads
+both kinds of default back after a churn, decided by the evaluator too. SPEC O8f's list of what is not handed over at
+the wait names the narrower case.
+
+## 2026-11-25: a lambda's build through a captured helper's field found at run time (O29, O23b, T22c; mine; wt-fnvalbuild)
+
+docs/freeing.md 2.4 listed it after field scopes (wt-fieldscopes): a lambda passed as a function value that no judging
+follows into its callee (one of a cycle of calls, past T22c's limits) and that builds through a captured helper's field
+(`via(fn(k I64) { p.C.names.Push($k + "b") }, i)`, `p := Pass(c, i)` a turn's helper) gave the field's declaration
+back - O23b's equality for the whole program - so every turn's helper lived as long as the field's referent. A direct
+call through the same capture (a method of `p`) reaches the binding by O29's run-time lookup instead.
+
+Where it fell back: in the lambda's own judging the capture is a local of kind Capture, not a parameter, so
+`scope.fieldTerm` gave its promoted field's scope as an underestimate (`Derived(-k, w)`, read but never built into); the
+build into it went through `buildsInto`, whose `giveBackDerived` gave the declaration back. Lambdas take no hidden
+derived scope parameters (`takesDerived`: they are called through values), so `derivedBuilt` had nothing to offer.
+
+The decided fix, as built: an underestimate read through a lambda's capture - held by value or read through a captured
+reference - of a field holding a reference records that field, read, as its root (`capFieldRoot`, kept in
+`underRoot` by the underestimate's index). `derivedBuilt` then says a temporary is built there, and `derivedScope`
+gives the plan's `Found` from that root - the scope found while the program runs from the field's referent's address,
+as `derivedRoot` gives a parameter's derived scope where no caller passes it. Where the lambda is followed (a twin) its
+captures' bindings are known and nothing changes; stores of existing storage through such a field still give the
+declaration back, as before (O23b). No rule changed - the program is accepted as before and frees earlier - so SPEC is
+unchanged.
+
+Measured: the probe of 21,000 turns (each helper 4 KB) grew 160 MB of peak before and is flat after; checks' freeing
+fnvalfield (200,000 turns) ran out of memory under 8 MB on master (peak ~95-108 MB) and runs under it now, `-memory
+-check` clean, its output the same built, `-free late`, `-sanitize` and under the evaluator. tests/fnvalues.olang's test
+(the same shape read back after an arena churn, a global the evaluator bakes) agrees across the four. The self-build's
+fixed point holds.
+
+## 2026-11-25: a local given a second value, and a part region's struct settled by its array (O8f, O8d; mine; wt-secondval)
+
+docs/freeing.md 2.4 had it open: `r := build(0)`, then `r = build(i)` each turn and `kept[i % 4] = r` kept ~500 bytes a
+turn for a `Vec<String>`, the local an owner local of the free pass whose one-region storage made the arrays its value
+holds keep (RCopied), the move at the store refused (`MovesLeaves`). The bullet's two roads were a move (wt-gaps5's
+FirstSet widening, unsound) or the owner local handing its leaves to the element. Neither was needed. On master the
+`Vec<String>` shapes - the local declared outside the loop, or given its second value on a condition inside it - were
+already flat and passed `-memory -check`: the place that kept was the array's text elements' slot place, which the owner
+rule had made keep for every value, and wt-perinst's owner rule now decides a slot place no anchor of the owner reaches
+by its other conditions (2.5). The owner local's assignment releases its old value whole, the store is a copy built
+for the element as any element's is, and the element's let-go frees it: one copy a turn, flat.
+
+The same shape for a struct holding text was broken, and worse than kept. `fn Rec.Make(i) Rec { return Rec("r" + $i,
+i) }` given to `q` each turn read freed storage: the sanitizer and the evaluator stopped on `q.name`, and built and
+`-free late` printed different text once storage was reused. gap 17a's `retCtorOf` (and `letCtorOf` before it, for `r :=
+Rec(...); return r`) made the constructor call a store of the text field's place, a part place, so its site was a part
+site and the instance was built whole in a part region a kid of the result's region. Lowering settles such a value where
+it is built (`settled`): the region closed unless an anchor names it. But emit's `anchorRegion` reads a struct's anchors
+through `__olang_region_home`, which climbs out of a part region to the region it is a kid of - the result's region,
+never the part region - so the settle closed the part region holding the text it had just built. Only an array settled
+by its own address (no home climb) stayed. A part copy split already settled by the part's array (`PartSplit`); now
+any value of a part site that is no array is settled by that array (`free.PartLeaf`, which PartSplit reads too).
+
+checks' freeing secondval (new, `limited`): a `Vec<String>` declared outside the loop, one given its second value on a
+condition, and a struct holding text built both ways stored through `SetAt` - master ran out of 8 MB, its sanitized build
+and the evaluator stopped on the read; now flat (13 MB peak at 20,000 and 200,000 turns), built, `-free late`,
+`-sanitize` and interpreted agreeing, `-memory -check` passing. tests/kept.olang's secondValues reads the values back
+after a churn (and the evaluator decides it). The self-build frees 556 of its 1017 places at once, peak 2613 MB, both as
+before. Found beside it and left open (docs/freeing.md 2.4): a struct holding a `Vec<String>` given a second value and
+stored into a `Vec` of them keeps ~36 bytes a turn under a condition the program does not meet ("a reference into it is
+stored here, in 'q'").
+
+## 2026-11-25: a false proof - a struct's text kept by a constructor's copy, unreported (O8f, B18; mine; wt-checkfalse)
+
+wt-secondval left open a struct holding a `Vec<String>` (`Rec{name String, tags Vec<String>, n I64}`), built by
+`Rec.Make(i)` (`return Rec(name, t, i)`), given to `q` each turn and stored into a `Vec<Rec>`: ~36 bytes a turn kept,
+and `-memory -check` passed it, naming "a reference into it is stored here, in 'q'" at `q`'s declaration. The program
+holds no reference. That is a false proof of O8f's guarantee, the check's whole point.
+
+The note was about the wrong place, and every reason it gave on that place was false. Peeling them one at a time:
+
+1. `storeAs` (condition 2): the callee's return, a constructor viewing what it is given copied where the result goes
+   (gap 17's `retCtorOf`), carries its leaves' places as the result's origins - `q`'s value is the leaves' new value.
+   Stored whole into `q`'s owner-local place, the owner leaf (tags, `Rec` field 1) read as a reference stored. A part
+   place's value held by value in a value stored whole was already exempt (still that place's value); an owner leaf's
+   is the same thing one level up - a `Rec` holds its `Vec` by value - and is now exempt too.
+2. `views` (condition 6): with that gone, `q` "used after it lets go of it" - `q`'s new value read after its own
+   assignment let go of the old one's leaves, judged a view because its origins hold the leaf. The same exemption: a
+   local holding a value by value through no reference holds its own owner leaf as it holds its own part places.
+3. `untracked` (RCopied, a gap): "a call's value copied" at `recs[(i + 1) % 4].n` and at a rendered `recs[1].name`.
+   Lowering reads both where they stand (`readOut` for a value owning nothing read out of a view call's temporary;
+   `text`'s `readHere` for a rendered piece), or copies them into the statement's innermost scope - dead by the
+   statement's end, no value any store gives a place. The free pass lent only call arguments so (`readArg`, gap 17);
+   `readOf` and `textOf` now lend the call too, as lowering does.
+
+With all three gone `-memory -check` reported every place freeing - and the program still ran out of memory. The leak
+had never been the tags: an empty `tags` kept the same, and it scaled with the name's length. The text field (`Rec`
+field 0), a part place, kept for "its new value is a copy of what a constructor is given" - `viewCtor` making every
+array leaf beside the owner leaf of gap 17's copy keep (RMade) unless it was a prelude slot place split into slots. And
+`reported` skips a place no store gives storage of its own (`owns`: a site, a fresh value, a move), and the copy's store
+was a failed one with no site - so the place that actually kept was never in the report, and `-check` had nothing to
+fail on. A part place's let-go releases only an array built in a part region (it finds the region from the address),
+any other array staying with what it was built in, so a copy is no reason for it to keep - which is what `untracked`
+says for any copy. `viewCtor` now records the part place's store as made and keeps nothing for it. The element's copy
+of the text is built in a part region, and the let-go at `recs[i % 4] = q` frees it.
+
+Left as it is: `reported`'s `owns` would still hide an RMade keep with no owning store elsewhere; the one producer
+(viewCtor's array leaves) now reaches it only for an array leaf that is no part place - a prelude slot place not split
+into slots.
+
+checks' freeing secondval gains `Tagged` (a 400-byte name so a kept text shows under 8 MB): the local given its second
+value outside the loop, one declared in it, elements' fields read where they stand and rendered - master ran out of
+8 MB with `-memory -check` passing; now flat at 20,000 and 200,000 turns, built, `-free late`, `-sanitize` and
+interpreted agreeing. tests/kept.olang's labeledValues reads both shapes back after a churn, the evaluator deciding it.
+The self-build frees 556 of its 1017 places at once, as before; its cold peak 2629 MB (2613 before); `make fixedpoint`
+passes.
+
+## 2026-11-25: a constructor's instance of two Maps, kept for a condition it meets (O8f, B18; mine; wt-twoowners)
+
+The review of the day's relaxations (review/batch1125, twoowners) found a second false proof beside wt-checkfalse's: a
+constructor's instance viewing two Maps it is given (`return S2(a, b)`), stored into an element each turn and given
+to a local each turn then stored. `-memory -check` exited 0 while the program grew - 1.9 MB at 2,000 turns, 27 MB at
+20,000, 291 MB at 200,000 resident. Its row named condition 1: `free.viewCtor` made each owner leaf keep (RMade) for
+"its new value is a copy of what a constructor is given, which holds other owners too". But that copy is the
+constructor's result built for the place, where the call's value lands - the value is made for it, and the condition a
+reader would check holds. What actually kept it was the region: with several owner leaves the copy was built whole in
+one region, which no owner's let-go could release without the other's storage - a let-go early freeing does not
+follow, a gap.
+
+Closed the way a copy stored into a struct held in place already is (copyLeaves' gap 22 split): where every owner leaf
+is one `ownersSplit` takes (PartsOnly, no declared Copy, each owner's value owning storage only as part places' arrays
+or owners of such) and the call is the value's top site, `viewCtor` marks the site (`ownersAt`, read as `OwnersSite`)
+and lowering's view-call copy, which already tried `ownersCopy` after `ownerCopy` at that site, builds each part place's
+array in a part region of its own. The owners then keep for RSplit alone, freed through their parts (partsFree). An
+array leaf beside them that is a part place - a struct's own text field next to the two Maps - goes into the split
+too, built in its part region as its stores build it.
+
+Where the split cannot be made (an owner that is no `ownersSplit` owner, or an array leaf that is no part place) the
+copy is still built in one region, and that is now said for what it is: RCopied, a gap `-memory -check` fails on,
+"its new value, a copy of what a constructor is given, is built in one region with ...". Such a keep has no store
+owning anything (the store records a failed one with no site), so `reported` would have skipped it as wt-checkfalse
+found; the places are listed (`ctorGaps`) and reported all the same. A first cut of the split took no array leaf at
+all, and a struct holding its own text beside the two Maps (`Named{name String, a Map, b Map}`) came out as such a
+reported gap, though the compiler before ran it flat: taking part-place array leaves into the split closed it, and the
+fixture holds that shape so it stays closed.
+
+checks' freeing twoowners (both shapes, `limited`): before, -memory -check passed while it grew; now 14 places, all
+freeing at once, flat under 8 MB at 20,000 and 200,000 turns, built, `-free late`, `-sanitize` and interpreted agreeing.
+tests/kept.olang's twoOwners reads the elements and the local back after a churn, the evaluator deciding it. The
+review's other probes agree under every oracle as before, their `-check` verdicts unchanged (fnvalelem, instcall2,
+textorder and viewlocal name RCopied gaps of their own, as with the compiler before). The self-build frees 556 of its
+1017 places at once, its report unchanged; peak 2498 MB (2508 before, the same warm state); `make fixedpoint` passes.
+
+## 2026-11-25: copies made where a read stands, an argument's copy, and copyLeaves' condition 1 (O8f, B18, D9h; mine; wt-copygaps)
+
+wt-twoowners took away the false reason that had hidden four of the review's probes (review/batch1125: fnvalelem,
+instcall2, textorder, viewlocal), which then failed `-memory -check` on RCopied - "a value holding it is made with no
+store into it, by a call's value copied". The compiler before them kept the same storage; only the reason was new.
+
+Three of them were one cause. A view call's value read only through a Len the compiler supplies (`$recs[0].name.Len()`,
+`cs[0].names[1].Len()` inside a sum) or a slice (`kept[2].name[0:8]`, rendered) was no read where it stands for
+lowering's `readHere`, which followed conversions and temporaries' fields but not a `Len` primitive or a `Slice`. So
+lowering copied the element (OLANG_VIEWDUMP: "kept") where the callee's result would live - the collection's region, a
+copy no let-go releases - and free, which mirrors `readHere` in `readCall`, walked the call as a copied one. Both now
+follow a Len and a slice: lowering's `readHere` (and `primExpr`, which lends any Len's operand - its value is dead once
+the length is taken; a slice's bounds are evaluated while the temporary is alive, so a slice's window is the whole
+statement) and free's `readCall` and exprOf's Len. Lowering then reads the temporary in place where nothing writes what
+it views while it is alive, else copies it into the statement's innermost scope - dead by the statement's end.
+
+That uncovered the next false reason. textorder (`$recs[0].name.Len() + ... + $bump(recs, i) + ...`, `bump` replacing
+`recs[0]`) kept both of `Rec`'s leaves for "a value of it read in this statement is in use when 'bump(recs, i)' lets go
+of it". The walk counted what a lent call reads - its arguments' borrows, its result's views, the part of its temporary
+read - as views in use for the whole statement. But a lent call's value is in use at no let-go: lowering reads it in
+place only where nothing in its window writes what it views (the window ends before any later let-go matters), and
+copies it otherwise. Condition 6 asks for a reference read from the place in use after the let-go, and there is none.
+The walk now reads nothing in use through a lent call (`lentCall` walks its arguments as a copy's, as `viewArg` does,
+and its result counts as no view read; `readOf` and `borrowOf` read no view through a lent temporary's part).
+
+instcall2 was another: `r := pick(rows, w)` with `pick(a Array<Vec<I64>>&, b W)` handing back `b.v.View()`. The
+argument's own copy (D9b) is not preserved (the callee hands back a view of it), so it was built whole and its `W.v`
+leaf kept for RCopied. A by-value argument's copy of a PartsOnly value is now built split, each part place's array in a
+part region of its own (`splitArg` in free's `untracked`, lower.make's `ownersCopy`, the same split a plain local's
+copy of a view call's value gets) - the owners keep for RSplit alone. instcall2 still keeps `w.v`, for the view `r` holds
+(condition 6 per value, as the review found it), with no gap.
+
+Task 2: copyLeaves still gave RMade, "its new value is a copy holding other owners too", where a copy made right at a
+store into a struct held in place could not be split. That copy is made for the place, so condition 1 holds and the
+reason was false as viewCtor's was; it is now RCopied, "built in one region with the copy's other storage", reported
+through `ctorGaps`. Looking for a program that reaches it found none - a struct is held in place (no place of its own)
+only where its type holds a reference, and every such copy probed was split - but found the false proof beside it:
+`o.inner = q` with `P{a Vec<String>, b Vec<I64>, r String&}` grew 370 MB at 200,000 turns while `-memory` reported
+nothing. `inOwner` kept the store's own leaves for "its value is changed in place, by a store into it" - the store's
+target's leaves are let go of and given the copy, never changed in place - and `reported` skipped them, no store
+giving them storage of their own (the split copy's store has no site). The store's own leaves are no longer kept for
+an in-place change (`notLeaves`), and a copy at a store, split or not, puts its places on `ctorGaps`, so the report
+names what keeps. What keeps is condition 6: `views` exempts a local's own owner leaf only for a type holding no
+reference beyond its parts, since a reference field could view that leaf's storage, so `o` read again after the store
+"uses it after it lets go of it". That is left open (docs/freeing.md 2.4, three options): telling apart what a local
+holds by value from what its reference fields may view is section-8 work.
+
+checks' freeing copyreads (`limited`): the rendered Len and slice beside a later piece replacing the element, a Len of an
+element's field's element in a sum, and a by-value argument's copy viewed by the result - master runs out of memory
+under 8 MB at 20,000 turns; now flat, `-check` passes, built, `-free late`, `-sanitize` and interpreted agreeing.
+tests/kept.olang's copyReads reads the stored texts and elements back after a churn, the evaluator deciding it (and a
+stray assert left inside caseLocals' test block by an earlier merge removed - the file's own top-level assert holds it).
+All 18 probes agree under every oracle; all now pass `-check`. The self-build frees 556 of its 1017 places at once,
+peak 2500 MB (2498 before); `make fixedpoint` passes; the freeing and earlyfree scenarios pass.
+
+## 2026-11-25: origins per path - a struct held in place whose type holds a reference (O8f, B18; mine; wt-origins)
+
+wt-copygaps left `o.inner = q`, `P{a Vec<String>, b Vec<I64>, r String&}`, open: 370 MB at 200,000 turns, `-memory`
+naming condition 6 - `views` exempted a local's own owner leaves from the views its later reads count only for a type
+holding no reference beyond its parts, since a reference field could view a leaf's storage. docs/freeing.md 2.4 gave
+three options: (a) origins per path, (b) exempting a leaf no reference field's referent type can reach (a `String&` can
+reach a `Vec<String>`'s elements, so this shape stays kept), (c) leaving condition 6 alone. Built (a).
+
+The walker's origins are one set per local: what its value may refer into, its by-value leaves (a struct's leaves are
+added whenever one is read whole) and what its references view mixed together. Splitting the set itself (a new origin
+kind for "held by value") would touch every reader of `OPl`; instead the walker keeps a second set beside it for each
+value local of a type holding a reference beyond its parts - `refView`, what those references may refer into - grown
+wherever origins are given: at a declaration, an assignment and a store into a local the body made (`freshRoot`), with
+`refsOf` saying what part of the value's origins its references take - nothing for a value holding no reference, all
+of them for a reference (a reference local's origins; a value local lent whole, its origins and its own storage: the
+leaves it holds, the place it is), a value local's read its own `refView`, a constructor call whose body only declares
+its fields, each holding a reference given a parameter as it is (`plainCtor`), what its arguments' say, and any other
+value - a call, a copy made at a store - all its origins, so nothing is lost. Every other `give` (a match binding, a
+loop's name, a parameter) gives all. `views` then counts as the local's own only the leaves no reference of it may
+view (`ownLeaves`), and only where `refView` is all there is to know (`pathsKnown`): a value local the body made every
+value of (freshLocals), not a parameter or a constructor's field, written by nothing but whole values stored into its
+parts (`WrOther`: no reference stored into a part, nothing written through an alias or a writable lend of a part), not
+lent writably whole (`LendAt`), escaping nowhere but as read-only references given calls (`EscHard`, not `Esc`: `Esc`
+holds for any `o.inner.a[1].Len()`).
+
+That alone left the program growing at the same rate, `-check` now passing: a second keep sat under the first. `q`'s
+claim is lifted to the function's scope by the store (O25h: a value local holding references lives where its
+references must - the copy shares `r`), and its parts with it, so the leaves `P(...)` built for their places, each in a
+region of its own, lived in the function's scope; the store copies them (check.ownCopy, split into part regions), and
+`q` ends with its turn letting go of nothing. A value moved out of a collection held by a local to its block's end
+already lets go of its leaves there (gap 22's `EndsMoved`, released by lowering's `endMoved`, `EndsLocal` stopping a
+last-use move of it). `madeLocal` adds the local holding the instance its declaration's constructor makes - never
+assigned whole, never copied into another local, not an owner local, its constructor viewing nothing but what is moved
+to it or built for it (an instance that views a named argument is copied into the local, letCtorOf, D9h) - under
+`endsHere`'s conditions (handed back nowhere, written nowhere, lent nowhere, no alias, read-only references given only
+calls keeping nothing). The let-go at the block's end is judged as any other (`w.go`, LDrop): a view in use after it
+keeps the place. `EndsLocal` first also stopped lowering's last-use move of such a local, and checks' ownerelems failed
+`-check` on it: `q := Q()` stored into an element at its last mention is built where the copy goes, to be moved there
+(item 17), and was then copied (liftedCopy's gap). A constructor's instance is its own storage, so it is still moved
+(`EndsMade` lifts the stop) and a local moved at its last use ends nothing at its block's end (lowering's `endMoved`
+skips it, `movedAway`); on a path where it is not moved its leaves wait for the scope, as before.
+
+checks' freeing heldrefs (`limited`): the shape, and the instance read again after it is stored on some turns - master
+runs out of 8 MB at 20,000 turns; now 13 MB at 20,000 and 200,000, `-check` passing, built, `-free late`, `-sanitize`
+and interpreted agreeing. heldkeeps, a type of its own (a place is a declaration's: a keep there would keep every
+`P`'s): the new value's reference given the old value's own leaf (an argument that is no local's read - all its
+origins), a reference field set to its own leaf directly (`WrOther`) and through a writable reference lent to a call
+(`LendAt`) - each kept and named - and a reference local given an element, which holds lowering's copy of it (its origin
+the copy, D9h): freed, agreeing, a probe that reads the reference after allocating over what was let go agreeing too.
+tests/kept.olang's heldRefs reads the stored texts back after a churn, the evaluator deciding it; it needed the lent
+value local (`base` given a `String&`), which first fell to "all its origins". The 18 probes of review 1125 agree under
+every oracle, their `-memory` reports unchanged.
+
+Found, left open (docs/freeing.md 2.4): with a named local given the constructor (`a := mkA(i); q := P(a, mkB(i),
+base); o.inner = q`) the program still grows ~1.2 KB a turn (238 MB at 200,000; 558 MB before), `-check` passing - no
+let-go is kept; storage built for the argument lands in the lifted scope. Not traced; scope.liftCopied (item 17),
+building a local where its last-use copy goes for a move lowering no longer makes there, is the likely cause.
+
+The self-build frees 556 of its 1018 places at once (1017 before); its warm peak 2622 MB, the base's compiler 2589 MB
+measured the same way (the walker's second set per local). `make fixedpoint` passes; the freeing and earlyfree
+scenarios, consistency and the goldens (tokens, ast and run recaptured for heldrefs, heldkeeps and heldRefs) pass.
+
+## 2026-11-25: a kept constructor's arguments built in the turn, and turn rows (O8f, B18a, D9h; mine; wt-liftcopy)
+
+wt-origins left one shape open: `a := mkA(i); q := P(a, mkB(i), base); o.inner = q` (and `P(a.Copy(), ...)`, `b :=
+mkB(i); P(mkA(i), b, base)`), `P{a Vec<String>, b Vec<I64>, r String&}`, grew ~1.2 KB a turn (238 MB at 200,000) while
+`-memory -check` passed. The guess was scope.liftCopied; traced (lowering's view log, the IR, prints in free's makeOf and
+lowering's copies), it was not: `a` stayed in its turn - the instance views it, so item 17's `ctorViewed` keeps it there.
+`P`'s instance views what it is given, and a copy among the arguments makes it no fresh instance (typed.FreshViews
+counts only calls, texts and fills built where the instance lands), so lowering copies the instance as the call returns
+(D9h, keptCtor), into part regions where `q` lives (viewCtor's `parted`): flat. What leaked were the arguments it
+viewed. The scope pass builds them where the instance would have lived - `q`'s scope, the function's, since `q` holds
+`base`'s reference (O25h) - and there the copy of `a` (keptView leaves it out only where every other argument is quiet;
+`mkB(i)` is a call) and `mkB(i)`'s value were read once, for the instance's copy, then kept until the function
+returned. Half each (the copy ~0.3 KB, the call's Vec<I64> ~0.9 KB with its growth). Neither was named: free's makeOf
+took the copy for a by-value argument its callee only reads (`preservedArg`, exempt: "reclaimed where the scope it is
+built in closes" - true, but that scope was the function's) and the call's value for the instance's own.
+
+Built: lowering builds a kept constructor's viewed argument the constructor only reads (Preserves) in the innermost
+scope open - the copy (keptView records it in `keptArgs`; make's copy takes that scope where early freeing made it no
+region) and a call's value (keptCall; the call's result scope made that scope, keptResult, where the result's copy shares
+nothing with it, SharesRefs - a reference it holds may refer into its result scope, which the copy keeps). Both are read
+only until the instance's copy is made, in the same statement, so the innermost scope still holds them then. And the
+proof is honest where they are not so built: a turn row (B18a, LiftGaps, as wt-freeing's liftedCopy for a local lifted
+for a move not made) for a preserved argument's copy of a type owning parts built in a scope outside a loop's turn the
+call is in (free records the sites it exempts, PreservedSite; lower.turnKept, outsideTurn), and for a kept constructor's
+call value whose copy shares a reference (keptResult). With the placement switched off, the shape fails `-check` naming
+both, at the argument's column.
+
+The rows found five more in the self-build's `-memory`: by-value arguments a function only reads, built where its
+parameter's scope is - `out.Push(pt)` (effects), `args.Push(cur)` (bindgen), `made.Parts.Push($out[k].Identity)` (emit)
+- each copied again by the callee and dead once the call returns. The same rule closes them (lower.readArgCopy: a
+callee that is no constructor, Preserves, its result viewing no such argument): four closed. Left named:
+`lw.fx = effects.Effects(lw.P, lw.Bodies)` - a constructor's instance stored into a field, run once. The row first
+fired for `part` (scalars and a reference), whose copy builds nothing: only a type owning parts (QCE) counts.
+
+The shape is flat at 1.8 MB at 20,000 and 200,000 turns (the base runs out of 8 MB at 20,000); checks' freeing keptargs
+(`limited`: the value local, the explicit copy, the call's value first with the instance read again after the store),
+built, `-free late`, `-sanitize` and the evaluator agreeing; kept's keptArgs reads the stored texts back after a churn,
+the evaluator deciding it. The 18 probes of review 1125 agree under every oracle, their `-memory` reports unchanged.
+
+The self-build frees 556 of its 1018 places at once, unchanged; its warm peak 2588 MB (2622 on wt-origins, measured the
+same way: the build's child maximum resident set, second run). `make fixedpoint`, consistency, the freeing and
+earlyfree scenarios pass; the goldens moved for the new fixture and test (tokens, ast, run) and lowering's new field
+(layout).
+
+## 2026-11-25: a walk's name and a binding holding references beside their own storage are copies (S9a, S13b, O25h; mine; wt-walkref)
+
+wt-perinst made a for-in's name of an element and a match binding owning storage copies of their own (check's
+ownCopy), but not for a type holding references beside its own storage (`struct(v Vec<String>, tag String&)`): with the
+copy, the scope pass refused tests/loopvals.olang's `Named`, an element whose writable reference names its own slot
+(O25h's message, "this value holds references into a scope the target outlives"), as it refused `x := a[i]` of such an
+element on master. So `for row in rows { row.v.Push(..) }` and `case Box.Some(x): x.v.Push(..)` grew the element's or
+the payload's Vec through a name that is not it, letting go of its buffer: built, the element read back `s7780` for
+`s2102`; `-free late` agreed with the wrong build; the evaluator stopped on a stale view.
+
+The cause was where the scope pass judged the copy's references. `scope.ownCopy` judged a copy as fresh storage of its
+destination d, and asked the source's references to fit d - exactly, where something can be stored through one (O25g).
+For a local's copy d is its block, the copy's own storage - but O25h says such a local's references are where its
+initializer's are, its own storage being its block. A `:=`, a walk's name and a binding (letInferred, arm) now mark
+their initializer's copy (copyLocal, refCopy: a Make of kind Copy of a type that SharesRefs): ownCopy builds the copy
+at d as before and gives the local the source's Existing value, so its claim is the source's references' term. Stores
+of the copy elsewhere are judged as any existing value holding references - a walk name or binding of a block's
+element stored into a longer-lived local stays refused (O25h). The first try - every ownCopy giving the source's value
+- refused compiler/prompt.olang (`s.Values = vals`, O20): a store's copy goes through the inference's lift by its fit,
+which a plain existing value does not ask for; the copy's own claim is a local's only. check then copies regardless of
+SharesRefs (counted, bindPattern). Condition 6 per value still treats such names conservatively (free.instCand,
+second names): a keep at most, never a free too early.
+
+No rule changes: SPEC's S9a and S13b already said a copy, and O25h where its references are; the program now means
+what they say. Checks: freeing walkref and bindref (`Row(v Vec<String>, tag String&)` elements and payloads grown, read
+back; built, `-free late`, `-sanitize` and interpreted agree; freed at once); tests/loopvals.olang's grownCopies, baked
+(K2) and decided (S17a) - master's evaluator stops on the stale view.
+
+The 18 probes of review 1125 agree under every oracle and pass `-check`. The self-build frees 556 of its 1018 places
+at once, unchanged; warm peak 2588 MB (the build's child maximum resident set, second run). `make test`, `make
+fixedpoint` and consistency pass; the goldens moved for the fixtures, the test and the Scoper's new field. Found, not
+fixed (predates this branch): `-memory -check` refuses `rows := Array<Row>(2, Row(..)); for k in range 2: rows[k] = ..`
+followed by any walk of `rows` (O8f: "a value holding it is made with no store into it, by a copy of a value holding
+it") - with a struct holding a Vec and no reference too; a keep reported, not a free too early.
+
+## 2026-11-25: a C union's members by copy (X18a; the user's call; wt-cunion)
+
+The question left open when anonymous members became fields (2026-11-23, "Decided: an anonymous union's members are not
+fields"): linux/gpio.h's `gpio_v2_line_attribute` holds its debounce period in an anonymous union beside `flags` and
+`values`, and oagent home/'s GPIO debounce needs to set it. Asked (ledger 1): per-member accessors that copy the bytes,
+or leave the union's bytes C's only. The user chose the accessors: copy semantics only, no reference to a member, no
+punning, C types only.
+
+How: bindgen, which already flattens a struct's anonymous members and holds an anonymous union's bytes as opaque words
+(`c_gapOFFSET`), now also collects the named members of each anonymous union the struct reaches (through anonymous
+structs, recursively; `unionFlat`), asks clang their offsets in the probe that gives the other offsets
+(`__olang_uK_J`, `record.ULay`), and declares beside the struct, for each member of a number or `_Bool` type, two
+methods: `fn (s S&) m() T`, which gathers the member's bytes out of the opaque words into a U64 with shifts and a mask
+and makes the type of them (`T(bits)`, `F32.FromBits(U32(bits))`, `bits != 0`), and `fn (s mut S&) set_m(v T)`, which
+puts the value's bytes into each word it covers, keeping the word's other bytes by mask. A named union (held as opaque
+words `bytes`) gets the same for its own members, at offset 0. Nothing new in the checker's typing, codegen or the
+evaluator: the accessors are ordinary olang the translation writes, made of conversions (E26), bit operations and
+`FromBits`/`Bits` (E33), so the compile-time evaluator runs them as the run time does (tests/canon.olang bakes a global
+and decides a top-level assert through them) and no storage is ever read as another type (T36 holds as written: the
+words are read as the integers they are). Little-endian, as every target is; a big-endian target would swap the
+shifts.
+
+Decided (mine): the names. A C module's names are C's (X17: M6 does not apply), and bindgen keeps field names as C
+spells them, so the getter is the member's own name, `debounce_period_us()`, and the setter C's snake form of "set",
+`set_debounce_period_us(v)` - rather than `Setdebounce_period_us`, which mixes the two conventions. Accessors are skipped
+where the name is no usable one or `set_m` would name another member. The checker's method privacy (M6) now exempts a C
+module's methods as it already did its other names (`privateMethod`). Pointer, record and array members get none: a
+pointer made of bytes would be T36's reference-from-number; records and arrays could come later as copies if needed.
+
+Found along the way: two C imports including one header share its types (X17, 2026-11-23: the later translation leaves
+the struct out), but the accessors stayed, declaring the methods twice (M21, in the self-build: signal.h's `sigval`).
+`withoutCTypes` (load.olang) now leaves out a dropped type's accessors with it (`receiverWord`).
+
+Diagnostic: `at.flags` (read or written) was "has no member 'flags'"; it is now X18a's "...'s
+'flags' is a member of a C union, not a field", saying why (the members share the bytes, T36) and what to write
+(`flags()`, `set_flags(v)`). Tests: tests/canon.olang (an anonymous union's U64 and U32 members against C's reads and
+writes, a two-byte union in I16 words whose I8 member keeps its neighbour's byte, a named union held in a struct's field
+- I32, F32, U8, Bool and F64 members - and gpio's debounce period; the evaluator's agreement); checks/cases
+x18aunionfield.olang, x18aunionread.olang, x18anotc.olang.
+## 2026-11-25: review 1125b - a copy's own parts, a defer's reach, a reference's built referent (O8f, O25h, B18a; mine; wt-revfix1)
+
+Review 1125b (soundness of the relaxations merged since review 1125) found no use after free, but programs that grew
+while `-memory -check` passed. Three of them are fixed or named here.
+
+**A local's own copy holding a reference (finding 1, wt-walkref's regression).** wt-walkref gave a local's own copy
+(`x := rows[k]`, a walk's name, a binding) the source's value, so its claim is the source's references' term - right
+for the references, which still name what the source's do. But the scope pass judges a value local's parts where its
+references are (`partsTerm`: a bare field of a struct value, an element of its Vec), so the copy's own storage - built
+in its block by `ownCopy` - was taken to be the source's, and a fresh text stored into `x.v[0]` was built in the
+caller's scope each call: 191 MB at 1,000,000 calls of walkrefgrow (12.9 MB on master). Now the scope pass remembers
+such locals (`ownCopies`); a part of one, reached through fields, elements and payloads and holding no reference itself,
+answers the copy's own storage term (`ownPart`, read by `partsTerm` and `peekPlace`). A part holding references beside
+its storage (a `Vec<Row>` field of the copy) still answers the source's references' term - storage built into it lives
+longer than it must, never shorter. Considered and left: giving the copy two terms in `Val` (references and storage
+apart) - the right model, but every place a value local's term is read would have to choose one. The review's other
+three probes of the family (w1walkesc, w2bindesc, w6generic) grow exactly as much on master before wt-walkref: by a text
+local given existing text each turn (`last = r`, ~64 bytes a turn, open, docs/freeing.md 2.4) and by w6generic's own
+`out` and its `head(row)` promotion (finding 4's row names it).
+
+**A defer beside a local letting go of its leaves (finding 3).** wt-origins' `madeLocal` locals end at their block's
+end (`free.endsWalk`), but no local of a block holding any defer did: a defer runs after the end and could read the
+value. One defer anywhere in the turn brought back the 370 MB shape. Only a local the block's deferred code names
+(`typed.LastUses` over the defers) is left out now; one it does not name it cannot reach, `endsHere` already requiring
+that nothing lends it or names it another way.
+
+**A call building the referent of the reference it hands back (finding 4).** `rr := second(o.inner); o.inner =
+P(mkA(i), mkB(i), rr)`: the review took `rr` for a view of the old leaf, kept unreported. It is not a view: `second`
+returns `p.a[1]`, a promotion - text it builds in its result scope, which the store puts where `o` lives. Each turn
+builds one there and nothing lets go of it, since a reference field owns nothing; the old leaves free at once. Tried
+first and reverted: giving a part held in place lent whole to a callee the part's leaves as the result's origins - a
+view of them is not what the promotion is, and `return p.r` then kept every leaf (321 MB at 200,000 where master is
+flat). Now lowering names such a call as a turn row (`builtResult`, LiftGaps, `-check` fails): its callee hands back only
+new values, some of them storage it builds (`free.ResBuilds`: a promotion, a literal, a text), and the result scope the
+call passes is one of the body's own, outside the loop's turn the call is in - a caller's scope variable is the
+caller's to judge (the prelude's `Line()` returns inside its loop). What would free it is a reference field owning a
+referent built for it alone - new section-8 ground, recorded with the options in docs/freeing.md 2.4.
+
+Finding 6 (old/twoowners' and ctorwrite's false reason, flat) is left, recorded. Also tried and reverted: reporting
+every own local's place given existing storage, to name the text-local growth - walkcopy, walkref, bindcopy and
+fieldagain then reported keeps while flat. Checks: freeing copyown and deferends (`limited`: `-check`, 8 MB, built,
+`-free late`, `-sanitize`, interpreted), builtref (`-check` fails naming the call; the oracles agree); kept's
+copiesAndDefers, baked and run. Every probe of batch1125b and batch1125 agrees across the four oracles. The self-build frees 556 of its 1018 places at once, unchanged;
+warm peak 2590 MB (child maximum resident set, second run; ~2590 before). The new turn row names three calls in the
+compiler: `effects.CapText`'s text in explain.olang and a file's text in fix.olang:334, dead after their turn, and
+fix.olang:181's file texts pushed into a `Vec<String&>` - kept on purpose, an over-report the row cannot tell apart yet
+(docs/freeing.md 2.4). `make fixedpoint`, `make consistency`, the freeing and earlyfree scenarios pass; the goldens moved
+for the fixtures, kept's test and the Scoper's new field.
+## 2026-11-25: review 1125b's -check holes - a clause's handler, a kept closure, a fill's text (O8f, B18a, P4a, D16d; mine; wt-revfix2)
+
+Review 1125b (/home/user/review/batch1125b) found programs growing while `-memory -check` passed naming no keep.
+
+**taskcapgrow** (from wt-taskdefault2's admission of handlers that read captures): a joined task's clause default built
+from a `Vec<String>` the handler captures - 135 MB at 200,000 turns, ~650 bytes a turn, failing or not. The default
+was not the cause: `catch default Vec<String>[$ov.Len()]` grew the same. The handler is a lambda, and a lambda lives
+where its captures do (D16d) - main's scope, where `ov` is - so every turn's closure and its own copy of `ov` (D16c,
+lower.lambda's ownCopyOf) were built there; no turn row looks at a closure, so nothing was named. A clause runs on its
+task's thread before the join's wait and is never seen after (P4a), so the scope pass now builds it at the join
+(`fnVal`, flagged `inClause` by the spawn's clause loop) wherever what it captured outlives the join. One exception:
+a default handing back storage of what it captured (the body's relation "capture outlives result", which clauseGives
+already fits against each target) - there the closure goes where the targets keep the result (`clauseAt`), so the
+storage the targets are given lives as long as they do; `catch default ov` grew the same 135 MB with the join alone
+excluded, and is flat built there. Flat at 12.9 MB at 200,000 turns for all three defaults. SPEC's P4a says where a
+clause lives (D16d's latitude, as D16e gives a spawned lambda). Fixtures: checks' freeing taskcaps (flat, `-free
+late`, `-sanitize`, `-race`, interpreted agree), kept's taskCaptures (decided while compiling too).
+
+**fnvalgrow** (older; master the same): `g := closer(a); if i % 7 == 3: f = g`. `g` may become `f`'s value, so the
+call's result scope is `f`'s and every turn's closure - its copy of `a` - is built where `f` lives. Freeing it needs
+the closure built in the turn and kept only on the turns it is stored, which a function value cannot do: its
+environment has no copy routine, and a closure's region handed over per value is section-8 design (docs/freeing.md
+2.4 lays out the options; recommended: per-value regions for function value locals). So it is named: lowering's
+`closureKept` adds a B18a turn row at a call whose callee hands back only lambdas capturing something
+(`free.ClosureResult`, walking the body's returns with the must-walker) given a result scope outside the loop's turn,
+and `-check` fails. The lambda written in the loop was already named, as an O27 placement of its capture. Placed in
+its own function and its own call line beside wt-revfix1's builtResult (the reference-returning twin of the shape)
+rather than inside it. Fixture: checks' freeing closurekept (flat when read in the turn; `M=3` named).
+
+**wt-walkref's fill-and-walk** (`rows := Array<Row>(2, Row(mk(0), 0))`, elements replaced and walked): `-check` failed
+on "a value holding it is made with no store into it" for the Vec's text place - honest for the program as built (52
+MB at 200,000 turns with the array declared before the loop) but a lowering gap: the fill's copy of the owner field
+goes through the Vec's Copy helper, which already builds the text in slots of where it goes (copySlots), and only
+`made` copies were let pass for slot places. A fill fillCopy builds now lets them pass too: flat at 13 MB, every
+oracle agreeing. That unmasked a hole the keep had hidden: `Named(v Vec<String>, name String)` filled with a name not
+all new (`("n0").PadEnd(80, '-')`) keeps `Named.name`, a part place whose constructor stores record no site (SOk), so
+`reported` never counted it - 52 MB, no row, before and after. A part place a constructor's copy gives text is now
+reported (`ctorParts`): a named keep, "its new value is not all new". Fixture: checks' freeing fillwalk (`limited`;
+`M=15` names the padded field).
+
+## 2026-11-26: a closure a call makes, in a region of its own (O8f, B18a; mine, within the user's "free when we can"; wt-fnregion)
+
+fnvalgrow (`g := closer(a); if i % 7 == 3: f = g`, `f` a function value local declared before the loop) built every
+turn's closure - its environment, the callee's copy of `a` - where `f` lives, since `g` may become `f`'s value; wt-revfix2
+named it (`closureKept`) and docs/freeing.md 2.4 laid out three ways to free it: (a) a copy of a closure's environment
+where it is stored - a third word in every function value and a copy no one wrote, against "copies are written"; (b)
+per-value regions for function value locals; (c) leave it named. Built (b), the recommendation: it changes no meaning
+and no visible cost (a region per construction, made where the closure's own allocation is), so it was decided as an
+implementation choice.
+
+How it works. Lowering looks, once per body with two function value locals or more, for a pair: `g` declared by a call
+to a function handing back only closures it makes (`free.ClosureResult`), `g` read only to call through and to give
+one `f`, `f` given nothing else and read only to call through, neither captured, lent or stored, no task, join or
+suspension in the body (`handsPlan`, a walk of its own over every statement and expression: a mention it does not know
+is "other" and the pair is dropped). Calls through either must take and hand back nothing holding a reference
+(`handSig`: a read-only reference to plain data at most, no error payload holding one) - so nothing of an environment
+outlives its closure through a call's result. At `f`'s declaration two handles are zeroed: the region the call made last
+that no one holds (`g`'s) and the one `f` holds. At the call (`handMake`), where the plan puts its result in `f`'s block's
+scope, outside the loop's turn: the pending region is released (`mir.Stmt.Drop`, a new statement: `__olang_region_drop`
+on the handle, the evaluator's `closeRegion`; nothing for 0) and a new one made, a kid of that scope, passed as the
+result scope. At `f = g` (`handOver`): where `g`'s handle is not 0, `f`'s region is released, `f`'s handle takes `g`'s,
+and `g`'s is zeroed - so a second `f = g` in one turn releases nothing.
+
+Soundness rests on the callee's relations: `scope.ResultOwn` - none holds its result scope to outlive anything (what it
+builds there is reached through its result alone; an exact or bound relation with another variable fails it too). The
+first build left the closure flat at half the growth: the argument (`mkA(i)`'s result, or the copy of `a`) was built by
+the caller where the plan put it, `f`'s block, because the callee keeps its by-value parameter in what it hands back.
+`Lowerer.HandsOnly` does not see a capture as handing back, so `scope.KeptInResult` asks the relations instead: every
+relation holding the parameter's variable to outlive something names the result's, and no other parameter shares it.
+Such an argument is then built in the region too - a copy (`handCopy`), a call whose result scope is its own given plain
+values (`handCall`), or a local declared by a call in `g`'s block and mentioned only as this argument (fnvalgrow's `a`,
+moved at its last use: the region is made at that local's call instead, `handEarly`, and the call making the closure
+finds it made) - and the callee's scope variable for the parameter is passed the region (its copy's parts were built
+there). Any other argument - one built deeper, `closer(twice(mkA(i)))` - leaves the call as it was, so `closureKept`
+still names it: `-check` stays honest. Measured: fnvalgrow and review 1125b's xmod/l1xmod (the closure from another
+module - the relations are the callee module's facts, B3i) from 40 MB / 394 MB at 20,000 / 200,000 turns to 12.9 MB;
+probes of a local lent to a call, returned, stored in a Vec or a global, a closure capturing a reference, the local
+given to a task (`-race` too), all agreeing across built, `-free late`, `-sanitize` and the evaluator, the escaping ones
+named. Every probe of batch1125b and batch1125 agrees; `-check`'s verdicts are unchanged but fnvalgrow's. The self-build
+frees 562 of its 1024 places (master's source: 560 of 1022 under either compiler); warm peak 2633 MB against master's
+2603 on its own source, within the run-to-run noise measured (2615-2640 for one compiler on one source).
+
+What it does not close: builtref (wt-revfix1's `rr := second(o.inner); o.inner = P(mkA(i), mkB(i), rr)`). The same
+handover would need the reference's place to be a local; there it is a field path (`o.inner.r`) let go of when `o.inner`
+or `o` is given another value and copied wherever `o` or `o.inner` is read whole - a handle per field path and a walk
+over every read of the struct, the per-place work of docs/fieldscopes.md and O23b. It stays named (`builtResult`).
+Fixtures: checks' freeing closurekept (`limited`, M=3 flat; `M=4` - the local lent to `apply(e)` - names the call), kept's
+closuresKept (baked and run).
+## 2026-11-26: a text local given existing text each turn, finding 6's reason, a Vec that only grows (O8f, B18a; mine; wt-revfix3)
+
+Three items left open by wt-revfix1 and wt-revfix2 (docs/freeing.md 2.4).
+
+**A text local given existing text each turn.** `last := ""`, then `last = rows[1]` (a view call's value), `last = r` (a
+reference), `last = s` (a local), `walked = row` (a walk's name) or `cut = rows[0][0:5]` (a slice) each turn grew ~64
+bytes a turn while `-memory -check` passed: lowering copies existing text given to a text local - T7b's whole
+replacement of an immut array, or D9h's copy of a view call's value - into the local's storage, its block's arena, and
+`free.reported` counted an owner local's place only where some store owns storage (a site, a move), which these do not.
+wt-revfix1 had tried reporting every such place and backed off because walkcopy, walkref, bindcopy and fieldagain then
+reported keeps "while flat"; measured further, they are not flat - their texts are short, so walkcopy grows 12.6 to 17.5
+MB from 200,000 to 2,000,000 turns - and every shape is lowering's copy, none a move of a local the scope pass lifted (the
+entry's guess). So the copy is made for the place: an assignment of a place read, a slice or a view call's value to an
+owner local of immut text whose elements hold nothing is a new store kind, SCopy (`free.copyStore`, recorded by
+statement in `copyStores`), which fails no condition by itself. Lowering, where the place is decided sole (its guard),
+makes a region in the local's storage (`lower.copyRegion`), builds the copy there - a view call's D9h copy directly
+(`copySite`/`copyHere` in viewCall's branch), any other value copied once (`copied`) - stores it, releases the old value
+as a sole owner local's let-go does, and settles the region by the new value (`copyStore`); where it is not sole the
+handle is the local's storage, as before. An owner local given a value not made for it - SFail, `last =
+("s" + $i).PadEnd(40, '.')`, PadEnd handing back storage it was given, built where `last` lives - is now reported where
+it keeps: it owns that storage all the same. The first bug on the way: `copied` took the view-call site's -1 ("a read")
+for "already copied", so a read's value was stored uncopied and the next let-go released another place's region - the
+self-build crashed, which caught it.
+
+**Finding 6.** `rows[i % 10] = S2.mk(i)`, `S2.mk` returning `S2(a, b)`: the store into a struct held in place judged its
+leaves' new value by the call, and only a constructor's call passed - any other was "existing storage", a keep named
+for a false reason in a flat program (twoowners, ctorwrite). A function handing back only new values of the type
+(`resFresh`) gives the leaves what its own stores made, judged in it (retCtorOf, letCtorOf, a copy's untracked), so
+`walker.copyInto` now treats its call as a constructor's: no store at the call. Every place of both frees at once, the
+outputs unchanged.
+
+**builtResult's over-report.** A call handing back a reference to text it builds, its result scope outside the loop's
+turn, is a turn row (wt-revfix1) - but fix.olang:181 pushes each file's text into a `Vec<String&>` on purpose, and
+`-check` would fail such a program. A reference that only goes into a collection that never lets go of one while it
+lives is held until its scope closes, which is where it was built: `lower.pushedInto` leaves the row out for a call's
+value (through conversions, a promotion, a try) pushed straight onto a `Vec` local of the body given no other value,
+written no other way, kept by no call or alias, and lent writably only to the prelude's `Push`. A Vec that may shrink
+(`Pop`, `Clear`, an element given another reference) keeps the row.
+
+Checks: freeing textagain (`limited`: the five text shapes, finding 6's instance into an array's element, references
+pushed onto a turn's Vec - flat under 8 MB at 200,000 turns, 71 MB on master, whose -check named only the pushed call);
+kept's textsAgain (read back after a churn, baked by the evaluator). Every probe of batch1125b and batch1125 agrees across
+built, `-free late`, `-sanitize` and the evaluator; -check results are unchanged but k2twotargets, which now names 'b' (a
+task's result given each turn) beside 'a'. The review's w1walkesc and w2bindesc are flat (64.8 MB at 1,000,000 on master).
+The self-build frees 569 of its 1056 places at once - master's compiler on the same source 560 of 1022: 34 more owner
+text locals are counted, 25 of them keeping and now named; warm peak 2608 MB for both (child maximum resident set,
+second run). `make fixedpoint`, `make consistency`, the freeing and earlyfree scenarios pass; the goldens moved for the
+fixture, kept's test and the new fields.
+
+## 2026-11-26: links and contents - `~`, `:~`, `is`, `is null` (S4f, E10d, E10c; the user's decision; wt-assign, stage 1)
+
+The user, 2026-11-26, after oagent's chatview could replace a whole value through a `mut T&` only field by field (the
+ledger's question 2, `p.Replace(v)`): first the comparisons (11:55 CET, "Yeah": `==`/`!=` compare contents, values and
+through references; `is`/`is not` test one object), then the assignment (12:05, "Let's do the tilde"): for values, `a = b`
+assigns contents - through a reference too, writing the whole referent and ending the old value as a store does - and
+`a := b` defines; for references, `r ~ x` links `r` to `x` (a variable, a field, a reference - to where it points; a new
+value is an error) and `r :~ x` declares a reference local. The null test went with `is` (12:40: an existence check is
+about whether there is something to reference): `x is null` / `x is not null`, and `x == null` refused with a hint.
+Dereferencing stays implicit, there are no references to references and no unary `&` or `*`. `is`/`is not` were kept
+over `~=`/`!~=`. This answers the ledger's question 2 (`p.Replace`) - `p = v` now says it - and moves E10c back to where
+it stood on 2026-10-24, for a reason the 2026-11-15 reversal did not have: `is` carries identity again, so the null
+test is one of its questions rather than a keyword for one question.
+
+Staged as E10c was in 2026-11-15: stage 1 (this entry) adds the new spellings with their final meaning while the old
+ones keep theirs, so the repository builds unchanged; stage 2 (HANDOFF-assign.md) migrates it with the tool below,
+flips `=` and `==`, refuses the old spellings with hints and writes the seed again.
+
+What landed in stage 1. The scanner reads `is` as a keyword again (`Tok.Is`; a field may be named by it, L9a) and `:~`
+as one token (`Tok.DefineLink`; nothing in the repository wrote `:~`); `~` after an operand at a statement's head is an
+assignment operator (`isAssignOp`, so `try r ~ ...` and a `for`'s clauses take it too) - prefix `~` stays bitwise not,
+and the formatter spaces it as a binary operator after an operand. `is` and `is not` (`Tok.IsNot`, made by the parser)
+bind at precedence 4 with `==` (mine: E10c's `is` of October stood at 5; at 4 the migration is a swap of the operator,
+nothing parenthesized, and `not x is null` reads as `not x == null` did). The parser makes `x is null` the same tree as a
+comparison with the null literal (`Binary(EqEq, x, null)`), so S8e's narrowing walk, the evaluator, `case null` and
+every pass reading a null test read it unchanged; stage 2 refuses `== null` in the parser, where the written token is
+still known. `a is b` on anything else is `Binary(Is|IsNot)`, checked by `Checker.identity`: two references of one
+type compare their storage (`PrimOp.Same`), never calling `Eq`; a value's place beside a reference is the object it is,
+borrowed read-only (`r is v`, mine - "is r linked to v"); a value with no place, or two values, is `IdentityOfValue`
+(E10d); two function values compare as `==` does (T21). `ast.VarDecl.Link` marks `:~`: `Checker.linkTo` types the
+value, keeps a reference as it is (`:=` of a reference declares a reference local today), borrows a value's place -
+writable where the place may be written (a body's own local, a `mut` global, through a writable reference, a field of
+these; mine), read-only otherwise - and refuses a new value (`LinkFresh`: a literal other than `null`, a constructor's
+call, a value promoted into storage of its own, E12c). `r ~ x` is `Stmt.Assign` with `Tok.Tilde`: `Checker.assign`
+stores as `=` does on a reference place and refuses `~` on a value (`LinkToValue`) and a new value (`LinkFresh`, from
+the text and from the store's typed value); `r ~ null` unlinks a `?&`. Nothing changes after the checker: the typed
+tree of `r ~ x` is the repoint `r = x` made, so scopes, freeing, codegen and the evaluator need nothing of their own
+(tests/assign.olang's baked global and top-level assert are decided by the evaluator beside the run time).
+
+The rewrite, `tools/assign_migrate` (driven, last in `olang fix`'s table), needs types: only an `=` whose left side is a
+reference repoints, and only a `==` between references without `Eq` is identity. With `OLANG_ASSIGNS=1` the checker
+notes each such operator (`Checker.oldForm`, reported as `assigns: PATH:LINE:COL: KIND` as OLANG_TOTALS is): `repoint`
+(`=` given a reference place), `define` (`:=` of storage that exists by a reference - a reference read, a field
+through one, a call giving a reference - not a new value), `identity` (`==`/`!=` elaborated as `PrimOp.Same` on two
+references); a site a generic body's instances note differently is `?`, listed for a person. The null tests are
+rewritten on the text (the compiler's scanner, Markdown's olang blocks and code spans of a file named): E10c's
+tools/nulltest_migrate (442475871) run backwards, with nothing to parenthesize now that `is` binds as `==`. The tool is
+idempotent - the new spellings are noted by nothing. `tools/nulltest_migrate` left `olang fix`'s table: run on code of
+today it would undo its null tests. In stage 1 `olang fix` runs the driven tools only on files the compiler reports an
+error in, so it reaches assign_migrate once stage 2 makes the old spellings errors; until then the tool is run by hand.
+On the corpus checks/fixtures/assign (the fix scenario): 3 links, 2 reference locals, 2 identity tests, 3 null tests,
+the program's output unchanged, a second run changing nothing; on a copy of six test files with `?&`: 9 links (fields
+and elements of reference type, a lambda's), 16 null tests, the tests passing after.
+
+Tests: tests/assign.olang (a cursor `:~`/`~` along a list, `a :~ list` written through, `is`/`is not` beside an `Eq` by
+contents, links through a field and an element, `~ null`; a baked global and a decided top-level assert); checks cases
+s4flinkvalue, s4flinkfresh, s4fdefinefresh, e10disvalues; isname now fails (`is` is a keyword); the aistudy sieve's
+local `is` renamed `prime`. The language server's completion words and the Neovim syntax have `is` again.
+
+## 2026-11-26: links and contents, stage 2 - the repository migrated, `=` and `==` through references flipped, `== null` refused (S4a, S4f, E10, E10c, E10d; wt-assign)
+
+Stage 1 accepted the new spellings beside the old meanings; stage 2 migrated the repository and changed the meanings.
+
+**The migration.** `tools/assign_migrate` (stage 1's, from the checker's `OLANG_ASSIGNS=1` report) over compiler/, std/,
+tests/, checks/, fuzz/, bench/, examples/ and tools/: 2082 links (`r = x` -> `r ~ x`), 5733 reference locals
+(`r := x` -> `r :~ x`), 61 identity tests (`==` -> `is`), 2165 null tests, in 760 files; a second run found 5 more (a
+generic site whose instances are all references). Six sites it listed `by hand` were `case` patterns (null and a
+struct pattern), not written `==`, and stay. What it could not reach: the prelude, which `oldForm` never noted (16
+sites, found by a build of the stage-1 compiler noting the prelude too, and one in a prelude test helper found by hand);
+parallel and destructuring assignments, which `oldForm` never saw (31 statements, found by a temporary error in the new
+checker over every file - `cells[i].s, k = x, 1`, `at, name = s.namedAt(...)`, `x, pend = c.zeroDecl(...)`), now
+written with `~`; the Markdown (48 null tests). The compiler alone needed 351 links to a **new value** (`p ~
+typed.Lvalue.Deref(...)`, `cl.Word ~ "build"`, `c.data ~ Array<T>(n, v)`): stage 1 refused `~` of a new value
+(`LinkFresh`, the decision's "a fresh value is an error"), and the alternative - a local for each value and a link to it
+- would have doubled each of those statements. So `~` of a new value builds it where the reference is held, as a
+declaration's value is and as the old repoint did (E12c: `n.next ~ Node(2)` puts the node in `n`'s scope); `:~` of one
+stays an error, `:=` declaring it (mine; a reversal of the user's detail with that evidence - a direction question for
+the user).
+
+**Generic bodies.** A site in a generic body means one thing for every `T`: `c.data[c.tail] = v` in a channel of `Node&`
+must store the reference, as it stores an `I64`. So what a type argument stands for is a value of the body
+(`Checker.typeArg`, `argRef`): `=` on such a place stores it (a reference is linked), `:=` declares it, written `==` on
+two such references compares identity, and `~`/`:~` on it are `=`/`:=` - the migration had rewritten some generic sites
+whose instances were all references (std/list's chunks, std/chan's slots, `gather` in parse and check), which then
+failed for an `I64` instance; four were put back to `=`/`:=` by hand, the rest work as written.
+
+**The meanings.** `Checker.assign`: `=` given a reference place (not a type argument's) takes `through`'s place - a
+`typed.Lvalue.Deref` of the reference read - so the store is a value place's: `writeBack`, `notCapture` (T25b: a
+read-only reference refused), `storeLambdaInto`, S4d's old-value copy, and O15's end of the old value all apply
+unchanged, and nothing after the checker changed. A reference that may be null is written through only where a test
+narrowed it (`pathOnly` targets are read again as expressions, which S8e narrows), else `WriteThroughNull`. The
+parallel and destructuring forms (`multi`, `putTarget`) take the same place, or link where the statement is `~`
+(`ast.Multi.Link`, mine: each reference target linked, each value target stored - one statement for a call giving a
+reference and a value). S4e needed nothing: `p = v` is now an `Assign` through `p`, a write the walk keeps, and `p ~ x`
+is the old repoint's tree, so `LostParamWrite` and `FreshParamRepoint` hold for links (messages reworded). `:=` of a
+reference to storage that exists (`declName`, the condition stage 1 noted as `define`) reads through it - a copy of
+what it names, `inferred` and the array fit as for a value; a unique or generational value read so is a reference
+again (T13b's `uniqueRef`, T13d's `genRef`), so `:=` of one never moves it (the hand-off's refusal was not needed); a
+reference that may be null is `ReadMaybeNull`. `Checker.equality` takes `written` (only `binaryOf`'s `==`/`!=`): two
+references to a struct or enum with no `Eq` are compared by `contentsEqual` - each read through (a `Seq` holding both
+and testing for null where either may be null, as E10a's branch for `Eq`) and compared as values; two `any` are
+`EqOfAny`. Internal comparisons (`partsEqual`, `caseCompare`, a pattern's) keep identity for a reference held inside a
+value (E10 says so now: back links and cycles end the walk). The parser refuses `x == null` / `x != null`
+(`NullTestEq`), where the token is still known. `oldForm`, `identityPrim` and `OLANG_ASSIGNS` are gone, and
+assign_migrate keeps only the null tests (it is in `olang fix`'s table, so `olang fix` rewrites the one old spelling that
+is an error now); the evaluator needed nothing - tests/assign.olang's baked global `Written` and its top-level assert
+are decided by it beside the run time, and `OLANG_EVALUATE=1` runs the file.
+
+**Migrating code written before 2026-11-26** (oann, oagent, your own): the old spellings still compile, with new
+meanings, except `== null`. Before building with this compiler, run stage 1's tool, which reads the old meanings with
+the checker's types: check out olang a6d97410b, `make build`, `build/olang build tools/assign_migrate.olang`, then
+`build/tools_assign_migrate --olang build/olang -j 4 DIR...` over the repository (Markdown files named on the command
+line get their null tests); look at the `by hand:` rows (sites a generic body's instances note differently, case
+patterns); then, with today's compiler, a parallel assignment to a reference target is the one form the tool cannot
+see - read the `a, b = ...` statements whose targets are references and write `a, b ~ ...`; `olang fix` rewrites any `==
+null` left.
+
+Migrated (2026-11-26): olang itself (15e0cf864), oann (da82d61, 666e1c9), oagent (5081a4f, 6b219a9), and
+the user's private repositories.
+
+Tests: tests/assign.olang (a write through a reference into a struct, `==` through two references and through two that
+may be null, `:=` copying, a unique value's destructor run once by a write through a `mut` parameter, a write through a
+list's link read back after an arena churn; `Written` baked); checks cases e10cnulleq, e10deqany, s4fwritenull (fail),
+s4fwritethrough (run), s4flinkfresh and s4fdefinefresh now about `:~`; checks' assign fixture holds null tests only.
+
+### `:~` of a new value, and `~` of one kept (S4f, the user's call 2026-11-26)
+
+Ledger question 6 asked about `r ~ x` with `x` a new value, which stage 2 had kept building where `r` is held against
+the first decision's "a fresh value is an error", and named `:~` of one still refused. The user: "I think both r ~ and
+r :~ should be fine". So `r ~ T()` stays as built (the new value in the linked place's scope), and `r :~ T()` is now
+legal: the checker (`Checker.linkFresh`) holds the value in a hidden local of the declaring block, given it exactly as
+`r := T()` would be (a value with destructors as its holder, an array at its inferred length), and declares `r` a
+writable reference to that local. Because it is an ordinary local, nothing else changed: scope inference, early
+freeing, destructors, codegen and the evaluator see a local and a link to it, so the value cannot dangle - a cursor
+kept past the block is refused as for `r := T()` (O25i), and a returned `r` is placed in the caller as a returned local
+is. The diagnostic `LinkFresh` had no other use and is gone. Tests: tests/assign.olang (`Fresh` baked by the evaluator
+beside the run time, a constructor's value read back after an arena churn, a destructor run once as the block closes);
+checks cases s4fdefinefresh and s4flinkfresh turned into run cases; the scope fuzzer (fuzz/scopegen.olang) declares
+half its new nodes with `:~`.
+
+## 2026-11-26: O23b per instance decided; a scope word cannot do it (the user's call; mine on the mechanism; wt-o23b)
+
+The user answered ledger questions 3-5 (via the Orchestrator, as recommended): 3, build per-instance freeing for the
+declarations O23b gives back, by a scope word carried in each instance; 4 and 5, record only - no run-time pin for a
+view across its own value's let-go, and views rooted at a parameter, field or global judged per declaration until a
+real program shows the growth.
+
+Building 3 began with a trace. OLANG_INFERDUMP's give-back line now names the declaration (`give back D module:Name |
+line`). Over the self-build ten declarations go back - Viewer, Exec, Machine, Emitter, Resolver, Scoper, Loader,
+Writer, Checker, Program - each through a context reached through another's field (`v.P.L.Diags.Error(...)`) and each
+built once a run, so nothing is kept there. Probes: a build through an element (`ps[0].note(i)`, `q := ps[0];
+q.note(i)`, the callee pushing text through `p.C`) gives nothing back - O29's run-time lookup serves it. What gives a
+declaration back is existing storage stored through the field of such an instance - `q := ps[0]; q.link(x)`, link's
+"x exactly D(p, C)" - a judgment that places `x` while compiling. A word in the instance holds the scope only while
+the program runs, so it cannot place `x`: built, it would cost a word per construction and free nothing. The
+per-instance form that frees is docs/fieldscopes.md B.1's own O23b: each store of such an instance into an unnamed
+place asks its binding exactly the place's scope, so a read through such a path is exact at its container's scope and
+nothing is given back - no run-time cost, a superset of the programs accepted today. Its missing piece is an exactness
+between a parameter's derived scope and a place's inside a body (a generic `Push` storing its argument into an
+element), which `fit` refuses today; it needs derived obligations of exactness that callers discharge (O22), a
+section-8 round of its own. Measured gap: checks' fieldscopeflat with one stash beside it (`ps.Push(Pass(c, Out(0)));
+x := Ctx(); q := ps[0]; q.link(x)`) gives Pass back and grows 320 MB over 20,000 turns.
+
+builtref, which the ledger named, is no O23b case: `P.r String&` is never promoted (nothing is stored through it). Its
+gap stays as docs/freeing.md 2.5 says: a reference field owning what a call builds for it (option (a)), not decided.
+
+## 2026-11-26: O23b per instance, for instances held in elements (the user's call 2026-11-26; mine on the mechanism; wt-o23bi)
+
+Built as docs/fieldscopes.md B.1 states O23b, at compile time and with no word in the instance. A declaration whose
+shared field a read through an element would give back (giveBackUnresolved, an underestimate's read, a store or build
+through the field there) is *pinned* first instead - asked like a give-back (a WantField of -2, so a judging taken
+again or from its record asks it again), applied at the round's end, every component judged again in the next round.
+For a pinned declaration:
+
+- an instance held by value in an element, or in a field held by value of one held so (`pinPlace`), is bound exactly at
+  its place's `partsTerm` - where `fieldTerm` used to return an underestimate - and so is a local copied from one
+  (`bindLocal`), a result handing one back (`noteResBind`: Vec's `At`, so `q := ps[0]` knows its binding) and a call's
+  argument reading one (`derivedAt`);
+- every store of an instance anywhere but into a whole local - `assign` (an `occupy` is one: Vec.Push's
+  `v.data[v.n].occupy(x)`, grown's moves), an array literal's or fill's element (`valMake`), a comprehension's yield -
+  fits each shared field's binding exactly into the place's term (`pinStore` -> `fit(b, slot, exact)`). A parameter held
+  by value has its derived scope as binding (`pinnedParam`), so Push records "D(x, C) exactly Var(v)" - `oblige` already
+  records an exact relation as two, and `fit`'s refusal of an exact derived relation applies only to a local's kinds,
+  which the store does not use - and each caller discharges it through `derivedAt`, which now resolves an argument that
+  is a pinned by-value parameter to its own derived scope. A value holding a pinned instance by value inside it is
+  fitted too where it is read out of an element or is a constructor's instance whose fields are given its arguments as
+  they are (`pinNested`, `fieldArg`: Map's `MapEntry<K, V>(key, value)`); any other such value gives the declaration
+  back.
+
+What could not be shown - a binding not known at a store, a pinned declaration whose read still asks - gives the
+declaration back for the whole program, as before. The store asks of the instance stored exactly what C2d's equality
+asked of every instance, so every program accepted before is accepted; only instances held elsewhere (locals,
+parameters, results) are relaxed. Records: a judging's context word names the pinned set (`ctxText`, `pinWord`), so a
+record judged under other pins is never taken.
+
+Measured. checks' fieldscopepin (fieldscopeflat beside `stash`: `ps.Push(Pass(c, Out(0))); x := Ctx(); q := ps[0];
+q.link(x)`): grew 320 MB over 20,000 turns, now flat (Pass pinned, given back nowhere). Probes under `-sanitize`: a
+store through an element's reference (`put(ps[0], s)`), an element overwritten from a shorter block, a vector copied
+element to element, a Map's value, a global vector, a for-in's element - all pinned, all clean. The self-build pins
+nothing: its ten give-backs (views:Viewer, interp:Exec, eval:Machine, emit:Emitter, names:Resolver, scope:Scoper,
+load:Loader, listing:Writer, check:Checker, generic:Program) are each a reference to a context held in another
+instance's field (`v.P.L`, `x.M`, `fe.E.Lw`), not an instance in an element, and stay given back - each built once a
+run, nothing to free. The self-built compiler is byte-identical; the cold self-build's scope phase 3.2-3.4 s before and
+after, peak 2692 -> 2703 MB (within run-to-run noise of the scope phase's resident set).
+
+Left: a reference held in a field, a payload, an `any` and a capture still give their declaration back (B.1 lists them
+too). Pinning them needs the stores of a *reference* to such an instance to ask the referent's binding to be exactly its
+own scope, which a relaxed local instance's is not; nothing measured needs it (the self-build's ten are built once).
+builtref's option (a) is separate and left alone.
+
+## 2026-11-27: a default reads the parameters before it; every default checked where it is written (D8a; mine)
+
+Found by the oann fine-tuning work: `fn Tiny(qwen3 Bool, seed U64, tied Bool = qwen3)` was M22, "unknown name
+'qwen3'", and a module importing llm/model built and passed with that error in it - only `olang test llm/model.olang`
+showed it.
+
+The second was a checking gap, not an import one: a default that is no literal was checked only at a call that left
+it off (defaultArg, in the caller's body). A module whose calls all gave that argument - the importer's, or the
+module's own - never checked it. Now checkFn and the constructor's check run every default of a function or
+constructor no instance's arguments bind, in a frame of their own on the body being checked, the parameters before it
+bound to the body's own; what it builds is dropped (each call builds its own). A generic's, or an instance's method's,
+is still checked per call: its type is the instance's (G16, G18, G29).
+
+The first is a capability olang lacked (the user's rule: what olang cannot say, olang is extended to say). A default
+reading the parameters before it is still a value with no behaviour - it reads what the call gives, as a written
+argument would - so D8a's reasons (no mutable global, no extern, nothing with a destructor) hold unchanged; it is
+just no longer always one value. The resolver declares each parameter before the next one's default (it read every
+default before any parameter). At a call, bindEarlier finds which earlier parameters the default names (a word
+match on its text - a stray match only holds one argument more than needed), holds every argument given so far in a
+hidden local, in order - each evaluated once, before the default, as written order would - and binds the names in the
+default's frame to those locals (defaultArg, ctorDefault). Kotlin and Scala allow the same; C++ and Python do not
+(C++ forbids it, Python evaluates defaults once at definition). Left: a trait method's default called through an
+`any` (T32b) reads no parameter (the dispatch path binds none; nothing needs it), nor does a function type's (T21d:
+checked where the type is written, no call there).
+Checking every default where it is written found two latent errors: checks' c2dcondfield and c2dmatchfield declared a
+constructor default `data Array<F64>& = null` (T2c: a reference never null) that no call used; the default is dropped.
+
+## 2026-11-27: the tile product reads its operands from the core's cache (E39a's runtime, X6; mine; wt-tilebf16)
+
+oann's frozen-weight BF16 products (AddDot of 256 rows by 1024 columns, depth 1024-3072) ran at ~110-230 GMAC/s on
+one Sapphire Rapids core, about a fifth of what tdpbf16ps does (1.3 TMAC/s with its operands in L1, measured). Two
+causes: B's pair rows sit `cols * 4` bytes apart (4 KB at 1024 columns), so each of a tile's 16 rows is on its own page;
+and every 32-row block of A read all of B again (2-6 MB, beyond L2) - the product streamed from L3. `__olang_tile_bf16`
+now takes a product of at least 128 rows and 128 columns in depth slices of 256: each slice's B copied into blocks of
+32 columns (pair rows of 128 bytes, a step's two tiles in 2 KB), A into chunks of 256 rows of the slice's depth, both
+in one scratch from malloc aligned to 64 bytes, freed before the call returns; the 32 x 32 blocks then run over the
+copies (`__olang_tile_run`, the old loops with B's column blocks at a stride of their own). C's tiles are stored and
+loaded again between slices, which is exact in F32, and each element's steps still run in order - the same bits
+(tests/tile.olang's blocked shapes, against the rule by hand). Measured, one core: 256x1024x1024 246 -> 455 GMAC/s,
+256x1024x3072 173 -> 459, 1024x1024x1024 207 -> 535. The 64-byte alignment mattered most: unaligned copies gave
+~240 (each tile row then straddles two lines). Smaller products read A and B in place, which is faster for them (a
+B 32-64 columns wide reaches ~620 GMAC/s unpacked; copying 256 rows of A for 64 columns does not pay). Tried and
+dropped: software prefetch of the next block or of C (slower), A copied into tile order rather than rows (no gain),
+depth slices of 512 or more (A's chunk falls out of L1).
+
+## 2026-11-27: a handle given its reference is not made for the place it is stored in (O8d; mine; wt-regiondrop)
+
+oann's kernels/gemm GemmLeft test segfaulted in `__olang_region_drop` at the end of GemmLeft, alone and on master:
+`fa := foreign<L>(a)`, L a handle (`type rowsOf struct(m Mat<F64>&)`, a struct of one reference) the caller built as
+`rowsOf(a)` around its own local matrix. The free pass decided foreign's field 0 - a handle place - sole: the store's
+value, a parameter, was judged at each call (parStored), and there freshSite took any constructor call as built at its
+site. That holds for a handle whose constructor builds what its reference names (std/list's `List()`), not for one
+whose reference is a constructor parameter: the region made for the site held nothing, and the place's let-go released
+the region the reference "was built in" - the caller's stack local. made() now judges such a store not made for the
+place (handleViews: a constructor call whose parameter is stored into the handle type's field place), so the place
+keeps and its let-go releases nothing; the reason says so in `-memory` ("its new value is a handle whose reference its
+constructor was given"). Checks' o8dhandlegiven (check: run) crashed before.
+
+**`olang fmt` answered with `format` (B1, 2026-11-27).** The user typed `olang fmt` and read the refusal as the
+formatter missing from the compiler. It is linked into the binary as `olang format` (B13); `fmt` was simply no mode, and
+the error listed the modes without pointing at the one meant. A second spelling was not added (one way to write each
+thing, B1's words). Instead the refusal names the mode a word misspells (msgs.Nearest, as options already did) or
+shortens - its first letter, then its letters in order (`Nearest.OfferShortened`): `fmt` -> format, `comp` -> compile,
+`tst` -> test; `lsp`, `bogus`, `nope` still get none. compiler/olang.olang's B1 test pins three.
+
+## 2026-11-27: a return's view is handed back as it is (D9h; mine)
+
+The OAgent Pi core ran out of memory: `for o in v.Iter()` over a Vec of structs holding text grew by a copy of every
+element per pass, inside a function taking v by reference, while `for o in v` and an index loop stayed flat. The same
+held for any function handing back a view, `fn nth(v Vec<Obs>&, i I64) Obs { return v.At(i) }` called in a loop.
+check recorded such a body as handing back a view of its parameter (load.ViewResults, typed.ViewWalk.Roots), so its
+callers read the result as a view and passed the viewed argument's scope for the result scope - v's. But lowering the
+body read the return's view call in place only where its statement was quiet (stableViews); in a program that may write
+a global it is not, so the body copied At's value into its result scope: v's region, kept until v's scope closed.
+A return's view needs no window of its own - nothing runs after the call before the return takes it (NothingAfter), and
+its callers copy where they keep it - so retView now marks the calls it hands back (retReads) and they are never copied
+there, whatever the statement. Checks' viewreturns (a Next through v.Iter() and an nth, 20,000 passes over 100 elements,
+under 8 MB) ran out of memory before. A type whose Copy is declared still copies (E31d), in its callee too.
+
+
+## 2026-11-27: a declared Copy copies its own type part by part (E31d; mine; wt-copyrec)
+
+A model of an e-paper pixel declared `fn (px Pixel&) Copy() Pixel` on a struct holding value arrays, built `out :=
+Pixel()`, filled it and returned it; `olang test` ran out of stack. The Copy body is made by the checker after the
+scope pass (wantCopy), so it is lowered unplanned: `return out` copies the local into the result scope (retCopies), and
+that copy went through the type's Copy helper, which calls the declared Copy - which returned its local the same way,
+for ever. Any other copy of the type inside its own Copy (`second := out`) did the same. Lowering now asks
+ownCopyBody(ty): inside ty's own declared Copy, ownCopyOf and copyAt take the supplied part-by-part copy
+(HelperKind.Parts, as D9h's callee copies do) instead of the declared one. tests/copy.olang's Cell (a local returned, a
+local copied to another, read back at run time and while compiling) ended by a segmentation fault before.
+
+## 2026-11-27: a conditional of existing storage held as a view, as each arm is (D9h; mine; wt-condcopy)
+
+A user's loop over 3.4 GB of text, `src := a.Bytes() if c else b.Bytes()`, was killed for memory. Each turn copied the
+chosen arm whole: D9h leaves out a value local's copy of existing storage nothing changes while the local lives
+(lower.viewLocals), but viewInit recognised only a place read or a MakeKind.Copy of one - a conditional (typed
+`Cond` at the top, or a read through the dereference of a `Cond` of two references) and a body's reference result
+(`Read(Deref(Call))`) were never held, so `src := a if c else b` copied where `src := a` held a view. The copy was
+the turn's, reclaimed as the turn closed (the peak grew by one copy, not per turn), which is what killed a 3.4 GB run.
+heldCopy now judges a conditional by its arms (the MakeKind.Copy sites of each left out, the let's array copy too),
+heldSrc reads through a conditional of references, and heldRefCall holds what a body's read-only reference result
+names where every argument is held as it stands and nothing in the local's block can write storage of the referent's
+type (quietLife) - section 8 keeps that storage outliving the local. No meaning changes (nothing could tell). Left: a
+text local given to `Bytes()` still counts as escaping (its reference result may name it), so `c.Bytes()` of a local
+copies; `c if x else d` of locals does not. Checks' condviewloop (40 turns over 8 MB texts, locals, reference
+parameters and `Bytes()`) grew 7.9 MB before, flat after.
+
+## 2026-11-27: a feeder given parts after its declaration is no feeder (O8d, D9i; mine; wt-winglobal)
+
+Viska's settings dialog (Windows) saved its settings as `s := settings.S`, `s.Model = settings.Models[i]`, more fields,
+`settings.S = s` - and after Save returned, `settings.S.Model` read the bytes of freed text. Not Windows' doing: the
+same shape fails on Linux once Save sits in a module of its own and an export fn handed to C reaches a global (so the
+global's place keeps - O8d condition 3 - and its region is decided only at link time). Early freeing made `s` a feeder
+(free.findFeeds): a local copied whole at its last mention into an owner place, its declaration's value built in a
+region for that place from the start, and the store a move (lowering's movable leaves the copy out, D9i). But the
+values given to its fields afterwards - the element's copy, `String(...)`, a conditional - were built where the scope
+pass puts the local, the frame, and the move carried pointers into the frame into the global. Where the place is kept
+the declaration's value falls back to the place's scope (the program's) while the fields' values stay in the frame;
+nothing tied them to the feeder's region either way. feedStore now refuses a local a part of which is given storage
+after its declaration (LocalUses.StoreAt): the store then copies, as it does for any other local. Building such values
+in the feeder's region instead (as feedFits does for a writable call's builds) would keep the move; not done, the
+copy is what every other local pays. Test: tests/feedpart.olang (with feedpartsave.olang), which printed freed text
+before. Found along the way: `explain -ir` on the Windows target linked with the host's ld, which takes no COFF
+objects - listLink now links as Link does (lld, -static) and asks lld's COFF linker for its save-temps
+(`--Xlink=-lldsavetemps`; the MinGW driver takes no -plugin-opt, so no remarks there). `-asm` there is still refused:
+lld writes its assembly, but the listing does not yet find a function in COFF's.
+
+## 2026-11-28: Windows programs were linked without the SLP vectorizer (B12f, B2d; mine)
+
+A Windows build of oann's matrix product ran at 8.5 GFLOPS a thread on a CPU where the Linux build of the same source
+gives about 100 (Renskrift's transcription four times slower under Wine than native; found on the user's PC). The
+target's constants and attributes were right (`TargetVectorBits`, `prefer-vector-width`); the IR going into the link was
+the same for both targets. The difference is the link: an object's own compile leaves vectorizing to the link (B2d), and
+lld's COFF linker builds its link-time pipeline with the SLP vectorizer off (lld/COFF/LTO.cpp sets no
+`PTO.SLPVectorization` in LLVM 18, 19 and 20; fixed on LLVM's main), where gold's plugin and lld's ELF linker turn it on
+from -O2. gemm's micro-kernel is rows written out by `comptime for`, which only SLP turns into vector code, so its 96
+multiply-adds a step stayed scalar. No option of lld's reaches it (`--lto-O3`, `-mllvm -vectorize-slp`, tried).
+
+So an optimized full-LTO link for Windows is now three steps (build.linkMerged): the link as before but asking lld for
+the merged module (`--Xlink=-lldemit:llvm` - internalized by what the whole link resolves, so nothing a native object
+or the C runtime needs is lost); clang compiling that module at -O3 without -flto, the ordinary pipeline, vectorizers
+included, after its inliner; and the link again with that one object in place of the bitcode objects (told apart from
+the native ones - Locations objects, libraries - by their first four bytes). wer for x86-64-v3: 477 packed
+multiply-adds against 235 before (Linux 432). Measured on the user's PC by a hand-made link of the same steps: 8.5 ->
+125 GFLOPS on one thread, 28 -> 470 on four. Left: a ThinLTO link for Windows has the same pipeline and is not
+changed; `explain -ir` there shows lld's own optimization, not the three steps'.
+
+## 2026-11-28: a BF16 converted to an integer is widened to an F32 first (T4, O45; mine)
+
+Found by oann's image work: a generic loop filling an `Array<I32>` from BF16 bits (checkpoint's reader, `Get<I32>` of
+a BF16 tensor) stopped the build in LLVM's X86 back end, "Cannot select: f16 = fp_to_fp16", on the cloud machines,
+whose CPU (as clang resolves native) has AVX512-FP16 and not AVX512-BF16. The loop vectorizer had made `fptosi <N x
+bfloat> to <N x iM>`; llc fails on it for every N from 2 to 32 and integer widths 8 to 32 with those features, while
+scalar `fptosi bfloat`, every F16 conversion and every integer-to-BF16 one select. The emitter now widens a BF16 by its
+bits (`widenBF16`, as O45 does for every BF16 widening) and converts the F32: the same value, since the widening is
+exact. tests/bf16int.olang converts BF16 to I16, I32, I64 and U8 across a vectorized loop (it stopped the old
+compiler's build on such a machine).
+
+## 2026-11-28: a view's value is lent as the storage it is (O17, R1, O15; mine)
+
+Found by oann's Vulkan work (repro/destructlate.olang there): `r := Buf<S>.Make(dev, n)` then `m := DMat(r, ...)`,
+a struct holding a reference to r, kept every temporary buffer until the Device went - bench/vktune ran two GPUs out of
+memory. r is a split value: its references (to dev) live in the device's scope, its storage in its block. The View's
+constructor keeps its argument itself (UseOwn), so argExisting lent r where its references live and R1's liftSplit
+moved r's storage there too, its destructor registered with the device's scope. Built with the type's constructor
+directly, or moved to another local first, r stayed in its block, which is what showed the lift was a choice, not a
+need. A constructor keeps what it is given only in its instance, the caller's value; one that neither stores into its
+argument nor builds through it (Stores, Puts) has no use for where the references live: r is now lent as the storage it
+is, and a keep past it (the view handed back, stored
+outward) is a relation failing at the call, whose liftAtCall lifts the storage where it is kept - as before for those.
+Any function keeping it was tried first: o17ccapture, o17nullstore (a by-value parameter's storage stored into another
+argument, captured) then compiled and o17templambdacond was refused, so the rule stays a constructor's.
+tests/viewdtor.olang counts the destructor at each return, and a view handed back still reads what it views.
+
+## 2026-11-28: a temporary's view-call copy is made where the temporary is built (D9h, E16a; mine)
+
+The OAgent Pi core grew by its folders' file bytes on every merge (oagent PR 5, core/HANDOFF.md): reading an op through
+an index into a call that keeps a view of it - `json.Json.Parse(l.Ops[win].V)`, with `l oplog.Log&` - kept a whole Op
+per call. `l.Ops[0].V` is a field of a temporary (Lvalue.Temp) holding `At`'s value; `At` hands back a view of the Vec
+(D9h), so the caller passes the Vec's scope as `At`'s result scope and copies the value where it keeps it. With the
+temporary's value lent onward to a call whose result holds a reference to it, the read was not "read where it stands",
+and viewCopyAt, finding no Built for the At call's own site, copied into that result scope: the region l lives in,
+its caller's (the program's for the core's global log), which never closed. tempLocal now makes a view call's copy
+inside the temporary's value where the scope pass built the temporary (its Built: the block, or the result scope a value
+viewing it is handed back in); a region early freeing made still wins. checks' elemcopyflat (300 calls on a 600 kB
+element, both shapes) grew 345 MB before and stays under 8 MB; oagent's Log.Files at the commit before PR 5 grew 175 MB
+over 300 calls and now 44 kB. A plain `for o in l.Ops` or `o := l.Ops[i]` copied into the loop's or the local's own
+block already, and does.
+
+
+### Grouped byte dots on AVX2 without VNNI (2026-11-28)
+
+**What.** `x += (a4 * w).Sum<I32>(4)` (LaneDots over bytes) on a target with AVX2 but no VNNI - an office laptop at
+x86-64-v3 - fell to the plain sum, which LLVM scalarised into a long run of vpinsrb: oann's 4- and 8-bit decoding
+without AMX was bound by it. Now a 256-bit step is a helper `olang_dpbwd.<u|s><u|s>`: the 32 bytes of each operand
+widened to 16 bits (zero or sign by the element tag), each half multiplied and pairwise summed by vpmaddwd, the even
+and odd I32 lanes shuffled together and added to the accumulator - vpdpbusd's result exactly (the 16-bit products
+cannot overflow vpmaddwd's pair sum, since one operand is a byte widened from U8 and the other from I8).
+
+**Why.** Measured in oann (Qwen3-1.7B, 4 cores, x86-64-v3): 8-bit decoding 3.5 -> 5.3 tokens/s, 4-bit 4.1 -> 6.3.
+
+**Where.** `emit.olang` `laneDotsFn` (Wide when avx2 without VNNI), `wdStepBody`, `ints`; `laneDotForm.Wide`. Tested
+by tests/lanes.olang at the default, x86-64-v3 and x86-64-v2 targets and under OLANG_EVALUATE.
+
+## 2026-11-28: C threads keep what they reach, and memory that does not grow is a guarantee a program asserts (O8d, B18c; the user's call for the guarantee)
+
+The user, after the OAgent Pi core kept leaking through three rounds of fixes: "The fact that O-line doesn't free
+memory well enough is a really big problem. And this has to be solved in general, not just every bug has to be
+squashed", then "this has to be a guarantee". `olang build -memory core/main.olang` said why: 501 places let go of
+storage in code that runs again, 0 freed. The core hands its request worker (an export fn) to `pthread_create`, and the
+worker calls OpenSSL. Two rules made that stop all early freeing: a C call in a program C may call back was taken to
+do anything (effects' `Unknown` and `Back`), and an export fn reaching any global made every place keep (`taskAll`).
+
+Both were coarser than condition 3 needs. C reaches the program's storage only through the export fns it may call and
+the references it is given, so a C call that may call back is now a call of each such export fn (`effects.extern`
+pushes their bodies as callees; free's walk lets go of what they let go of, and of anything only where one may); and
+an export fn reaching a global keeps what that global may reach, judged by the walk a join's tasks already use
+(`globReachOf`), its own let-goes keeping as a task's do. The core then frees 174 of 513 places; its tests pass.
+checks' freeing cthread: a pthread worker reaching two globals beside a Vec local and a text field given new values
+each turn - flat, with `-free late` and `-sanitize` agreeing.
+
+The guarantee is B18c: `f.Keeps` reads false and the build proves it once early freeing is decided, failing at the
+read with each kept row printed. Declared per program (`assert not main.Keeps`) rather than for every build: a batch
+program such as the compiler ends, and refusing it gains nothing; long-running programs declare it. Asked of the user
+(per program or for every program); per program meanwhile, kept a one-line switch. checks' cases keepsref, keepsfree.
+
+### A call's value copied into a constructor's region (2026-11-29)
+
+A global given a new struct each turn, its Vec field a call's new value (`G = Pair("me" + $i, addresses(3))`), grew
+1 KB a turn while `-memory -check` reported nothing kept. writePlans gives each sole place's value a region in
+outerFirst order: the Pair's region first, then the call's, a kid of the scope beside it (the program's), since
+redirect had passed the call by before it had a region. Where the struct has two owner fields the Vec is copied into
+a part region of the Pair's, so the call's region held a dead copy no let-go names, and the program's scope kept every
+turn's. writePlans now walks each region's value again once all are made (`adopt`): a constructor's argument, an
+array's item or a promoted value with a region of its own made beside it becomes a kid of that region, as redirect
+makes one it meets after it was given one, so it goes with the value's old copy. checks' freeing walkcall: flat
+(50 MB before at N = 100000); the Pi core's counts unchanged. The fact `-memory` cannot see a region made beside a
+value it was copied into is the hole the guarantee had here; adopt closes the shapes redirect walks.
+Beside it, condition 6's per-instance roots take a for-in's hidden collection local given a call's new value
+(`for a in addresses(n)`, `instPromoted`): no text names its storage, so a Vec<String> growth elsewhere no longer keeps
+every Vec<String>'s old buffer for it.
+
+### An owner changed in place by a call stays sole (2026-11-29)
+
+The largest reason the OAgent Pi core kept places (77 of 339) was "its value is changed in place, by a writable
+reference to it handed to a call": `a.Store.NewId()`, `v.lines.Push(x)`. The args walk kept every owner so handed,
+because the caller's owner place cannot see what the callee stores through the reference, and an anchor given foreign
+storage would make the owner's release (anchorRegion, the first anchor) drop a region that is not its own. Now the
+walk records each such call (free.ownCall) and decide judges it: the callee's per-parameter summary (parSumOf, memoized,
+a cycle bad) walks its body and fails on a store into the referent of anything but a read of its own places or a site
+built in the parameter's scope variable (into an element: also reads of the parameter's places, constants), on a
+store into a nested owner or of the whole referent (a nested owner's fresh region and a kid moved out by the settle
+would drop the outer one), on a writable lend to code that is not a body, a Take, a function value, a join or spawn,
+and records a call passing the reference on as a dependency. A callee that builds nothing there (Clear, Truncate)
+needs no region; one that builds is passed, at the site, a new region kind (4): the owner value's region from its
+anchors, else a fresh one in the parent (runtime `__olang_region_or_make`), and after the call a Settle keeps that
+region only where an anchor now names it. A site another region kind claims, regOut, a task's call, or orVars not
+fitting keeps the owner, as before. A struct a split array's element may hold, at any depth (splitHeld: SplitField,
+SplitLocal, an element array - `rows := Array<Q>(4, ...)`), keeps the old path: its parts live in part regions of their
+own, let go of by their own paths (partsFree), and handing their home region to the call hung checks' widenlocal with a
+use after the scope closed. checks' freeing owncalls (a View holding a Store, Push/Truncate/NewId each
+turn) has View.lines and Store.ids sole; the Pi core keeps 330 of 513 places (339 before), its writable-call rows
+77 -> 43. What still keeps there: a nested owner changed through its holder (`v.store.NewId`: the store into
+Store.ids is a nested owner of the referent, innerOwner), owner locals, sites another region kind claims.
+
+### References lent to C's memory functions and to a builder's own instance are not kept (2026-11-29)
+
+The next largest reasons the Pi core kept places were "a reference into it is kept here" (65) and "... stored here"
+(69). 31 of them were one call, `a.Resize(...)` on an App local: the App's every field place kept, because Resize's
+parameter "escaped" through a chain of calls. Tracing the escape summaries (OLANG_FREEDUMP's `esc`, now with `escc` for
+a copy's references) found two leaves that keep nothing:
+- an extern call: every argument of a C function escaped. The C library's memory, text, file and time functions
+  (memmove, memcpy, strlen, read, write, ...) read or write through the pointers they are given while they run and keep
+  none past their return (at most handing one back as their result, which the call's origins already carry).
+  typed.NoKeepExtern names them; free.call escapes no argument of theirs. (oterm's Screen.Resize and pushHistory move
+  rows with memmove, which kept every App field through the terminal a session holds.)
+- a callee's own parameter stored into an instance a constructor call of its makes: `json.Parse(text)` builds
+  `reader(text)`, whose `src` holds the text. A constructor called with a non-parameter value was already no escape
+  (its stores are into the instance it makes: its candidate leaves hold them, places of their own); called with the
+  callee's parameter the store went into the callee's parStored, which every caller judged as a store of its argument
+  into that place from outside - an escape. Now parStoredOut lists the entries some store of which is not such a
+  contained store, and a caller judges the rest as the constructor's own (free.storeAs' contained). Where the instance
+  goes on to is judged as before: checks' freeing storedref (a builder storing its parameter into its instance, the
+  instance stored in a global) still keeps the text.
+checks' freeing keptrefs: a value lent to a method lending references into it to json.Parse and to memmove - another
+value's text field frees at once (kept before). The Pi core keeps 324 of 513 places (330 before). What still keeps
+the 31 App fields: Chat.Keys, a recursive generator whose frame holds its receiver (a capture escapes, `captured`;
+genFrameKeeps fails on its own recursive lend `s.Keys()`).
+
+### A lambda or generator keeping what it captures in its own frame keeps nothing of it (2026-11-29)
+
+After the C-call and builder-instance steps, the 31 App fields the Pi core kept at `a.Resize` (App.phone) traced to
+captures: every capture of a lambda escaped where the lambda was made (free.captured), because a capture's origins are
+nothing in the lambda's own walk - what the body does with it is not followed. Chat.Keys, a recursive generator over its
+receiver, and chips' `width`/`total` lambdas capturing the atlas were the leaves. Now a capture holding a reference or a
+function value is no escape where the lambda keeps it in its own frame alone (free.genCapStays): the capture, the
+parameter local given it and every local aliasing or linked to it are never stored, assigned, written, handed back,
+captured or escaping, and are given only to calls keeping nothing of them (the analysis' own summary, recKeeps) but
+what they hand back - nothing where the result holds no reference, else a local of the block that is kept so in turn
+- or to the generator's own maker (its keeping beyond its result is its own summary, applied by its callers to what
+contains this storage). A generator's capture must be read-only and its element hold no reference. The function value
+then carries the capture's origins: judged wherever it is stored or handed back (checks' lamstore: a lambda viewing a
+text stored in a global keeps that text) and as a viewer where it is used after a let-go of what it views (lamview: a
+lambda local called after its text is replaced keeps it; genkeys: a loop over the generator renaming an element it walks
+keeps that text).
+With the escape gone the same chain showed calls that may let go of anything: a generator's Next (the prelude's, one
+body for every generator, calling through its function value) and calls of lambda locals through captured function
+values. A for-in's hidden local given a generator function's value now records the generator lambda (genAt,
+genLambdaOf) and its Next lets go of what that body lets go of; a local given a lambda at its declaration and never
+another (fnAt) is called as that lambda's body, its calls through captured function values composed where the
+captured value is such a local (capsThrough). The Pi core keeps 286 of 513 places (324 before).
+
+## x[i] of a Vec is the element in place (E31b, 2026-11-29)
+
+Votum found that returning `v[i]` from a function with a reference result copied the whole element: `x[i]` on a type
+with `At` read the element by value, and the reference result was then given a promoted copy in the caller's scope
+(D9h, E12c) - 100 s against 0.03 s for `.Ref(i)` in a repro that looked an element up 200,000 times. The user first
+asked for one meaning of indexing everywhere ("I want index to mean the same thing in every place it is written"),
+weighed a per-type choice and a second operator for references, and chose the place reading: "Referencing and
+dereferencing are implicit today either way". So `x[i]` names the element as an array's `a[i]` does and what it is
+given to decides. Built in the checker (check.refElem, refInPlace, plainRef): reached read-only, `x[i]` is the place
+`x.Ref(i)` names; reached writably, a read-only lend of it (a reference result, parameter, receiver or local; a field
+or a level of it) goes through `x.Ref(i)` on the same indices, while stores and writable calls keep E31b's rule (taken
+in place through `RefMut` where safe, else read and written back). Only a `Ref` failing with nothing and giving a
+referable element counts (a Map's and a Pool's fail; an element that is itself a reference is what `At` gives
+already); `x.At(i)` written by name stays a copy. The compiler's own code met M19g where a reference held in an
+element's field was read through the new view and held across a growth (`p.fns[f].F` in FnDecl, MemberOwnerRef,
+InstanceName, bindgen's walk of a record's Types): those now read the row with `At`. That M19g counts a reference
+read out of a view's field as a view of the collection is a false positive (the reference names storage the element
+does not own), left open in the freeing hand-off.
+
+## Reading programs with olang's front end on Windows (B12f, 2026-11-29)
+
+Votum's analyzer imports compiler/ to read olang programs, and Votum ships for Windows, so the front end had to
+build there. Four modules called POSIX directly: target (uname, for Host), interp (dlopen, for interpret's
+libraries), build (sysconf for the core count, utimensat to mark a cache entry used, getuid for a /tmp fallback) and
+measure (wait4 and getrusage for -bench). Each now keeps the call behind a top-level `if TargetOs != "windows"` with a
+Windows branch: Host is windows/x86_64, NUMBER_OF_PROCESSORS gives the cores, a cache's order there is by write time,
+%TEMP% replaces /tmp, interpret loads no libraries and -bench refuses. The compile-time evaluator calls C through
+std/ffi, which needs libffi; mingw-w64 has none, and shipping one would be third-party code. So the dynamic call's
+object on Windows is std/runtime/windows/dyncall.ll, which finds nothing: std/ffi.Has is false and Call fails with
+NotFound, the same answer as for a function that is not there, and the link drops -lffi. Programs that need those
+calls at compile time are refused them by name on Windows; nothing else changes. std/os gained SetEnv (setenv;
+_putenv_s on Windows, which also updates what CreateProcess hands a child) and Executable (/proc/self/exe; the
+module's file name on Windows), which Votum uses to find its sibling programs and hand its licence to them.
+
+## 2026-11-30: macOS on Apple silicon as a target (B12g; the user's ask; claude/project-thread-6yd9h0)
+
+The user asked for a Mac backend ("I think it's the M1"): every Mac since late 2020 is Apple silicon, one architecture
+(arm64), so one target, `aarch64-macos`, the triple `arm64-apple-macosx11.0.0`. No Mac was at hand, so the target is
+built to cross-compile from Linux: the SDK is any directory with Apple's headers and `libSystem.tbd` (CI takes the
+copy Zig's release ships), clang 19+ (18 cannot select aarch64's BF16 code) and ld64.lld, which also signs ad hoc.
+
+The runtime follows Windows' route - a text transformation of the aarch64 runtime (runtime.Macos) - since the seed's
+Fill must not meet new conditions. glibc's numbers and layouts in runtime.ll (sigaction, stack_t, sysconf names, mmap
+flags, RLIMIT_AS, siginfo's si_addr, lock sizes, jmp_buf) go through shims in std/runtime/macos.ll. The one real
+difference in meaning: libSystem refuses a mutex, condition variable or read-write lock of all zero bytes, which glibc
+and every olang lock (the runtime's, std/sync, chan, cancel) take as a new one. Rather than give every lock an
+initializer, each lock call is renamed in every object (target.MacosRenames, applied to all IR a macOS build writes) to
+a runtime wrapper that installs the static initializer's signature by one compare-and-swap when the lock is still zero.
+
+bindgen met three Darwin differences: C symbols carry a leading `_` in clang's mangledName (stripped), Apple's headers
+use block types (`^`, which sent numType into a loop that ate the machine's memory - now refused by name), and the
+pthread types are typedef chains through `__darwin_*` to opaque structs (followed up to eight hops). std/os got an
+unlinked temporary file for memfd, `_NSGetExecutablePath` for Executable and the napping wait Windows uses; std/net
+BSD's socket numbers, the sockaddr length byte, close-on-exec and SO_NOSIGPIPE by fcntl/setsockopt.
+
+Verified: the cross tests (`make macos-build`) build on Linux as Mach-O arm64, ad-hoc signed; CI runs them on
+GitHub's macos-14 runner, an M1. Left: tls/https (OpenSSL on Linux; Network.framework on macOS), ffi, `-library`,
+profile, race, and the compiler running natively on a Mac.
+
+## 2026-11-30: the compiler itself built for macOS (B12g; mine)
+
+Building olang's own compiler for macOS found three things the tests had not. MacosRenames renamed `@stderr` inside a
+text constant too (the emitter's own `"@stderr = external global ptr"`), which changed the constant's length; quoted
+text and quoted names are now passed over whole. A weak runtime definition reduced to a declaration kept `weak`
+(`declare weak`, invalid IR, from dyncall's `__muloti4`). And the compiler's front end read `/proc/self/exe` (now
+`os.Executable()`), polled with a 64-bit count (`poll`'s `nfds_t` is 32 bits on macOS) and made a notebook cell's file
+with `memfd_create` (an unlinked `mkstemp` on macOS). Found beside it: the code the emitter writes gave a recovery
+point's jmp_buf 200 bytes on AArch64 Linux, where glibc's is 312 - a latent overflow, now 312 (macOS's is 192).
+
+## 2026-12-01: std/os built for Windows again, and the cross check (B12f, B12g; mine)
+
+B12g's macTempFd, std/os's memory file on macOS, called fcntl and mkstemp, which mingw-w64's headers do not declare; the
+call stood in a branch only macOS takes, but the function itself was declared for every target, so no program importing
+std/os built for Windows (M9). It is now declared inside a top-level `if TargetOs == "macos"`. It went unseen because
+nothing built for Windows on a pull request: `make windows-test` needs Wine and leaves std/os's own tests out. `make
+windows-build` builds the Windows tests without running them (std/http and others import std/os, so they catch it), and
+`.github/workflows/cross.yml` runs it and `make macos-build` on every pull request that changes the compiler, std or
+the tests.
+
+## 2026-12-02: a local kept as a view where early freeing made its region (D9h, O8d; a bug, mine)
+
+`nm := L(String(x))` in `for x in ["i", "n"] { ...; ns.Push(nm) }` crashed in `__olang_region_settle_in`. Two
+decisions about `nm` disagreed. Early freeing (compiler/free.olang, `viewCtor`) took the constructor's instance, which
+views what it is given (D9h), as copied by its caller into the local's leaves. So the plan built that copy in a part
+region of its own, settled it by its text's region and let go of it at the turn's end. Lowering's `viewLocals` judged
+the same local afterwards: the walk's name was stable storage, so `nm` held a view of the array's text and the copy
+was left out. The settle then read the word before scope storage (no region header there) as a region, and the
+turn's release would have given the array's text back as the part region's. `x := v[0]; nm := L(x)` had the same
+fault and ran by luck: the word read happened to be harmless.
+
+Lowering's `viewInit` now leaves the copy in wherever the plan made a region for the declaration's value
+(`regionSite`). The plan is the earlier decision, and its settle and release assume that copy. No view is kept there,
+the copy is built in the region, and the region is let go of as before; a value with no region keeps its view. Checks'
+`d9hwalkctorfree` (a run case, with its Votum claims beside it) and tests/loopvals' last test hold the shapes.
+
+## 2026-12-02: a loop turn's struct kept through a value's reference had its text let go of (O17, O8f; a bug, mine)
+
+`r := rec($k); hs.Push(rh(r))` in a loop, with `rh` holding a `rec&`, printed `[]` for every `h.r.s` read after the
+loop (found by Votum's early-free check, D114/D120). Item 17 builds `r` where what keeps it is, a new value each turn,
+so the struct itself lived on; but early freeing (compiler/free.olang, `endsHere`) took `r` for a constructor's
+instance that its block's end lets go of (`madeLocal`, gap 22) and released its text's part region as the turn ended.
+`endsHere` asked only whether the read-only references given to calls were kept (`RefAt`), and `rh`'s constructor
+keeps nothing itself: it hands the reference back in its value, which `hs.Push` then keeps. That carried reference
+(`LocalUses.carried`, a Link) was not followed.
+
+`endsHere` now also asks `RefsKept.Kept`, the question the scope pass asks to place such a local: storage named past
+its block - escaping, handed back, given to a call keeping it, or carried in a value that is kept - lets go of none of
+its leaves at the block's end. Nothing is reference counted: the leaves are reclaimed with the region the struct
+lives in. Checks' `o17ownturnstruct` had held the wrong output (`recs  (12345)`) in compiler/goldens/run.txt since
+item 17, as the stored output was captured from the wrong run; it and `o17ownturnvec`/`o17ownturnwalk` now exit 1 on a
+wrong result, so a golden can no longer take one in, and `o17ownturntext` (with its Votum claims) holds the shape.
+
+## 2026-12-05: a checked build tests a Vec's index against its count (E16g; a bug, found by Votum's memory part 8)
+
+`Vec.At`, `SetAt`, `Ref` and `RefMut` index the Vec's buffer (`v.data[i]`), so a checked build tested the index
+against the buffer's room, not the count: `v.Reserve(16); v.Push(7); v[1]` read a slot holding no element and went on.
+A first fix in std (`v.data[:v.n][i]`, PR 26) was dropped: the seed compiler refused it (T25c), and the slice made
+`for x in v` copy every element it reads - D9h's no-copy walk is a read of `At`'s result where it stands, which a
+slice's element is not - so a Vec of 200 structs of 100,000 numbers each grew from 209 MB to 1.2 GB over five walks.
+The check is the compiler's instead: lowering a call of the prelude's `At`, `SetAt`, `Ref` or `RefMut` in a checked
+build (lower.vecIndexCheck) tests the position against the Vec's `n` where the call is written, so the failure is
+printed at the program's `v[i]`, not inside vec.olang. A release build lowers nothing new: the same code as before.
+Checks' checkedbuild holds it (fixtures/checkedbuild/vecpast.olang).
+
+## 2026-12-05: a handle a function builds from its parameter is not made for the place it is stored in (O8d; a bug, found by Votum's early-freeing check, olfree bad6)
+
+A handle - a struct of one reference, as std/list's List is - stored into a sole place counts as made for it when the
+call giving it builds it, and the place's let-go then releases what its reference names. free.handleViews refused a
+constructor call whose instance's reference is one of its parameters (`Box(t)`), but not an ordinary function doing the
+same (`fn Box.box(s String&) Box { return Box(s) }`): a Map<I64, Box>'s value place was decided sole, so
+`m.Put(0, Box.box(t))` in a loop let go of the old Box by releasing `t`'s storage, which a Vec<Box> still held - a
+crash under -sanitize, valgrind's read in __olang_region_drop, and garbage in a release build once the memory was
+reused. handleViews now asks the same of any callee: a parameter it stores into the handle type's field place
+(parStored, which follows calls) makes the place keep. Checks' o8dhandlecall holds it.
+
+## 2026-12-05: M19g judged in programs importing std/os (a bug, found by Votum's adversarial round 2)
+
+M19g's views are judged only on a program that checked cleanly: interp.Analyze compared the firm diagnostics before
+and after its last round. std/os declares Windows' `_putenv_s` and macOS's `_NSGetExecutablePath` under
+`if TargetOs == ...`, and on Linux the names resolver says B10 ("unknown name") where they are read under a condition -
+in a branch the build drops, so never reported, but counted. Every program importing std/os was taken for one with
+errors and none of its views was judged: weak references into a Vec taken in a loop and read after fifty Pushes
+compiled, and read retired storage (weakgrow). Diagnostics.Firm leaves out what a dropped branch holds, as the writer
+does. Checks' m19gwithos holds it; the compiler and std build under the judgement unchanged.
+
+## 2026-12-05: a unique value given by value is never only read where it stands (T13b; a bug under -free late, found by Votum's adversarial round 2)
+
+args() marked every argument for a by-value parameter its callee does not write as read where it stands (D9h's
+readHere), so a constructor's instance viewing a text built in a loop's turn - `v.Push(Res("r" + $k))`, Res unique -
+was copied into the turn's block. A unique value is moved by a by-value parameter (T13b) and Push stores it: the Vec
+held the copy, and the turn's close released its text. Early freeing hid it (its regions decide the constructor's
+instance fresh, no copy made); `-free late`, and a module compiled alone, printed `r3x1 r3x15` for `r1x5 r2x10`, the
+scope sanitizer naming the use. A unique by-value argument is now never readHere's: its copy goes where the call's
+obligations put it. Checks' uniquepushlate holds it.
+
+## 2026-12-06: an owner's region is the one all its anchors name, not its first anchor's (O8d; a bug, found by Votum's memory part 17)
+
+An owner's value is settled where it was built and released on a let-go by its region, which the emitter
+(`anchorRegion`) and the evaluator found as the region of its FIRST anchor holding storage. That assumed every anchor
+lives in one region. It does not where a field is given a value of its own after the value was built: `out.OpenP =
+c.Open` in a builder copies into a region made inside the result's (so the field's old value can be let go of alone),
+while `out.Open`'s rows were pushed where the result goes. With OpenP first, `__olang_region_settle_in` saw OpenP's
+region inside the result's, moved it out and released the result's region, Open's rows with it - before the caller's
+next read (Votum's olmem, `typerules.Verdict.Of`'s Open table read as garbage by `ranges.RunRuled`, worked around
+there as D416; a segfault, -sanitize "use after scope closed"). It needed a second value given to the local later,
+since only then does the call build into a region of its own that is settled.
+
+Fixed in the runtime: `__olang_region_join(a, b)` names the region two anchors' regions share - the other where one
+is null, the outer where one is inside the other, else the nearest region both are inside, else the first (as one
+anchor alone named it) - and the emitter folds it over all anchors (one anchor: as before, no call). The evaluator's
+`anchorRegion` folds `regionJoin` the same way. So the value is kept while any anchor is in the region it was built
+in, and a let-go releases the region holding all of them, not the first field's alone (which also kept the rest until
+the scope closed). The sibling case (two fields each given a value of their own) was not reachable through the copies
+seen - those build in part regions, whose home is the value's region - but the join covers it. Checks:
+`ownerfieldsjoin` (the repro, under -sanitize), `ownerfieldsjoin2` (an empty first field before the late one, two late
+fields around one built in place, owners held in another's fields; reassigned 1,200 times, the peak flat), and the
+regions fixture's drive.c (the join's cases on the runtime alone). No language change, no new cost but a call per
+anchor where an owner has more than one, at settles and let-goes.
+
+## 2026-12-06: condition 6 per value from the let-go's side (O8f; a gap, found by Votum's arithmetic engine)
+
+Votum's whole-number engine (proof/lia.olang) grew by ~50 KB a simplex pivot over a tableau of 3.5 KB: 98 MB after
+2,000 pivots, 13 GB on one of its cases before its author bounded the work. The pivot replaces tableau rows,
+`s.rows[q] = addScaled(...)`, and the replaced rows were never given back - with no row of -memory at the pivot. The
+cause was in another function: `explain(s Simplex&)` holds `t :~ s.rows[r]` across `m.Push(t.C[k])` of a fresh
+local `m`. A Vec's buffer is one place per declaration (`Vec<Rat>.0`), so the push's growth is a let-go of that place
+with a view of it in use, and condition 6 made the place keep for every value - every row's coefficient list in the
+program. Condition 6 per value (2.5, wt-perinst) did not help: it judges a viewer by its own root, and t's is a
+parameter. Removing explain, or copying the row instead of viewing it, made the pivot flat; a 60-line program of the
+shape (checks' freeing recvroot) went from 28 kB to 161 MB at 4,000 steps.
+
+The mirror of the rule is sound without a run-time mark: a call that writes through its receiver alone and reaches
+nothing else lets go only of storage the receiver reaches, and where the receiver is a contained root (instNames' own
+conditions: nothing of it escapes or is kept by a call, never moved out, its storage its own) that storage is the
+root's own. A local that is neither the root nor one of its second names - every value it is given shown by text naming
+none of them; the second names are closed over exactly that - never reads it, whatever else it views. So such a viewer
+is not in use across the call (free.instOnly), nor is a read in the call's statement through such a local: reads now
+record the local their place is reached through (`readVia`, viaOf). Built in free.olang (instOwned, instWritesRecv,
+instOnly); only calls with a receiver whose text is a candidate root's name ask, the body's uses found once a call
+does. recvroot passes under 8 MB, -free late, -sanitize and the evaluator. Not covered: lia's own explain still keeps,
+since `m` is lent to `Combo.Whole`, whose divisions (divMag writing results through `q`, `r` from values built of
+`d.L`) the reference analysis cannot show keep nothing of it - Votum copies the row there instead.
+
+
+## 2026-12-12: unix domain sockets in std/net (a gap, found by Votum's pair server)
+
+Votum's pair server wanted one long-running server per project at DIR/.votum/run/sock with no network port; std/net was
+TCP and UDP only. `Listener.ListenUnix(path, backlog)`, `Conn.DialUnix(path)` and `RemoveUnix(path)` join std/net and
+reuse `Conn`, `Listener`, `Accept`, `Read`, `Write` and `Readable` unchanged (the socket is a descriptor like the rest).
+Decisions: the socket file is made 0600 (umask 0177 around bind, so there is no window); a live listener is found by
+dialing it - a connection that closes at once, which its Accept sees - and answers InUse, a stale file is unlinked and
+replaced, and a file that is no socket is never removed (InUse); a path that is empty, has a zero byte or is longer
+than 103 bytes (macOS holds 104, Linux 108) is Address; dialing where no file exists is Refused. The file stays when
+the Listener closes (the holder knows when to call RemoveUnix); `Local`, `Remote` and `Addr` do not describe a unix
+socket. Windows 10 has AF_UNIX but it is untried: both calls fail with Failed there. The interface and its vows were
+written blind by a separate thread (/mnt/project-files/votum/unixsock). The compile-time evaluator does not run the
+round-trip test, as with TCP's (Accept blocks in C for a task; evaldiff lists it).

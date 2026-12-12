@@ -86,11 +86,16 @@ mutable private global, whose lengths are known only at run time.
 
 ### 1.1 Source files
 
-**L1.** A source file is a sequence of 8-bit bytes, treated as ASCII. There is no escape for
-non-ASCII source text. Outside a comment and a string or character literal, a byte that begins no token, whitespace
-or comment - a non-ASCII byte, a control character, a NUL - is a compile-time error, reported once for a run of such
-bytes and then passed over, so the rest of the file is read as though it were not there. The file ends where its
-bytes do: a NUL byte inside it is one more byte, never its end.
+**L1.** A source file is a sequence of 8-bit bytes, read as UTF-8 text. Its tokens - names, keywords, numbers,
+operators - are ASCII; any character beyond ASCII (`å`, `€`, `😀`) is written in a comment (L4, L4a) or a string or
+character literal (L13, L14, L14a), where its bytes must be **well-formed UTF-8**: each character the shortest sequence
+of two to four bytes that encodes it, no surrogate (`D800`-`DFFF`) and nothing above `10FFFF`. A byte there that begins
+no such sequence - a lone lead or continuation byte, an overlong form, a surrogate - is a compile-time error, reported
+once per comment or literal; a byte that is no text is written in a literal as `\xHH` (L15). Outside a comment and a
+literal, a byte that begins no token, whitespace or comment - a non-ASCII character, a control character, a NUL - is a
+compile-time error, reported once for a run of such bytes and then passed over, so the rest of the file is read as
+though it were not there. The file ends where its bytes do: a NUL byte inside it is one more byte, never its end.
+Checking the text costs nothing at run time: a literal is the bytes written (L14), and `Len` counts bytes.
 
 **L2.** A source file's name conventionally ends in `.olang`. A file is the unit of tokenization,
 parsing, and (per §4) the unit of module identity.
@@ -141,7 +146,7 @@ spelling: see §4.3 (visibility).
 ```
 if        else    try     catch   return  assert  noreturn
 for       do      in      range   match   case    break   continue
-as
+as        is
 and       or      not     xor
 type      struct  enum    fn      error   mut     extends
 trait     spawn   join    defer   errdefer yield   become
@@ -164,7 +169,7 @@ A field may be named by a word above that is a whole statement by itself - `brea
 after which nothing can follow on its line - or that begins no statement and no value: `in`,
 `as`, `and`, `or`, `xor`, `range`, `case`, `type`, `struct`, `enum`, `trait`, `extends`, `import`,
 `test`, `extern`, `default`, and the words `any`, `unique`, `immut`, `packed`, `commutes`, `returns`, `noalloc`,
-`noblock`, `nospawn`, `norecurse`, `noextern`, `pure`, `keeps`, `borrows`, `noborrow`, `weak` (each stands only in the
+`noblock`, `nospawn`, `norecurse`, `noextern`, `pure`, `keeps`, `borrows`, `noborrow`, `weak`, `is` (each stands only in the
 one place its rule gives it: `any` before a type's name where a type is written, `weak` before a reference type (T2d), `immut`, `unique` and `packed` before a type
 declaration's body, `commutes` after an operator method's result, the others after a function type's signature). It is declared with its type or `:=` (`break I64 = 0`, `in Bool`, `type := Kind.A`), never
 as a pun, and is reached only after `.` (`s.break`, `s.break++`) - a word after `.` is always a member's name, and a line
@@ -235,9 +240,12 @@ be an infinity (`1e400`), is a compile-time error: no literal is an infinity. On
 zero or a subnormal, and is valid.
 
 **L13.** `CHAR_LIT ::= "'" char-content "'"`, where `char-content` is exactly one of:
-- any single byte other than `'`, `\`, or newline (including `"`, which needs no escaping here), or
+- any single ASCII byte other than `'`, `\`, or newline (including `"`, which needs no escaping here), or
 - an escape sequence (L15): `\n`, `\t`, `\r`, `\0` (a zero byte), `\\`, `\'`, `\xHH`, or `\u{H}` for a code point below
   `0x80` - a character literal holds one byte.
+
+A character beyond ASCII (`'å'`) is several bytes of UTF-8 and no `Char` (T29h): it is a compile-time error naming
+this, and the character is written as text, `"å"`.
 
 A `CHAR_LIT` is of type `Char` (T29h). An empty (`''`), unterminated, or newline-containing `CHAR_LIT` is
 a compile-time error. A character or string literal never extends past its line: a newline - after a `\` too - stops
@@ -248,7 +256,8 @@ it there, unterminated, and that line's end then ends the statement as any other
 - an escape sequence (L15): `\n`, `\t`, `\r`, `\0` (a zero byte), `\\`, `\"`, `\xHH`, or `\u{H...}`.
 
 A `STR_LIT` is text (T29c) whose length, `N`, the number of bytes after escape processing, is known while
-compiling (T7c). A `STR_LIT` is not implicitly nul-terminated; `N` reflects exactly its own content. An unterminated or
+compiling (T7c). A character beyond ASCII written in it (L1) is its UTF-8 bytes, as `\u{...}` would write it:
+`"på" == "p\u{E5}"`, and `"på".Len()` is 3. A `STR_LIT` is not implicitly nul-terminated; `N` reflects exactly its own content. An unterminated or
 newline-containing `STR_LIT` is a compile-time error.
 
 **L14a (raw text).** `RAW_LIT ::= '"""' { byte } '"""'` is text written as it stands: no escapes - a `\` is a `\` - and
@@ -287,7 +296,7 @@ compile-time errors.
 valid token starting at the current position):
 
 ```
-+  -  *  **  /  %  ,  .  ?  =  :=
++  -  *  **  /  %  ,  .  ?  =  :=  :~
 +=  -=  *=  **=  /=  %=  <<=  >>=  &=  |=  ^=
 ++  --  !
 ==  !=
@@ -299,7 +308,9 @@ valid token starting at the current position):
 `@` is the matrix product's operator (E31's `MatMul`) between two operands.
 
 `and`, `or` and `xor` (keywords, L9) are the boolean and/or/exclusive-or operators, and `not` is boolean negation
-(E7a); `&`, `|`, `^`, `~`, `<<`, `>>` are the bitwise operators. The logic words have no compound assignment. There is no ternary conditional operator, no null/optional-coalescing operator,
+(E7a); `&`, `|`, `^`, `~`, `<<`, `>>` are the bitwise operators - `~` in prefix position; after an operand, at the head
+of a statement, it links a reference (S4f), and `:~` declares one. `is` and `is not` ask whether two references name
+one object (E10d), and `is null` / `is not null` is the null test (E10c). The logic words have no compound assignment. There is no ternary conditional operator, no null/optional-coalescing operator,
 and no `;`.
 
 ### 1.7 Automatic statement termination
@@ -455,9 +466,10 @@ code; a function either declares a success type or declares none (see §3.4).
 a parameter's type, a return type, an array's element type) — is one of:
 
 ```
-type-expr ::= [ "weak" ] [ "mut" ] ( enum-body | struct-body | trait-body | func-type | type-ref | any-ref )
+type-expr ::= [ "weak" ] [ "mut" ] ( enum-body | struct-body | trait-body | func-type | c-func-type | type-ref | any-ref )
                                            ("weak" only before a type-ref with the marker "?&", T2d)
 func-type ::= "fn" reference-marker func-sig { promise }   (T21, T21c; bare - "fn" func-sig - only as a type declaration's base, T21b)
+c-func-type ::= "extern" "fn" reference-marker func-sig   (X13a: a C function pointer)
 ```
 
 A leading `mut` makes a reference type writable (T25b); it is valid on a reference-shaped type and on a type
@@ -482,9 +494,9 @@ written `&` or held by value, it is one naming the empty array and the nullable 
 `T&` fits wherever a `T?&` is wanted (E12), and a `T?&` fits a `T&` only where it is known not to be null - narrowed
 by a test (S8e), or unwrapped by `x!` (E35), which ends the program on a null. Through a `T?&` nothing is read or written
 - no field, element, slice, method call or `Len()` - and it is not passed for a `T&` parameter, until it is known not to be
-null; `==` (`== null` among them, E10c), assignment and passing it on as a `T?&` need nothing. So a `T?&` meets no trait (G19): bound to a
+null; `==` (`is null` among them, E10c), assignment and passing it on as a `T?&` need nothing. So a `T?&` meets no trait (G19): bound to a
 type variable a trait constrains (`Map<String?&, V>`, whose key must be `Hashable`), it is a compile-time error at that
-binding naming the type that is never null. `x == null` and `x != null` on a
+binding naming the type that is never null. `x is null` and `x is not null` on a
 reference that is never null are compile-time errors (always false, always true). Where `null` and a `T&` meet - the
 values of a conditional or a match (E28, S12b), a `catch default null` beside a call giving `T&` (R11) - the result is
 `T?&`. A function value follows the same rules where its type is written `fn?&(...)`, and is never null where it is
@@ -493,23 +505,23 @@ first case carries one, a struct whose constructor has no value for one - has no
 
 **An array may be null only where its type says so.** An array written `&` - and an array held by value - is never
 null: its zero value is the empty array. One written `?&` - `Array<T>?&`, `String?&`, `Array<Node&>?&` - may be absent,
-and its null is not the empty array: `x == null` is false of an empty one, a null renders as `null` and an empty one as
+and its null is not the empty array: `x is null` is false of an empty one, a null renders as `null` and an empty one as
 `""` or `Array<I64>[]` (E11a), and a null equals only a null (E10). It follows every rule of a `T?&` above: nothing is read
 through it - no element, slice, `Len()` or method - until it is known not to be null (S8e, or `x!`, E35). Its **zero
 value is null**, as every `?&`'s is (D13): a declaration with no value starts as null - a local, a global, a field, a
 constructor parameter's zero, each element of an `Array<T>(n)` with no fill (written there, since null is not its
 all-zero bits) - where an array written `&`, and one held by value, starts empty. `null` given for an array written `&` is a compile-time error naming its empty array
-(`""` for a `String`, `Array<T>(0)` otherwise) and `?&`, and `x == null` / `x != null` on one is an error naming
+(`""` for a `String`, `Array<T>(0)` otherwise) and `?&`, and `x is null` / `x is not null` on one is an error naming
 `x.Len() == 0` / `x.Len() > 0` and `?&`.
 
 Its representation is **all-zero bits**, at every nullable type but an array. For a single-pointer type that is the null
 pointer; for a function value the pair of words zeroed. An array's all-zero bits are its zero value, the empty array
 `{ 0, null }` — `Len()` (E23) of it is `0` and it reads as genuinely empty - so a null array is the length `-1` with no
-storage, `{ -1, null }`, which `x == null` tests; a null array, text included, renders `null` wherever it stands, an
+storage, `{ -1, null }`, which `x is null` tests; a null array, text included, renders `null` wherever it stands, an
 element of another's rendering too (E11a).
 
 `null` carries **no scope** (§8): there is nothing for it to outlive, so it flows into a target of any
-scope without a containment check. Whether a reference holds none is asked with `p == null` (E10c). A null equals
+scope without a containment check. Whether a reference holds none is asked with `p is null` (E10c). A null equals
 only a null (E10).
 
 **T2b (memory safety).** A reference is null only where its type says it may be (T2c), and the compiler holds every
@@ -727,6 +739,14 @@ field, an element of an `Array<Array<T>&>`, a reference parameter outside an ins
 error, except where an array is passed by value (D9a). Where a length is known, `Len()` is that constant (E23), an index
 out of range is a compile-time error (E16), and a condition the length decides is decided (S8a; per instance, G30).
 
+Rows laid out in place are not rows of a run-time length: an array of arrays whose rows have one known length holds
+them in place, where an `Array<Array<T>>` holds each row as its length and storage elsewhere. A reference local
+declared `Array<Array<T>>&` and given such an array - a name, a field, a slice of one - that nothing assigns as a whole
+afterwards names it with its rows' length, as an instance's parameter does (G29): `rows mut Array<Array<I64>>& = m`
+with `m := [[1, 2], [3, 4]]` reads `rows[1].Len()` as 2 and writes `m`'s rows where they are. Any other reference to
+an array of arrays of a run-time length given rows held in place - a field, a reference local assigned again, a
+reference converted from another - is an error naming T7c.
+
 **T7d (fixed storage).** Storage for an array value is **fixed** - laid out with a known length, its elements in
 place - exactly where every value it can hold has one known length:
 
@@ -757,8 +777,11 @@ A value stored into **fixed field or element storage** must have its length know
 another known length is a compile-time error naming both lengths, and one whose length is known only at run time is a
 compile-time error saying to copy it explicitly through a slice of that length, `s.m = v[0:16]`, whose bounds are
 checked once where it is evaluated (E16b; `v.SliceOf(0, 16)` fails instead, E16c). No store is ever checked for its length
-implicitly. An element length is part of its storage's layout, so a local whose stored values' element lengths
-disagree is a compile-time error, not a length kept at run time.
+implicitly. A local assigned as a whole after its declaration holds its elements' lengths at run time as well as its
+own, so a later store may give it rows of any length. An array whose rows are laid out in place, stored where rows of
+a run-time length are held - a field or element whose declaration gives its rows none, a `Vec`'s element, a mutable
+global, such a local, a by-value parameter - is copied in at the store, each row its own copy (T7a: a store copies the
+parts it is given in); it is never refused.
 
 **T8.** An array is built by `Array<T>(n)` — `n` elements, each `T`'s zero value (D13, D13c) — or `Array<T>(n, v)`,
 each element `v` (§5.4 E13a), or by an array literal (§5.6 E19). `n` is any integer expression; a negative `n`
@@ -774,7 +797,7 @@ compiling (T7c) `Len()` is a constant and an index out of range is a compile-tim
 
 **T11.** **Whether an array is reference-shaped is decided by its reference marker (T24) and by nothing
 else.** `Array<T>` is a value: `==` compares element-wise (E10) and assignment gives the target its own copy
-of the elements. `Array<T>&` is a reference: assignment repoints, and `==` compares the elements it names, as it
+of the elements. `Array<T>&` is a reference: assignment writes the elements it names (S4a), `~` links it (S4f), and `==` compares the elements it names, as it
 does through any array (E10), arrays declaring `Eq` by contents. How an `Array<T>` is stored -
 a length paired with storage elsewhere, or fixed storage laid out in place with its length known while compiling
 (T7d) - is a difference in *representation* only and never in behaviour.
@@ -871,7 +894,8 @@ File(3)`), a field or an element typed `File` (`Box(File(3))`, `v.Push(File(3))`
 a result. **Any other copy of a unique value is a reference to it**: a unique place read where nothing written says what
 holds the value - a `:=` (`w := f` makes `w` a `File&` naming `f`), a `for` walk's name over an array of them (S9a), a
 match's binding (S13b), a lambda's capture (D16c) - is a reference to that place, writable where the place may be
-written (a local, a by-value parameter, a part reached writably), read-only otherwise; an element `x[i]` of a collection
+written (a local, a by-value parameter, a part reached writably), read-only otherwise - a walk's name always read-only
+(S9a: it is the element's value); an element `x[i]` of a collection
 holding unique elements is the element where the collection holds it, through its `RefMut` (where `x` is reached
 writably) or its `Ref` (E31b). A slot laid out for the value - a local written `x File`, a field, an element or a payload
 of a value made, a by-value parameter or receiver, a result - given an existing one is a compile-time error naming the
@@ -1275,7 +1299,7 @@ took (R11b), and it is used in these ways and no others:
 - `==` and `!=` with a word (`e == ParseError.Empty`), with an error type or a named set (`e == ParseError`: true
   where it holds a word of that type, or of what the set stands for), and with another error value (the same word and,
   where it carries one, an equal payload - E10, text by its contents);
-  whether it holds no error is `e == null` (`e != null` its negation), the null test (E10c). Each side names something the
+  whether it holds no error is `e is null` (`e is not null` its negation), the null test (E10c). Each side names something the
   other can be, else the test is a compile-time error (it could never hold); two error types or sets are never
   compared. A number, a text or any other value compared with a word or an error type is a compile-time error;
 - narrowing (S8d): where a condition `e == X` holds (an `if`'s block, the right of `and`, after `assert`, after `if e
@@ -1311,7 +1335,8 @@ the payload into the target set's part.
 
 **T21.** `func-type ::= "fn" reference-marker func-sig { promise }`, where `reference-marker` is T24's (`&` or `?&`,
 written directly after the `fn`), `func-sig` is the parameter list, optional return type, and optional error list
-described in §3.4 (D8), and each `promise` is T21c's.
+described in §3.4 (D8), and each `promise` is T21c's. Written after `extern` it is a C function pointer instead (X13a),
+which is no function value.
 A function type is **reference-only**, as an `any` (T32) and an extern type (X10) are:
 every place holding a function value - a variable's, field's, parameter's or result's type, an element's, a type
 argument - writes its marker, `fn&(e Event)` a function value that is never null and `fn?&(e Event)` one that may be,
@@ -1325,7 +1350,7 @@ the function together with whatever a lambda captured (D16c), and §8's rules fo
 before it is read (D13d) - and a `fn?&` value may be, with every rule a `T?&` has (T2c): `null` is its zero value, a
 `fn&` fits wherever a `fn?&` is wanted, a `fn?&` fits a `fn&` only where it is known not to be null - narrowed by a test
 (S8e) or unwrapped by `f!` (E35) - and nothing is called through it before (`f!(x)` calls one, ending the program on a
-null); `f == null` on a `fn&` is a compile-time error (always false). The two are different types of one
+null); `f is null` on a `fn&` is a compile-time error (always false). The two are different types of one
 representation - two words, the code and the environment, a null one's code null. `==` compares by identity: a named function is one value however
 often it is named, and each evaluation of a capturing lambda makes a new one. A **global** of function type is a
 variable like any other, holding a function value: `F(x)` calls the function `F` holds, `F` read is that value, and
@@ -1513,7 +1538,7 @@ reference, itself a local never assigned again) - except in a lambda's body (bel
 error naming T22c. Likewise a
 lambda capturing a local of the body making it, given one value and never assigned again, whose functions capture
 nothing (named functions, lambdas capturing nothing) and do more than the capture's type allows, has that capture
-followed into its body (D16c's copy is never repointed). An argument whose functions its parameter's type covers takes
+followed into its body (D16c's copy is never linked elsewhere). An argument whose functions its parameter's type covers takes
 no part: the callee's one judgment serves it, as before. An error found in a twin is said with a note at the call that
 asked for it. Following stops - the argument then a boundary, its error naming the stop - at a callee in a cycle of
 calls with its caller (but a twin calling its own body with what it was given, judged to its fixed point), at sixteen
@@ -1981,7 +2006,9 @@ and no `Iter` of its own reaches the iterator defaults (`g.Iter().Count(f)`).
 Every array has `Iter()`, giving an `ArrayIter<T>` - a fresh position at its start that satisfies
 `Iterator<T>` - so code written over `Iterator<T>` takes an array as it takes any other collection
 (`total(a.Iter())`); its `Rest()` is a view of the elements it has still to give, and `Advance(n)` moves it past at
-most `n` of them, as that many `Next` calls would, giving how many it passed. There is no `Iterable` trait: a function wanting "anything that can be walked" takes
+most `n` of them, as that many `Next` calls would, giving how many it passed. An array reached writably also has
+`IterMut()`, giving an `ArrayIterMut<T>` - the same walk over a writable view, so it may hand out elements holding
+writable references, which a read-only walk may not (T25c); its `Rest()` is `ArrayIter`'s. There is no `Iterable` trait: a function wanting "anything that can be walked" takes
 `it mut I&` with `I Iterator<T>` in its list and its caller writes `.Iter()` (G9c infers `T`). The prelude's defaults for
 `Iterator<T>` (M19e) are `Some`, `Every`, `Count`, `Fold`, `Map` and `Filter` - the last two building a new `Vec` -
 and `ToVec()`, a new `Vec` of every value left - `m.Keys().ToVec()`; each fails with what the iterator and its callbacks fail with - `E`, bound to their union
@@ -2040,6 +2067,8 @@ describe. A declared type over a number (T29) is stored as its base is - T29h's 
 `Array<U8>` reads what was written - while every numeric primitive (T4) is a storage type of its own, two of one
 width included: `U8` storage is never read as `I8`, nor `F16` as `BF16` or `U16`. A reference (T24) is a storage type too:
 storage holding one is never read as a number, a descriptor or anything else, nor theirs as a reference.
+A C union's members (X18a) are no exception: they are no places, only values copied out of the union's bytes and
+into them, so a member is read as the type it is read as, never through a view of the storage.
 
 This is a property an implementation may rely on when deciding whether two accesses can refer to the same
 storage.
@@ -2110,7 +2139,7 @@ table holds for `M`: one indirect call, its arguments, result and error set thos
 instance - an argument left off takes the default `R`'s signature writes (D8a), whatever the instance's own method's
 says. A `mut` method is called only through a `mut any R&` (T31). A default of `R` (M19e) is called the same way,
 through the table, so the instance's type's own method of that name is the one that runs. Nothing else is reached
-through an `any`: no field, no method `R` does not declare, no operator but `==` (T33), no `Len()` or `[i]`. A task
+through an `any`: no field, no method `R` does not declare, no operator (`is`, T33, is no operator of the instance's), no `Len()` or `[i]`. A task
 calls a function or a function value (P1), never through a table: `spawn s.M()` is a compile-time error naming
 `spawn fn() { s.M() }`.
 
@@ -2123,9 +2152,9 @@ so generic code takes an `any` - `fn total<S Shape>(xs Array<S>&) F64` with `S` 
 dispatched through the table. A default of `R` introducing type variables of its own (`Fold<U>`) is instantiated with
 its constrained variable bound to the `any`.
 
-**T33 (identity and text).** `a == b` on two values of one `any` type is **identity**: the same instance, whatever `Eq`
-the instance's type declares (E10's "any other reference"); `s == null` asks whether a nullable one holds none
-(E10c). `$s` renders the instance, as `$` renders a value of its type (E11a) - a `Str` it declares included. An `any`
+**T33 (identity and text).** `a is b` on two values of one `any` type is **identity**: the same instance, whatever `Eq`
+the instance's type declares (E10d); `a == b` is a compile-time error naming `is` - instances of two types have no
+contents in common (E10); `s is null` asks whether a nullable one holds none (E10c). `$s` renders the instance, as `$` renders a value of its type (E11a) - a `Str` it declares included. An `any`
 has no `Hash` (E10b): it is no `Map` key.
 
 **T34 (closed traits: `match` and `as`).** The instance's type of an `any` of a **closed** trait (T31a) may be asked
@@ -2389,7 +2418,12 @@ variable (`alpha T = 1`) has no type to fit there: it is fitted at each call aga
 as a literal argument does (G18), and a call whose instantiation it does not fit is the error. A default may read the
 length of a by-value array parameter before it (`k I64 = a.Len() * 2`), which is a constant in each instance (G29): it
 is then each instance's, computed with that instance's length and checked where a call omits it. A `null` default refers to nothing, so it fits whatever scope a call
-binds its parameter to. At each call that omits it, a default is that call's argument as if written there: a temporary
+binds its parameter to. A default may also read the **parameters before it** (the receiver among them), and only
+those: `fn Tiny(qwen3 Bool, seed U64, tied Bool = qwen3)`. Each such name is the value the call gives that parameter -
+written, or its own default - and the call evaluates every argument before the default once, in order, before the
+default (a constructor's defaults the same, C1). Such a default is computed at each call, as its arguments are. Every
+default is checked where it is written, whether or not any call leaves it off; one of a generic or an instance's
+method is checked at each call that leaves it off (G16). At each call that omits it, a default is that call's argument as if written there: a temporary
 it builds is built where that call builds its argument (§8 O18a). Its names still mean what they mean at the
 declaration, whichever call it stands in: a name the declaration's module gives a meaning - a global, a type - is
 never one the calling code has in scope, so a caller's own local of that name is not the default's. The one thing a
@@ -2508,7 +2542,7 @@ where something could tell it from the argument (D9, D9h) - a parameter written 
 
 **D9.** A parameter is the callee's own: a by-value parameter is its own copy, which it may assign and write
 without the caller seeing it (a value holding arrays of a run-time length by value, T7a, is copied with them at the
-call), and a reference parameter (T24) its own cursor, which it may repoint (S4a). What a
+call), and a reference parameter (T24) its own cursor, which it may link elsewhere (S4f). What a
 reference parameter names - the **caller's own instance** - may be written only when its type is a writable
 reference, `p mut T&` (T25b), and only a writable argument may be passed to it (T25c). `mut` before a by-value
 parameter's type is a compile-time error: the copy is always the callee's to write, so it would say nothing - though
@@ -2520,8 +2554,9 @@ a parameter's referent lives is its own scope variable (§8 O4b); what the body 
 
 **D9h (a value result handed over).** A value result is the caller's own: it may write it and what it holds. Where a
 function's value result holding storage of its own by value - an array (text included), a struct or an enum holding
-such arrays as parts (T7a), a constructor's instance - is, or holds in its parts, views of what its arguments reach,
-the views may be handed back with no copy and the caller copies them where it keeps them - unless it reads the result
+such arrays as parts (T7a), a constructor's instance - is, or holds in its parts, views of what its arguments reach
+(never of what a `mut` reference names: the body may change it before it hands the view back - `taken := a.xs` then
+`a.xs.Clear()` - so that copy is made where it is taken), the views may be handed back with no copy and the caller copies them where it keeps them - unless it reads the result
 where it stands (an argument for a read-only parameter of a call whose result holds no reference, or of a call itself
 read where it stands - `v[i][2][0]` - a text piece, a discarded value) and nothing the statement does
 can change what it views - no call in it given a writable reference, a value or a read-only reference holding one at any
@@ -2533,11 +2568,22 @@ in a program no global of which can be written so (a `mut` global of anything bu
 payload, or a global reaching a writable reference, a function value or an `any`) - or holds it in a local that nothing could tell from a copy: a local never written but in a
 scalar field, lent writably only to bodies that keep its parts as they are (a walk's `Next`), never escaping, never
 handed back, whose views are of storage nothing changes while it lives and that outlives it - constant data, an
-immutable global's, a local's own storage nothing writes, lends or keeps, or another such local's. The same holds for
+immutable global's, a local's own storage nothing writes, lends or keeps, or another such local's - or what a reference
+names (a parameter's, a receiver's) where nothing in the local's block can write it: no store into it, no call given it
+writably, and, where a `mut` global may be or reach that storage, no call that may store into a global through anything
+it calls (C but its math functions and the runtime's own counts as one), no destructor run and no atomic store, so
+`d := f.data` in a method reads the receiver's array in place whether the receiver is a mutable global or a local, and
+is the copy it means where a call in its block may write the global. The same holds for
 the copies a function makes itself where nothing could tell: a value local made from existing storage, a walk's
 element, a temporary lent whole to such a body, and the part stores and fields of a value the function hands back made
-of its parameters' views. A function value, an `any`'s table and an operator's adapter copy at the call, since their
-caller cannot know. A value result owning parts that is no such view - existing storage of another's, a global's - is
+of its parameters' views. Nothing could tell only where nothing changes what the views name before the caller copies
+them: a function with deferred code, or a value with a destructor to run as it returns, hands back no view (`defer:
+c.out = saved` after `return c.out` would replace what the caller is about to copy); and a local handed back holding
+views - a constructor's field among them - holds views only of by-value parameters holding no reference that the
+function never writes: what a reference parameter names may change under any name for it while the local lives (`r :=
+c.out` then `c.out[0] = 9`, or a write through another parameter naming the same storage), so such a local is a copy.
+A function value, an `any`'s table and an
+operator's adapter copy at the call, since their caller cannot know. A value result owning parts that is no such view - existing storage of another's, a global's - is
 copied by the function itself where it hands it back. A result read where it stands that is copied, since something
 the statement does could change what it views, is copied into the innermost block the statement stands in: it is dead
 by the statement's end (O8f). Unobservable in what a program computes: the compile-time evaluator copies every time and
@@ -2555,8 +2601,13 @@ reference local given what a call hands back from such a view (`kids := v[i].xs.
 where nothing changes what the view covers while the local lives. A value given storage only for a call's read-only
 parameter that the callee keeps nothing of, whose result holds no reference, is given it in the frame (`inside(v[k],
 x, y)`), not in an arena of the block - but never a spawned call's argument, which its task reads beside the spawner
-(and each turn's task its own). Where a copy is made, it is built where the value is kept: a local's copy in the
-local's block - so a loop turn's copy is reclaimed with the turn (O2) - whatever storage it was read from.
+(and each turn's task its own): a by-value one its callee keeps nothing of, of a task handing back no reference beside
+the arrays it owns, is copied into the `join` block's arena, the task's alone until the wait (P2). Where a copy is
+made, it is built where the value is kept: a local's copy in the
+local's block - so a loop turn's copy is reclaimed with the turn (O2) - whatever storage it was read from; and the copy
+of a temporary a read-only reference local's declaration lends to the call it is given (`r := v[i].a.View()`), where
+that local takes what it names out of its block by no store, return, capture, task or lend to a body keeping it, in
+that local's block.
 
 **D9i (a value moved at its last use).** A value local's copy made where it is handed on - a by-value argument, a store,
 a part of a value made (QCE) - is left out where that copy is the local's last mention, in the order the function
@@ -2565,12 +2616,18 @@ costs. Only where nothing could tell: no mention of the local comes after (defer
 loop around the copy but not around the local's declaration count as after), no other argument of the same call - or
 other part of the same value made - mentions the local (`peek(t, t)` lends `t` beside its copy, `part(t.a, t)` reads
 in it, `t.Peek(t)` is its receiver: those stay alive for the very call the copy is given to), the local's storage is its own - no view
-held in place of its copy (D9h) - named by no other local, escaping nowhere, never assigned whole, in no region early
+held in place of its copy (D9h) - named by no other local, escaping nowhere, never assigned whole (but by the one assignment giving its first value: a
+local declared with no value, D13d, or declared with a call's value nothing reads before a call's result is assigned
+to it by a statement of the same block - that declared value computed and dropped where it stands; where the declared
+value is read first, that assignment declares a second local of the name for the rest of the block, the same meaning
+where nothing holds the first past it - no reference kept, no deferred code of the block reading it, no destructor), in no region early
 freeing made (O8d), and lives at least as long as where the copy would be built - a local whose copy at its last
 mention goes into storage outliving its block is built there (O28), so `rows.Push(rec)` in a loop moves each turn's
 `rec` into `rows` rather than copying it out of the turn - but not one whose copy is a global's whole new value
 (`cache = v`), which the global lets go of again (O8d): the copy is built for the global, the local reclaimed with
-its block, rather than built in the program's scope, which never closes. A local whose copy at its last mention is the
+its block, rather than built in the program's scope, which never closes - nor one whose copy is an item of an array
+literal an assignment's value widens (`rows = Array<Vec<I64>>[v, Vec<I64>[7]]`), copied into the literal's storage as
+each item is built there. A local whose copy at its last mention is the
 whole new value of a place that lets go (O8d) - a field or a global - by a statement of the very block declaring it is
 built for that place from its declaration, and moved there; a constructor's instance viewing only
 such moved locals - or unique values a by-value parameter hands on (T13b), moved too - is its own (no D9h copy where
@@ -2630,7 +2687,7 @@ own type:
   they named, and the lambda lives no longer than that (D16d). Only reading it is ever possible, so nothing is built
   through it: `x := Reading(name, 1.5); m.Update(k, 0.0, fn(v F64) F64 { return v + x.Value })`.
 
-A captured function value is followed into the lambda's body where T22c says - its copy never repointed, what it
+A captured function value is followed into the lambda's body where T22c says - its copy never linked elsewhere, what it
 calls is what it called where the lambda was made.
 
 A lambda's parameters and locals may not reuse the name of a variable it could capture.
@@ -2643,7 +2700,7 @@ is a top-level `fn`, or reaches itself through a captured reference holding it (
 **D16d (where a lambda lives).** A lambda's value is a reference to what it captured (T21). One capturing no
 reference is built where it lands, as any temporary is (E12c). One capturing references - or values holding them
 (D16c) - lives where they do:
-in their one scope, or - when they live in several - in the innermost block among them, or else the block it is
+in their one scope (one found from a field it was read out of too, O23a), or - when they live in several - in the innermost block among them, or else the block it is
 made in; one capturing what a `Str`'s receiver reaches, where nothing is built (E11c), lives in the block it is made in;
 one **returned where it is made** (`return fn(x I64) I64 { return g(f(x)) }`) is built in the result scope
 instead, each scope it captures from required to outlive that - an obligation of the function (O10b) where it is
@@ -3006,7 +3063,7 @@ allows, since the global is set after the globals its initializer reads; `:=` gl
 other are B5a's cycle, reported as one.
 
 **D15a.** A later assignment may give an `Array<T>` local an array of any length: a value `Array<T>` gets its own
-copy of the new elements (T11b), a reference `Array<T>&` repoints. A local some store gives another length, or a
+copy of the new elements (T11b), a reference `Array<T>&` is linked by `~` (S4f). A local some store gives another length, or a
 length known only at run time, holds its length beside its storage (T7d); one every store gives one known length is
 fixed storage. Neither is ever visible to the program but as speed. Fixed field and element storage is given only
 arrays of its own length (T7d).
@@ -3036,8 +3093,7 @@ and each version of a repository has its own copy of what it imports relatively.
 legal without restriction as long as neither side needs the other's own top-level names to be fully
 resolved before *its own* top-level declarations can be scanned (in practice: cyclic imports work
 because scanning a module's own declared type names never requires parsing or resolving anything in
-an imported module first — see §4.4 for the one place import order *does* matter for a module
-participating in a cycle).
+an imported module first; the order of a module's imports never matters, M13).
 
 ### 4.2 Imports
 
@@ -3320,7 +3376,10 @@ none (`Get` and `Remove` in one), and `Len()` counts. `Iter()` hands out a fresh
 goes on, and any other change to the map during a walk leaves which entries the rest of it gives unspecified.
 Everything a `Map` stores lives where the `Map` does, and a key's slot, once the key is removed, holds the next key
 put - so a map whose keys come and go stays the size of what it holds. `Keys()` and `Values()` hand out iterators over
-one part of each entry, in `Iter()`'s order and under its rule for changes made during a walk; `Clear()` removes every
+one part of each entry, in `Iter()`'s order and under its rule for changes made during a walk. A map reached writably
+also has `IterMut()` and `ValuesMut()`, the same walks over a writable map, so they may hand out values holding writable
+references, which a walk of a map reached read-only may not (T25c); `IterRef()` walks the entries where the map holds
+them, each a read-only `MapEntry<K, V>&`, whatever `V` holds - `for e in m` picks among them as S9c says. `Clear()` removes every
 key, keeping the slots and buckets for the keys put next. A `Map` holds its storage **by value**, as a `Vec` does (QCE): a
 copy of a `Map` value (`b := a` of a place, a field, an element, a by-value argument, a capture, a task's argument) is a
 map of its own with the same keys and values, walked in the same order, and two names for one map are written with `&`
@@ -3371,7 +3430,10 @@ collections (the prelude's and std's) say what they stop using, and how a buffer
 library has:
 `a.grown(n)`, a new array of `n` elements whose first `a.Len()` are `a`'s, moved out of it as `vacate` moves them, and
 whose rest is never filled - the prelude's claim that it writes each of those before reading it, as a `Vec`'s room past
-its count is, so a doubling writes each byte once; `a.retire()`, where they stop using an
+its count is, so a doubling writes each byte once - and, where `a` is all of what a part region built for a place
+(O8f) and ends its storage with room after it, that storage lengthened where it lies, nothing moved or copied (as a
+realloc grows; never under `-sanitize`): a view of `a` kept across it, the hazard M19g and the sanitizer report, then
+reads the new array; for elements owning storage it always builds a new array; `a.retire()`, where they stop using an
 array - nothing at run time, it is what the evaluator and the sanitizer learn a replaced buffer from - `p.vacate()`,
 which gives what the place `p` holds and leaves `p` empty, and as a statement lets go of it (O8d) - a value with a
 destructor to run ended there (O15) - and `p.occupy(x)`, which stores `x` into a place holding no value - room past a
@@ -3400,7 +3462,9 @@ compile-time error **where the same `Vec` is visible on both sides**, and nowher
    holding it - through a parameter its body may grow; or a call is given the view itself and, through another
    parameter, its `Vec`. A body may grow a parameter when it grows it as in 1, or hands it (or a part of it) to a callee
    that may - read off the bodies, over calls to any depth. A call through a function written where it is called (a
-   lambda, a named function) grows what its body grows; a call through any other function value, whose body is not
+   lambda, a named function) grows what its body grows; a lambda's body growing what it captured grows what the capture
+   was made of (`r` captured, a second name of `v`, grows `v`), wherever the lambda is called - written there, through
+   a local given it, or by a call given the lambda, which may call it; a call through any other function value, whose body is not
    known here, may grow what it is given by value or writably, and nothing it is not given - one whose type promises
    `pure` (T21c) only what it is given writably, a value it is given that reaches no writable reference being its own.
 3. **A global by name**: the `Vec` is a global's, or reached from one by fields, and a call between the view and its
@@ -3440,13 +3504,17 @@ hold for (`keep` not called past it); `Partition(keep)`, two new arrays as two r
 and of the rest, each in order - these three failing with what `keep` fails with; `LowerBound(x)`, `BinarySearch(x)`
 and `Cycle()` as on a type with `At` and `Len` (T35); `ChunkBy(same)`, the array cut into runs of consecutive elements
 `same(previous, next)` holds for, each a read-only slice of its own storage held in an array that lives where the
-receiver does, failing with what `same` fails with; and `Chunks(size)`, the array cut into consecutive pieces of `size`
+receiver does, failing with what `same` fails with; `Permutations()`, of an array reached writably, every arrangement of
+its elements once in lexicographic order by `<` (equal elements give no repeats; an empty array gives the one empty
+arrangement) - the walk rearranges the array itself, each step a read-only view of it valid until the next, nothing
+allocated beyond the first step's `Sort`, O(1) amortized a step, the array left sorted by a walk run to its end; and `Chunks(size)`, the array cut into consecutive pieces of `size`
 elements, the last holding what is left (fewer, never none; an empty array has none) - each piece a writable slice of
 the array's own storage (E16a), no two sharing an element, held in an array that lives where the receiver does (the
 receiver is written `mut`, so the pieces may be written). `size` is a `ChunkSize`, a declared `I64` whose constructor
 fails with `ArrayError.BadChunk` below one: a literal size is checked while compiling (T29d, `a.Chunks(0)` is a
 compile-time error) and a computed one is made one with `try ChunkSize(n)`, as a base is a `Radix`. A `String` has them as every array method (T29e), the new ones being
-`String`s. An array of texts, `Array<String&>`, has `Join(sep)`: its texts one after another with `sep` between each
+`String`s. An array of texts, `Array<String&>` or `Array<String>`, has `Join(sep)` (two methods, one per element
+type, M19): its texts one after another with `sep` between each
 two, built once at its length - `$` writes such an array as source instead (E11a). Text has `TrimStart()` and
 `TrimEnd()`, borrows of it as `Trim()` is; `ToUpper()` and `ToLower()`, new text with the ASCII letters changed and
 every other byte as it was; `FindLast(sub)`, where the last occurrence starts, failing as `Find` does (an empty `sub`
@@ -3636,16 +3704,12 @@ A private word's *value* still crosses the boundary normally; only its name does
 is named - in a case test or after `as` (E32) and in a pattern (S13b): the chain is resolved, and the type it reaches must be
 the very enum of the value (its module and name), so another module's same-named enum is a different one.
 
-**M13.** Within one module, resolving *any* multi-hop alias chain (M8) requires that every
-intermediate module's own set of imports already be fully known. For two modules in a raw import
-cycle (M2), this is guaranteed for the module reached *last* in the cycle but not necessarily for
-whichever side's own source text is parsed while the *other* side is still finishing its own import
-list — concretely: if module A imports module B (participating in a cycle back to A) and *also*
-re-exports some third module C, and B's own source references something through A reached via C, B's
-source must declare its import of A only after any import that provides what it needs from that
-chain has itself already been fully processed — in practice, order the import that is *not* the
-cyclic partner first. This is a narrow, mechanical ordering requirement, not a general limitation on
-what can be expressed.
+**M13.** Resolving a multi-hop alias chain (M8) needs every intermediate module's imports known. They always
+are: every module the program reaches is loaded and its imports resolved before any module is parsed, so in a raw
+import cycle (M2) the order in which a module declares its imports never decides whether a chain through them
+resolves. An import in a top-level `if` that only compile-time evaluation decides (B9c) is known once the condition
+is decided: every module whose chains reach the deciding module is then read again with it, before the program is
+checked again, so such a chain resolves as any other.
 
 ### 4.5 Re-export
 
@@ -3813,7 +3877,7 @@ operators groups left-to-right):
 | 2 | `xor` |
 | 3 | `and` |
 | 3½ | prefix `not` (E7a) |
-| 4 | `==` `!=` |
+| 4 | `==` `!=` `is` `is not` (E10d, E10c) |
 | 5 | `<` `<=` `>` `>=` `in` `not in` (E29; the four ordering comparisons chain, E30) |
 | 6 | `\|` |
 | 7 | `^` |
@@ -3891,7 +3955,7 @@ compile-time error: one is converted.
 **E7.** `and or xor` require both operands to be `Bool` and produce `Bool`. `and` and `or`
 **short-circuit**: the left operand is evaluated first, and the right one only when the left has not
 already decided the result — `and` stops at a false left operand, `or` at a true one. So
-`p != null and p.x > 0` never reads through a null `p`. `xor` always evaluates both operands, since its
+`p is not null and p.x > 0` never reads through a null `p`. `xor` always evaluates both operands, since its
 result depends on both.
 
 **E7a.** `not-expr ::= "not" binary` (its operand at the precedence of `==` and tighter). `not` requires a
@@ -3933,8 +3997,10 @@ integer type is adapted to (a declared type is entered through its constructor, 
 adaptation and T6b's meeting at the wider) and produce `Bool`; there is no ordering on any non-numeric type.
 
 **E10.** `== !=` accept operands of any single type `T27`-matching pair (subject to T6's own
-numeric-literal adaptation) and produce `Bool`; `a != b` is always `not (a == b)`. They compare what the operands
-**store** - values, never following a reference - except where a type says what it is equal by:
+numeric-literal adaptation) and produce `Bool`; `a != b` is always `not (a == b)`. They compare **contents**: two
+references written as the operands compare what they name, by the rules below for values (a null equal only to another
+null); inside a value - a field, an element, a payload - they compare what it stores, except where a type says what it
+is equal by:
 - a type that **declares `Eq`** (E10a) is compared by it wherever it stands - as a value, as a part of one, or behind a
   reference: `a == b` is `a.Eq(b)`. Through references a null equals another null and nothing else - `Eq` is never
   called with a null. The prelude declares `Eq`, by contents, for every array (`Array<T>`, a declared array type with no
@@ -3943,31 +4009,46 @@ numeric-literal adaptation) and produce `Bool`; `a != b` is always `not (a == b)
   of known, different lengths (T7c) meet at the run-time length both flow into, and are unequal;
 - otherwise, a primitive by value; an enum value by its case first, then its payload's fields by this same rule; a
   struct value field by field by this same rule;
-- any other **reference**: identity - two references are equal exactly when they name the same storage, or are both
-  null. Storage is made afresh by every constructor call and every reference built, so two of them are never the same;
+- a reference held inside a value, to a type with no `Eq`: identity - two are equal exactly when they name the same
+  storage, or are both null (so a back link or a cycle ends the walk); the same where the operands are what a type
+  argument stands for (S4a: `Vec<Node&>`'s elements);
+- two `any` values (T33): a compile-time error - instances of two types have no contents in common; `is` (E10d) asks
+  whether they name one object;
 - a function value: identity (T21).
 
 A reference compared with a value of its referent's type (`r == N(1)`) compares the value it names with that value, by
 the rules above - a value has no storage of its own to be the same as (E12's copy out). A case written as an operand
-(`e == Shape.Circle`) is a test of the case, not a value (E32), and a comparison with the `null` literal is the null
-test (E10c), never a comparison by these rules.
+(`e == Shape.Circle`) is a test of the case, not a value (E32), and a comparison with the `null` literal by `==` or
+`!=` is a compile-time error: the null test is `x is null` (E10c).
 
 The comparison takes no shortcut through identity, and it walks only what these rules say: a value whose parts reach
 values of its own type through what declares `Eq` - a struct holding an array of its own type, `type S struct(xs
 Array<S>&)` - is compared level by level, to whatever depth the data has. Data that holds **itself** that way (an element
 naming the array it is in) is compared without end, as any unbounded recursion runs, until the stack is exhausted; a
 comparison evaluated while compiling (K1), or under the evaluator (B3e), stops with a message instead, each level it descends
-counting as a call does against the evaluator's depth limit. A struct or enum reference with no `Eq` (identity) ends any
-such walk.
+counting as a call does against the evaluator's depth limit. A struct or enum reference with no `Eq` held inside a value
+(identity) ends any such walk.
 
-**E10c (the null test).** A comparison whose operand is the `null` literal is the **null test**: `x == null` is whether
-a reference, or a function value, holds none, or whether an error value (T20) holds no error; `x != null` is its
-negation, `null == x` and `null != x` the same tests, and `not x == null` the same question (E7a). It is an ordinary
-`==` or `!=` (precedence 4, E5) and never calls a type's `Eq` or `eq` (E10a): it compares what the operand stores with
-null, whatever the type declares. The null test of an `x` that cannot be null - a number, a `Bool`, a struct or enum
+**E10c (the null test).** `x is null` is the **null test**: whether a reference, or a function value, holds none, or
+whether an error value (T20) holds no error; `x is not null` is its negation, `null is x` and `null is not x` the same
+tests, and `not x is null` the same question (E7a). It stands at precedence 4 (E5) and never calls a type's `Eq` or
+`eq` (E10a): it compares what the operand stores with null, whatever the type declares. `x is null` and `x is not null`
+are compile-time errors whose help names `x is null` and `x is not null` (`olang fix` rewrites them). The null test of an `x` that cannot be null - a number, a `Bool`, a struct or enum
 value, an array not marked `?&` (T2c), a reference or a function value never null (T2c, T21), an error value a test
-or a word written says holds one (T20) - and `null == null` are compile-time errors. Where it holds, or fails, it
+or a word written says holds one (T20) - and `null is null` are compile-time errors. Where it holds, or fails, it
 narrows a local, a parameter or a field path of one (S8e, S8d).
+
+**E10d (identity, `is`).** `a is b` is whether two references name **one object** - the same storage, or both null -
+and `a is not b` its negation. It never calls a type's `Eq` (E10a) and never follows a reference into what it names: two
+distinct instances equal by `==` are not one object. An operand that is a value is the object its place is (a variable,
+a field, an element): `r is v` is whether `r` names `v`; a value with no place of its own (a literal, a call's result)
+and two values (`a is b` of two `I64`) are compile-time errors - a value has no storage of its own to be the same as;
+`==` compares contents. Both operands are of one type, references' permissions and `?` aside. Two function values are
+one object where `==` says they are (T21). `is` and `is not` stand at precedence 4 (E5), with `==`:
+
+```
+is-expr ::= expr "is" [ "not" ] expr
+```
 
 **E10a (`Eq`).** A type takes over `==` by declaring the method `Eq`, or `eq` to keep it to its own module (M6b): then
 `==` on it is an error anywhere else, the prelude's `Map` and an array's `Has` included. It takes one parameter, of the
@@ -4188,7 +4269,8 @@ needs no check.
 
 The three directions therefore read the same for every type: **value into value** copies (that is what a
 value type means), **reference into value** copies out (D9a's way for a callee to take its own copy), and
-**value into reference** borrows. A fourth, reference into reference, is neither — it repoints (S4a).
+**value into reference** borrows. A fourth, reference into reference, is neither — it links (S4f). A store `=` into a
+reference place is none of these: it writes what the reference names, value into value (S4a).
 
 ### 5.4 Function calls
 
@@ -4333,12 +4415,13 @@ expression starts) and what failed:
 | the operation | where it stops | prints |
 |---|---|---|
 | an index `base[index]` of an array, a slice's base or text (E16), read or written | `index` outside `[0, base.Len())` | `index out of range` |
+| a Vec's position given to `At` or `SetAt` (`v[i]`, `v[i] = x`, E31), `Ref` or `RefMut` | `i` outside `[0, v.Len())`, the count, though the buffer holds room past it | `index out of range` |
 | an integer `/`, `%`, `/=` or `%=` (E6a) | a zero divisor | `division by zero` |
 | the same, of a signed type | the least value divided by `-1` | `division overflows: the least value by -1` |
 | `<<`, `>>`, `<<=` or `>>=` (E8a) | an amount outside `[0, w)`, `w` the shifted operand's width | `shift amount outside the width` |
 
 Only an operation the program writes is checked: an index the language makes - a `for ... in` walk (S9), a
-comprehension (E27), a lane operation (E39), an array pattern (S13h), a type's `At` (E31) - and a lane operation's `/`,
+comprehension (E27), a lane operation (E39), an array pattern (S13h), a type's `At` (E31) other than the prelude Vec's (above) - and a lane operation's `/`,
 `%` and shifts are never checked, in any build. A **release build** - `build`, `run`, scripting mode (B3g), the prompt and the kernel without `-checked`, `-quick`,
 `-library`, `compile` without `-debug` - checks none of them and costs nothing for them: the operations are undefined
 there, as E6a, E8a and E16 say. `-checked` beside `-debug`, or given to `test`, is allowed and says nothing more (those builds are checked already). A checked build changes no program's meaning: what it stops is undefined in a release
@@ -4467,7 +4550,8 @@ error naming `Array<I64>[1, 2]`. What the literal is depends on the made type:
   in place (T7d), `Array<Array<F32>>[Array<F32>[1, 2], Array<F32>[3, 4]]` two rows of two; items of different lengths
   are each the array's own copy (T7a), `Array<String>["a", "bc"]`.
 - **`Vec<T>`** (M19d) and **any other type `C`** declaring a builder `FromIter` (D19, below): `C.FromIter(it)`, `it` a
-  walk of the items - `Array<E>[items].Iter()`, an `ArrayIter<E>` over an array made where the call is, so the builder
+  walk of the items - `Array<E>[items].Iter()`, an `ArrayIter<E>` over an array made where the call is (`IterMut()`, an
+  `ArrayIterMut<E>`, where `E` holds a writable reference: the array is the literal's own, T25c), so the builder
   may read their count before the first (`it.Rest().Len()`; a `Vec` reserves it, its buffer made once) - where `E` is
   the element type its `FromIter` takes: the element its parameter's type is an `Iterator` of (a type variable
   constrained by `Iterator<E ? Err>`, or an iterator type whose `Next` gives `E`). `Vec<I64>[1, 2, 3]`, `Vec<I64>[]`.
@@ -4833,8 +4917,15 @@ both counts. A type declaring no such `SetSlice` keeps the error E16a gives for 
 is no place to read-modify-write. `SetSlice` may declare errors (E31a) and is covered by `try` as any operator method is
 (R21), through a type variable it is a need (G18a), and the compile-time evaluator runs it as a call (K1).
 
-**E31b (writing through `x[i]`).** `x[i]` on a type declaring `At` gives a copy of the element - but an element of a
-unique type (T13b), never copied, is the element where the collection holds it: `x[i]` is `x.RefMut(i)`'s referent where
+**E31b (writing through `x[i]`).** `x[i]` names the element where the collection holds it, as an array's `a[i]` does,
+wherever the type declares `Ref` over `At`'s indices giving a reference to the element and failing with nothing (a
+Vec's; an element that is itself a reference is what `At` gives already): where `x` is reached read-only, `x[i]` is
+`x.Ref(i)`'s referent; where it is reached writably, `x[i]` lent read-only - returned as a reference result, given to a
+read-only reference parameter or receiver, bound to a reference local - is lent through `x.Ref(i)` (a field of it,
+`x[i].f`, and a level of it, `x[i][j]`, the same way). What it is given to decides, as for any place: where a value is
+wanted the element is copied (`n := v[i]` as `n := a[i]`), where a reference is wanted it is lent - nothing is copied
+to be lent. `x.At(i)`, written by name, is the copy. Otherwise `x[i]` on a type declaring `At` gives a copy of the
+element - but an element of a unique type (T13b), never copied, is the element where the collection holds it: `x[i]` is `x.RefMut(i)`'s referent where
 `x` is reached writably and the type declares `RefMut` over `At`'s indices giving a writable reference, else
 `x.Ref(i)`'s (a read-only one), so a read, a store and a method call through it act on the element in place, and a
 type declaring neither copies through `At` (the generic's need, T13b). A **store** through
@@ -4913,7 +5004,7 @@ parameter, or a struct it holds by value (`c.w`), handed on to a read-only refer
 copy), or to a writable one of a callee that itself qualifies (a fixed point over the program's calls, cycles
 included); a handle it holds by value may be handed to a writable parameter using it only through its reference
 (O17b). Any other use says no: a field of the instance's own storage assigned or incremented at any value depth, a
-reference field repointed, the parameter repointed, a value field lent to a writable parameter of a callee that does
+reference field linked, the parameter linked, a value field lent to a writable parameter of a callee that does
 not qualify, sliced or walked, a value field that is neither a number, a `Bool`, an enum with no payload, a function
 value nor a reference read at all (an enum with a payload matched, an inline array's element, a struct rendered), the
 parameter read into a local,
@@ -5157,8 +5248,8 @@ Arrays have these **lane methods**, the compiler's as `Len()` is, on any array t
   operand's element type widens to with nothing lost (a mask's `Bool`s take no part); any other `A` is an error. A
   float `A` adds in order, as `Sum` does; an integer total is exact in any order, so the compiler adds it in any - a
   product of two byte arrays into a wider integer uses the target's byte dot instructions where it has them
-  (vpdpbusd). A dot instruction that would reorder a float sum (vdpbf16ps) is not used: `Sum<F32>` over `BF16` is the
-  sequential sum of the widened products.
+  (vpdpbusd). A dot instruction that would reorder a float sum (vdpbf16ps) is not used here: `Sum<F32>` over `BF16` is
+  the sequential sum of the widened products (the grouped `x += ` below is the pair dot's own form).
 - `a.Sum<A>(n)`, `a.Sum(n)` - the **grouped total**: an `Array<A>` of a lane per group of `n` lanes in turn, its lane `j`
   the `Sum<A>` of lanes `j * n` to `j * n + n - 1` (`A` as in `Sum` - the one named, else `T.Accumulator` - each
   lane computed in it). `n` is a whole number above zero known while compiling (a literal, a constant); anything else
@@ -5169,6 +5260,13 @@ Arrays have these **lane methods**, the compiler's as `Len()` is, on any array t
   and `w` an `Array<I8>` of `4 * x.Len()` adds into each lane of `x` its four products - the VNNI layout's step, which
   the compiler makes vpdpbusd with `a` broadcast where the target has it (avx512vnni, avxvnni), `x`'s lanes loaded,
   added into and stored, and else the plain sum; an integer total wraps in `A` as `+` does, whatever the instruction.
+  `x += (a * w).Sum<F32>(2)` with `a` and `w` arrays of `BF16` (either one a single pair, shared) and `x`'s elements
+  `F32` is the **BF16 pair dot**, the BF16 dot layout's step, on every target: each lane of `x` gets its second
+  product added, then its first, each exactly (the product of two `BF16`s is exact) and rounded once to `F32`, to
+  nearest even - and a subnormal (an operand, `x`'s lane or a result) counts as the zero of its sign. That is
+  vdpbf16ps's arithmetic, which the compiler uses where the target has it (avx512bf16, and avx512vl at 256 bits), and
+  computes lane by lane elsewhere; it differs from the plain sum `x + (p0 + p1)` in the last bit and below `F32`'s
+  least normal.
   Taken as an array anywhere else it is a new array, made where it stands; `x += ` of any other shape is the
   in-place loop below.
 - `a.Min()`, `a.Max()` - the least and greatest by `<` (E31's `Less` for a type of its own), ties the first; a float
@@ -5202,11 +5300,37 @@ reference points, nothing written back, as `v[i].xs[j] += k` is.
 d := (a * b).Sum()                      # a dot product: one loop, no array
 q := (x * w).Sum<I32>()                 # bytes widened to I32, multiplied and summed there (vpdpbusd)
 acc += (a4 * w).Sum<I32>(4)             # each lane of acc += four adjacent products, a4's four bytes shared (vpdpbusd)
+y += (a2 * wb).Sum<F32>(2)              # BF16 pairs into F32 lanes, the pair dot's rounding (vdpbf16ps)
 y += a * k                              # in place
 m := try (a - b).Max()                  # fails with ArrayError.Empty on empty arrays
 c := a.LanesLess(b).Select(a, b)        # the lesser of each pair
 ok := (x - y).LanesLess(eps).Every()
 ```
+
+**E39a (the tile product).** The standard library's `std/tile` gives `tile.AddDot(c, cld, rows, cols, a, ald, depth,
+b)`: `C[rows x cols] += A[rows x depth] . B`, with `c` a `mut Array<F32>&` (row `m` of `C` from `c[m * cld]`), `a` an
+`Array<BF16>&` (row `m` of `A` from `a[m * ald]`) and `b` an `Array<BF16>&` holding `B` in the pair dot's layout (E39):
+for each pair of rows `p` and column `n`, `b[(p * cols + n) * 2 + t]` is `B[2p + t][n]`. `rows` and `cols` are
+multiples of 16 and `depth` of 32, each stride at least its row, and each array long enough for what the shape reaches;
+any other shape fails with `tile.Error.Shape`, checked once a call and never per element. A shape with no rows, no
+columns or no depth adds nothing. The meaning is AMX's tdpbf16ps's arithmetic, **on every target** (B12c): for each
+32-deep step `s` in order, each element of `C` gets
+
+```
+e = +0; o = +0
+for k in 0..15:
+    e = ftz(fma(A[m][32s + 2k], B[32s + 2k][n], e))
+    o = ftz(fma(A[m][32s + 2k + 1], B[32s + 2k + 1][n], o))
+C[m][n] = ftz(ftz(C[m][n]) + ftz(e + o))
+```
+
+That is, the even and the odd lanes of the step in two chains, each `fma` the exact product and sum rounded once to `F32`, to
+nearest even, a subnormal `BF16` operand read as the zero of its sign and `ftz` giving a subnormal `F32` the zero of
+its sign; `C` is added last. It is not E39's pair dot chained over the depth (that adds each pair into `C` itself).
+The runtime computes it with tdpbf16ps where the target has amx-bf16 and the system lets the process use the tile
+registers (X6, `__olang_tile_bf16`), and `std/tile` computes the same steps elsewhere and while compiling (K1). Where an
+operand is a NaN or an infinity the result is the NaN or infinity IEEE 754 gives, a NaN's sign and payload not part of
+the rule.
 
 ### 5.23 `!`
 
@@ -5338,18 +5462,62 @@ nothing anywhere in the language: a declaration always states a type (`name Type
 
 ### 6.2 Assignment
 
-**S4a.** Assignment to a **reference-shaped** (T24) target overwrites the *reference* — the pointer —
-never the pointed-to value, uniformly and in every position. `a = b` on a local repoints the local;
-`p.x = q.x` on a reference field repoints that field inside whatever instance holds it, which is visible
-to everyone else holding that instance; and `p = q` on a reference **parameter** repoints the function's
-own copy, which is a cursor local to that call and is not visible to the caller. All three are the same
-rule, and the third is useful in its own right — a reference parameter doubles as a mutable cursor
-without needing a separate local declared from it.
+**S4a.** `=` given a **reference-shaped** (T24) target writes the whole of what the reference **names**, in every
+position - a local, a field, an element, a parameter: the store a value place gets (S4d), the old value ended as any
+store ends one (O15), and every holder of the same storage sees the new value. A reference that may be null is written
+through only where a test says it is not (S8e) - elsewhere it is a compile-time error naming the test, `!` and `~`; a
+read-only reference is never written through (T25b). What a reference names is changed by **linking** it, `~` (S4f).
+Where the target's type is what a type argument stands for (a generic's `T` given a reference - the slots of
+`Vec<Node&>`), the reference is the value the generic's body stores: `=` stores it, `:=` declares it (S4f) and `==`
+compares it by identity (E10) - one body means one thing for every `T`.
 
-This is why assignment does *not* copy contents through a reference: `x = y` must imply `x == y`, and
-T26 compares references by identity. Write-through would satisfy neither that nor O15, which runs a value's
-destructors where its one holder lets go precisely so that "which holder ends this" has an answer.
-Copying a reference's contents is written explicitly, field by field.
+**S4e (a write to a parameter nothing reads).** A **store** to a parameter or a receiver - assigning it (`p = ...`,
+`p += 1`, `p++`), linking a reference one (`p ~ ...`, S4f), or storage a value one holds by value (`p.f = ...`, `p[j] =
+...`, a payload, reached following no reference) - that nothing in the body **reads after it** is a compile-time
+error: it changes the callee's own copy (D9) that no one sees again, or links a reference no one follows, and the
+caller's value is unchanged. Read after it is S9g's, over the function's body: a mention of the name, other than as a
+store's own target, later in the order written, or anywhere inside a loop around the store; a mention in deferred code,
+a task, a `join`'s clauses or a lambda's capture counts as after every store. A write **through** a reference
+parameter (`p = v`, `p.f = 7` where `p` is a `mut T&`) is no store to the name and is kept; a link to what another
+reference names (`p ~ q`) keeps every write through `p` after it, and a link to storage the callee gives a value is refused
+outright (below). S9g's loop name keeps the read-after rule: once it is linked to storage the body gives a value
+(`n ~ T()`, E12c) on every path to a write through it, that write is a store too, lost unless something reads it after. To change what the caller passed, write its fields through a `mut` reference,
+or return the new value.
+
+A reference parameter or receiver linked to **storage the callee gives a value** - a link `p ~ x` where `x`
+is a value, not a reference, so the storage is built where it is given (E12c): a constructor call, a literal, a call
+returning a value, a copy - is a compile-time error **whatever reads it after**: the caller still sees what it passed,
+and the callee goes on with a value no one else sees (`if not ok: p ~ S("fallback")` before a read of `p`, or `p ~
+S(); p.xs.Push(1)`). A link to storage that **exists** - another reference (`p ~ q`), a field reached through one
+(`p ~ p.next!`), a call returning a reference - is a cursor and stays allowed. Write the fields through the reference
+(`p.f = ...`), return the new value, or give the scratch value a local of its own (`t := S(...)`). S9g's loop names
+keep the rule above (a loop name is the body's own local).
+
+**S4f (linking a reference: `~` and `:~`).** `r ~ x` makes the reference place `r` (a local, a parameter, a field or an
+element of reference type) **link** to `x`: where `x` is a reference, to what it names (never to `x` itself - there are
+no references to references); where `x` is a place holding a value (a variable, a field, an element), to that place. A
+`?&` place is unlinked with `r ~ null`. `r :~ x` declares the local `r` linked to `x` the same way: its type is `x`'s
+where `x` is a reference, else a reference to `x`'s type, writable where `x` may be written (a local, a `mut` global,
+what a writable reference names, a field of one of these), read-only otherwise. Dereferencing stays implicit: reading
+`r`, a field `r.f` or a method call reads what `r` names, and there is no unary `&` or `*`.
+
+```
+link-stmnt ::= lvalue "~" expr STMNT_END
+link-decl  ::= IDENT ":~" expr STMNT_END
+```
+
+A **new value** - a literal other than `null`, a constructor's call, a call giving a value, any value with no storage
+of its own (E12c) - after `~` is built where the reference is held, as a declaration's value is (E12c, O6): `n.next ~
+Node(2)` links `n.next` to a new node in the scope `n`'s instance lives in. After `:~` it is held as `r := x` would hold
+it - in the declaring block, built, freed early and its destructor run as that local's value - and `r` is a writable
+reference to it: `r :~ Node(2)` is `n := Node(2)` then `r :~ n`, with `n` unnamed. `~` whose left side holds a value (not a reference) is a compile-time error: `=` stores
+into it. The place is evaluated before `x`, as for `=` (S4), and S4e holds for a reference parameter linked.
+
+`:=` (S1) **declares a value**: given a reference to storage that exists - another reference, a field reached through
+one, a call giving a reference - it declares a copy of what the reference names, as `:=` of a value place does (a unique
+value existing elsewhere a reference to it, T13b, and a generational one, T13d, as for a value place); a reference that
+may be null is refused there, as a read through it is (T2c). Several names declared at once (`a, b := ...`, S4b, D8c)
+each take its part's type as it is.
 
 **S4.** `assign-stmnt ::= lvalue assign-op expr STMNT_END`, where `lvalue` is a postfix expression
 (§5.1 E1) whose outermost form is a variable read, an index (`E16`), or a member access (`E17`) —
@@ -5363,8 +5531,8 @@ place is an element reached through `At`/`SetAt` (E31, E31b) the element itself 
 value is computed: an index held while it was in range is the program's index when the access runs, so a value that
 shrinks the collection makes it an out-of-range index (E16e), unchecked.
 
-**S4d.** A **value** place - one an assignment writes over where it is (T11b), not a reference, which `=` repoints
-(S4a) - is written only once the value is built, and a **borrow** (E12c) written in that value of the place itself, or
+**S4d.** A **value** place - one an assignment writes over where it is (T11b), and what a reference names, which `=`
+writes through it (S4a) - is written only once the value is built, and a **borrow** (E12c) written in that value of the place itself, or
 of storage within it (a field, or an element - any element of an array standing for any other, their indexes not
 compared - reached with no reference followed), takes the place's **old value**: what the place held is copied, built
 where a temporary in that position would be (O18a), and the borrow names the copy. It applies where the value's
@@ -5398,13 +5566,15 @@ result) must fit (§5.3 E12) the target's declared type.
 
 ### 6.3 Conditional and looping statements
 
-**S4b.** `destruct-stmnt ::= target "," target { "," target } ( ":=" | "=" ) expr STMNT_END`, where `expr` is
+**S4b.** `destruct-stmnt ::= target "," target { "," target } ( ":=" | "=" | "~" ) expr STMNT_END`, where `expr` is
 a call returning several values (D8c) and there is exactly one `target` per result. With `:=` each target
-is a plain name, declared as by D15 from its result; with `=` each is an lvalue, assigned as by S4. A
+is a plain name, declared as by D15 from its result; with `=` each is an lvalue, assigned as by S4 (a reference target
+written through, S4a); with `~` each reference target is linked to its result (S4f) and each value target assigned as
+by `=` - one statement for a call giving a reference and a value. A
 target written `_` discards its result. The call is evaluated once, before any target is written.
 
-**S4c.** The value side may instead be a list of one value per target, `target "," target ... ( ":=" | "=" ) expr
-"," expr { "," expr }`. With `=`, **every value is evaluated, left to right, before any target is written**, so
+**S4c.** The value side may instead be a list of one value per target, `target "," target ... ( ":=" | "=" | "~" ) expr
+"," expr { "," expr }`. With `=` or `~` (S4b's), **every value is evaluated, left to right, before any target is written**, so
 `a, b = b, a` swaps and `x, y = y, x + y` steps a pair; each target is then assigned as by S4, in order - its place
 evaluated, then the value it was given stored there. So every value comes before every target's place, and within that
 the order is left to right, as S4's is; a destructuring (S4b) composes the same way, its one call first. A target
@@ -5433,7 +5603,7 @@ through anything it evaluates, is a compile-time error. A local's length is read
 (T7d): a condition a local's first, optimistic length would fix, and its settled run-time length does not, is no
 error. (To check a fixed value, `assert` it; an
 `assert` is not an `if`.) A **comparison of two literals** - `==`, `!=`, `<`, `<=`, `>`, `>=` between two `Bool`,
-number (a negated one included), character or text literals (`null == null` is E10c's) - gives one answer on every
+number (a negated one included), character or text literals (`null is null` is E10c's) - gives one answer on every
 build, so it is a compile-time error wherever it is written: an `if`'s or a loop's condition, an `assert`, a
 top-level condition (B9), any expression; the message names the answer, `true` or `false`, to write instead. A lone
 `true` or `false` as a top-level condition switches a branch on or off and is no error; one reading a named or build
@@ -5448,8 +5618,8 @@ wherever it can be read, so a condition reading it reads that value. A parameter
 **S8d (narrowing).** A condition says things of the **paths** it tests - a local or a parameter, and a **field path** of
 one: the local followed by one or more field reads, `x.f`, `x.f.g` (each step a field; a call, an index or a slice
 anywhere in it makes it no path, and a weak field, T2d, is none): `e == Shape.Circle` (a case
-written, E32, `e` on either side) that `e` holds that case; `p != null` that `p` is not null (S8e); an error
-value compared with a word, a type or a set what of its set it holds (R11b, T20). `e != Shape.Circle` and `p == null`
+written, E32, `e` on either side) that `e` holds that case; `p is not null` that `p` is not null (S8e); an error
+value compared with a word, a type or a set what of its set it holds (R11b, T20). `e != Shape.Circle` and `p is null`
 say the same where the condition is false; `not` turns a condition round; `a and b` says what both say where it holds, `a or b` what both
 say where it fails; parentheses change nothing; anything else says nothing. One walk reads every condition for all
 three, so they hold in the same places. What a condition says holds:
@@ -5463,11 +5633,11 @@ three, so they hold in the same places. What a condition says holds:
 - in the first value of `x if c else y` where `c` holds, the second where it fails;
 - in a loop's body when it is its condition (`for e == Tree.Node { }`, the three-clause form's condition), and in its
   post clause where the body assigns the local nowhere;
-- after a loop whose condition it is and which holds no `break`, where it fails (`for p == null { p = next() }`): it is
+- after a loop whose condition it is and which holds no `break`, where it fails (`for p is null { p = next() }`): it is
   left only by that condition failing;
 - and, for null alone, after a statement assigning the path a value never null (`p = Node(1)`, `s.head = Node(1)`, S8e).
 It holds from there until a statement assigns the path or a path it starts with (an assignment, a compound one, an
-increment, a target - `p = p.next` reading `p.next` before the store; `x = y` and `x.f = y` both end what `x.f.g` was
+increment, a target - `p ~ p.next` reading `p.next` before the store; `x = y` and `x.f = y` both end what `x.f.g` was
 known to be, `x.f.g.v = 3` does not), and so inside a loop only up to where the loop assigns it; never inside a lambda
 written there. Deferred code (S19, S19e) runs as its block closes, after the block's later statements: it is checked
 under a narrowing only where no statement after it in its block assigns the path, and never under a field path's.
@@ -5475,8 +5645,8 @@ under a narrowing only where no statement after it in its block assigns the path
 A field path's narrowing ends besides at **any call** after its test - of a function, a method, an operator's method
 (E31), a constructor, a function value, a spawned call (P1) - and at a `yield` (S20), since what is called may write
 the field through another reference; reading through a writable or a read-only reference changes nothing. A call's
-arguments are evaluated before it is made, so they are read under the narrowing (`if r.Ty != null { use(r.Ty) }`); a
-call in a condition after the test (`x.f != null and ready(x)`) leaves nothing said of `x.f` past it; a call in an
+arguments are evaluated before it is made, so they are read under the narrowing (`if r.Ty is not null { use(r.Ty) }`); a
+call in a condition after the test (`x.f is not null and ready(x)`) leaves nothing said of `x.f` past it; a call in an
 `if`'s block is none in its `else`. Inside a loop, a field path narrowed before the loop is known only where nothing
 in the loop - its condition, body and post clause - calls: else a read of it there is a compile-time error, the loop's
 calls coming before its next turn's reads (test it inside the loop, or read it into a local before). A `!` after a
@@ -5544,9 +5714,18 @@ block around the loop, every evaluation's storage stayed while the loop ran.)
 holding it; `for i, x in e` also declares `i`, an `I64` counting iterations from `0`. The names are
 scoped to the body. `e` is evaluated once, before the first iteration, and must be one of:
 
-- an **array**, of any shape (T11, including a slice and a declared array type): `x` is each element in
-  order, **copied** — assigning to `x` does not change the array; `a[i] = ...` through the index form does. An element
-  of a unique type (T13b), never copied, is named where the array holds it: `x` is a read-only reference to it.
+- an **array**, of any shape (T11, including a slice and a declared array type): `x` is each element in order, its
+  **value** - exactly what the array holds there. A number, an enum, a function value, a struct or a row (an array
+  element, in place or not, T7c) held by value is **copied**: `x` is a **snapshot** of the element as it was when the
+  turn began, so assigning `x`, or `x.f`/`x[j]`, changes only the copy, and the slot is written through the index form,
+  `a[i] = ...`, `a[i].f = ...`. A **reference** element gives the reference: a write through it (`x.f = 7` for an
+  `Array<P&>`) reaches what it names. A reference held inside a by-value element keeps its meaning too - `x.ref.f = 7`
+  writes the referent, which may be this very slot or another of the array; the array then changes, and `x`, a
+  snapshot, still holds what the slot held when the turn began (reading the element in place instead of copying it is
+  the compiler's optimization where nothing in the body can write the slot, never a change of meaning). This holds
+  however the array is reached - an array value, `ViewMut()`, a `mut` parameter, a slice. An element of a unique type
+  (T13b), never copied, is named where the array holds it by a **read-only** reference - its value, borrowed; a call
+  changing it is written `a[i].M()`.
   The array is borrowed for the loop (E12c), never copied, so its length is read once per iteration from
   the same storage.
 - an **`Iterator<T>`** (T35b): a value whose type satisfies the built-in trait - or whose type declares the private
@@ -5557,7 +5736,7 @@ scoped to the body. `e` is evaluated once, before the first iteration, and must 
   is). The element type of a generic iterator is its instantiated `Next()`'s.
 - a value **stored in runs** (S9f): one whose type has `RunFrom(at I64) Array<T>& ? Exhausted` and no `Next()` of its
   own. The loop asks for the run at position `0`, walks it as an array (a counted loop over the slice, `x` each
-  element **copied**), then asks for the run where that one ended, and so on until `RunFrom` fails with `Exhausted`,
+  element as an array's walk gives it, its value), then asks for the run where that one ended, and so on until `RunFrom` fails with `Exhausted`,
   which the loop takes itself; `i` counts across runs. The collection is borrowed (E12c), never copied, and each run
   is asked for when the last is done - so an element added at the end while the loop runs is walked too. `break`
   leaves the whole loop. A type with `RunFrom` and `Iter()` must give the same elements in the same order by both; the
@@ -5572,10 +5751,30 @@ scoped to the body. `e` is evaluated once, before the first iteration, and must 
 - an **iterable** (S9c): a value with no `Next()` of its own and a method `Iter()`, taking no arguments, whose
   result is an iterator. The loop walks `e.Iter()`. An iterable keeps no position — every loop, nested or
   repeated, gets a fresh iterator — which is why a collection is an iterable rather than an iterator itself.
+  Where the values `Iter()` gives (by value, not references) **hold writable references** (T25c), a walk of a
+  collection reached read-only may not hand out copies of them, so the loop walks as an array's walk does: where `e`
+  is reached writably (a `mut` reference not read out of a read-only copy, or a value whose place may be written) and
+  its type has `IterMut()`, the loop walks `e.IterMut()` - `x` each value, writable; otherwise, where its type has
+  `IterRef()`, whose `Next()` gives a read-only reference to each value, the loop walks `e.IterRef()` and `x` is the
+  value that reference names - a **read-only copy** (T25c; a unique one named where it is, read-only, as S9a's array
+  element). A type with neither walks `Iter()`. A `Map` has both (T35b).
 
 Each method the loop calls - `Next`, `Iter`, `RunFrom`, `At`, `Len` - may be the type's private spelling, which only
 a loop in its own module calls (M6b). Anything else after `in` is a compile-time error. `break` and `continue` (S11)
 apply as in every loop; `continue` moves to the next value.
+
+**S9g (a write to a loop's name nothing reads).** A `for ... in` loop's names (`x`, and `i` in `for i, x`) have
+exactly the type the walk gives (S9a, S9b): the element's value - a reference where the element is one. A **store** to
+one of them - assigning it (`x = ...`, `x += 1`, `x++`), or storage it holds by value (`x.f = ...`, `x[j] = ...`,
+a payload, reached following no reference) - that nothing in the turn **reads after it** is a compile-time
+error: it changes a copy no one sees again, or links a reference no one follows. Read after it means a mention of
+the name, other than as a store's own target, that comes later in the body in the order written - a copy, a borrow, a
+call's argument or receiver, a comparison - or anywhere inside a loop of the body around the store; a mention in
+deferred code (D14), a task (P1), a `join`'s clauses or a lambda's capture (D16c) counts as after every store. It is
+decided from the text alone: a mention later in another branch counts, and so one later on no path the store is on
+keeps it legal. A write **through** a reference (`x.f = 7` where `x` is a `P&`, `x.ref.f = 7` where `x` holds one)
+is no store to the name and is always kept. A comprehension (E27) writes no statements, so has none. The fix is the
+index form, `for i, x in a: a[i] = ...` or `a[i].f = ...`, or a local declared outside the loop for a value to keep.
 
 **S9e (`for ... in try`).** `for x in try e block { catch-clause }`. A loop calls methods by itself - `e` when it is
 a call, `Iter()`, `Next()`, `At()` - and any of them may declare errors. `try` here, as anywhere (R8), turns no check
@@ -5777,7 +5976,7 @@ expression, which may read them) is evaluated; when it is false the match goes o
 pattern had not matched. A guard is evaluated only for a clause whose pattern matched, at most once per match. A
 guarded clause covers nothing for S13a. What a guard says holds in its clause's body or value, as an `if`'s condition
 does in its block (S8d, S8e): `case Wrap.One(s) if s == Shape.Circle: s.r` reads the payload of the bound `s`, and
-`case _ if p != null: p.v` reads through `p` - the same narrowing walk, so `and`, `or` and `not` combine as they do
+`case _ if p is not null: p.v` reads through `p` - the same narrowing walk, so `and`, `or` and `not` combine as they do
 there. A type match (G13) takes no guard: its arm is chosen while compiling.
 
 **S13g (cases with no values).** A case whose payload holds a value of an enum declaring no case (T18) - by value, or
@@ -6155,6 +6354,16 @@ stores - so a stand-in lives as long as the scope it stands in for and, once fol
 through it afterwards builds in that scope, and a later task's stand-in whose parent is such a stand-in is folded into
 the scope it forwards to.
 
+What a task builds for its results is **handed to the spawner at the wait**: the regions it made in a stand-in (§8
+O8d - storage early freeing gives a value made for a sole place: a Vec's buffer the task grew, each text it built) go
+with the stand-in as it is folded, regions of the scope it stood in for from then on - released where the spawner's
+code lets their places go (O8f), else closed with that scope. A result made for a target the spawner lets go of at the
+spawn (O8d, condition 3) is built in storage of its own the spawner makes at the spawn and hands the task whole, no
+stand-in: the task alone builds there until the wait, its storage the task's thread's (O8b), the spawner's from the
+wait on. A region released on a thread other than the one that
+made it gives its storage back to that thread (O8b); no thread releases into another's pool, and the hand-off costs
+nothing in the task and one step per join. A part (below) is folded the same way, its regions with it.
+
 Every other scope a thread builds into belongs to one thread, its **owner** - the thread that opened it, or for a
 stand-in the task it was made for - and no thread but its owner ever allocates there. A scope reaches another thread in
 two ways only, and each is answered where it is reached:
@@ -6289,7 +6498,9 @@ if any, is discarded (P1).
 when the call fails with an error the clause takes (R11a), its block and its default run on the task's own thread,
 before the task is finished, as the body of a spawned lambda would (D16e) - what they read of the spawner's variables
 is captured (D16c), copied when the `spawn` runs, and must last until the join on the terms P2 states for a lambda's
-captures. A task is a function of its own, and its clauses are its code, so they may not leave it: a `return`, a
+captures. A clause lives until the join: it is built in the join block - or, where its default gives back storage it
+captured, where the targets keep the call's result - wherever what it captured outlives that (D16d's latitude, as
+D16e's for a spawned lambda). A task is a function of its own, and its clauses are its code, so they may not leave it: a `return`, a
 `break` or `continue` not inside a loop written in the clause, an `error` statement, and a `try` an error can leave the
 clause through are compile-time errors. `unreachable` and a `noreturn` call end the process from a task's thread
 (P6, S16) and may be written.
@@ -6382,6 +6593,17 @@ keeping every access to such a location atomic is the program's own responsibili
 what checks it.
 
 ### 6.8.1 Memory model
+
+**In one paragraph.** Tasks share memory. What one task sees of another's writes is fixed only by happens-before, which
+`spawn`, `join` and global initialisation create, plus the ordering of P9's five atomic methods and of a primitive
+reached through `extern fn` (a pthread mutex or condition variable); nothing else orders two live tasks. Every atomic
+method is sequentially consistent (LLVM `seq_cst`, one instruction; no weaker ordering exists), all atomic operations on
+all locations form one total order consistent with each task's program order, and an atomic operation also orders the
+plain accesses around it (a plain write before an atomic store is seen by whoever reads that store). Two accesses to the
+same memory that are unordered, at least one a write, are a data race and the program has undefined behaviour: the
+compiler may then reorder, merge or drop plain accesses as it does for C. A program with no race behaves as if its tasks
+were interleaved one operation at a time. `tests/atomics_litmus.olang` checks store buffering, message passing, load
+buffering and IRIW on the real machine.
 
 **P8.** What one task is guaranteed to see of another's writes is defined by a **happens-before** relation.
 If A happens-before B, then B sees every write A made. The relation is transitive, and within a single
@@ -7033,9 +7255,45 @@ holder**:
    another value of the same place included (each value is its own: a node one holder holds linked from another
    holder's node is stored elsewhere), a global, a closure kept past the call that made it, a task, or a call that may
    keep it (O10b, O26a);
-3. nothing it holds is reached by more than one thread (§6.8) - nor is anything in a program C may call back (X12):
-   one giving an export fn to a C function (X13), built as a library (X14), or linking C of its own that may name
-   one (a `.c` import, a `link`, X9, X21) - C may call it from a thread of its own;
+3. nothing it holds is reached by more than one thread (§6.8): the place is given no value and lets go of nothing in
+   a task's code (a spawned call and all it may call, every destructor, `Str`, `Eq` and `Hash` among it) on storage
+   the task did not build - code given only plain values, or references it cannot write through to values holding no
+   reference beside their own arrays, reaching no global, writing through nothing it is given, calling through no
+   function value and starting no task, builds every value it lets go of itself, on the thread running it, and lets
+   go of what it likes; no let-go of it runs in a `join` block's code - all it calls included - whose tasks may reach
+   the spawner's storage: one handed a reference, or a by-value argument holding one beside the arrays it owns (a
+   by-value argument a task's callee keeps nothing of is the task's own copy), one storing its result into anything
+   but a local, or - any task of the program - reading or storing into a global that may reach the place: the global's
+   own place; a field's or an element's place of a type a value of the global holds, by value or through a reference;
+   a place whose value holds by value a type a reference in the global names; and every place where the global's type
+   holds a function value, an `any` or a type variable. A global that is not `mut`, whose initializer reads and stores
+   into no global and calls through no function value refers only to static data or what its initializer built, held
+   by no other place: it reaches no place where its type holds no writable reference, else only the field and element
+   places of the types it holds. The store into a spawn's target (P1g), made on the
+   task's thread, is a let-go of the target's own place there; what the task built for the target, in a stand-in the
+   join's wait hands to the spawner (P2), is the spawner's from the wait on, so the places that value holds keep only
+   where the join's own code lets one go while its tasks run - unless it is built where no wait hands it over: in a
+   scope found while the program runs, in the program's scope, or by a clause's default (P4a) that builds and may build
+   beside its value (its clause writes through what it captures, reaches a global, calls through a function value or
+   spawns) - a default is built where the task's result would be and handed over with it: for one target, a local, in
+   its storage; for several, where the call's results land. But a
+   target that is a local declared outside a loop the spawn is in, given values by its declaration and by spawns alone,
+   whose every task writes it - none fails into its join (P4d leaves it unwritten, its old value still to be read) and
+   no clause gives it a default that is existing storage - is let go of by the **spawner, at the spawn**, before the
+   task starts: judged as an assignment's let-go at that point, against its own join's tasks reaching the spawner's
+   storage (not against what they build), its new value made for it - built where its place is, in storage the task is
+   handed whole and builds into alone until the wait. After the wait a join's tasks reach nothing. Only code an entry of the program reaches - `main`, a method, an export, a
+   function value, a test, an initializer - starts a task. A program with a task whose code is not known (a lambda or a function value spawned, a task calling
+   through a function value or an `any`) frees nothing early, nor does one giving a C function a function value that
+   is no export fn. In a program C may call back (X12) - one giving an export fn to a C function (X13), built as a
+   library (X14), or linking C of its own that may name one (a `.c` import, a `link`, X9, X21) - each export fn C may
+   call is a task's code: C may call it from a thread of its own, beside any of the program's code, with no join
+   waiting for it, so where one calls code not known nothing is freed early; where one reaches a global, every place
+   that global may reach keeps (judged as a join's tasks reaching a global are); and what its code lets go of on
+   storage it did not build keeps. A call of C there that may call an export fn back (all C but the C library's
+   input and output, text, memory and time functions) is a call of each export fn C may call: it lets go of what they
+   let go of, and of anything only where one may. `os.RunOnStack`'s function, run on a thread of its own while the
+   call waits and nothing beside it, is the call `f()` would be;
 4. nothing it holds, nor anything built where it lives - an instance a constructor builds and no reference takes
    (O16) among it - is an instance whose destructor is still to run (O15) - but a value held by value, ended where its holder lets go of it, is reclaimed right after its destructor runs, where
    no value of its type (or of a type holding it) is ever registered with a scope (O16) and no test build may run its
@@ -7053,8 +7311,8 @@ the place lets go of it, under the same conditions, made for the place meaning a
 nothing else is built into it while the place holds it - so a value of it changed in place (a store into it, a writable
 reference to it handed to a call) makes the place keep, and so does a value holding it made with no store into the place
 (a copy of a struct, a `Map` or an array holding it; a value a call hands back as a view, copied where it is kept, D9h -
-but not a constructor's instance viewing only storage made for the call, or unique values moved into it, which it
-owns), and a local's value handed back. A constructor's instance viewing what it is given that a struct local is
+but not a constructor's instance viewing only storage made for the call - text rendered, a fill, another constructor's
+instance viewing nothing, each built where the instance lands - or unique values moved into it, which it owns), and a local's value handed back. A constructor's instance viewing what it is given that a struct local is
 declared with, copied where it is kept (D9h), is that local's value made for its candidate parts, as at a store into a
 struct held in place: the copy is built for them (`d := Doc(""); d.text = d.text + $i` each turn holds one text). A local whose copy at its last mention is such a place's whole new value, by
 a statement of the very block declaring it (`v := Vec<I64>()`, pushes, `h.d = v`), is built for the place from its
@@ -7080,7 +7338,13 @@ no reference into it kept elsewhere. An element owning storage only so - as arra
 (an `Array<Vec<I64>>`'s) - lets go of them where it is given another value (`a[i] = v`, `SetAt`).
 
 A reference read from what a place holds that is still in use after the place lets go - in the function holding the
-reference, or across a call that may make it let go (condition 6) - makes the place keep what it lets go of. Each
+reference, or across a call that may make it let go (condition 6) - makes the place keep what it lets go of. Condition
+6 is of the value let go of: a view of another value of the same place - another `Vec<I64>`'s buffer - is none, and the
+compiler tells the two apart where the function's text shows it: a view of a local's own storage (a local by value,
+holding no reference, reached by nothing but its names there - never stored, captured or kept by a call as a
+reference, never moved out) is in use across a let-go only where that let-go's call or place names the local or a
+local holding a view of it (`for x in base: other.Push(x)` keeps nothing of `other`'s growth). Where a view is in use
+across its own value's let-go the place keeps for every value - a place is decided as one. Each
 condition is the compiler's to prove, over the whole program: where a fact it needs cannot be shown - a body not known
 (a function value, an `extern` - which, in a program C may call back (condition 3), may call any export fn C may call,
 X12, but the C library's input and output, text, memory and time functions, which call nothing back - so a place one
@@ -7089,7 +7353,9 @@ nothing is reclaimed on a guess, and no fact is taken from a fixed point not run
 value is judged by what is known of it (T21c, T22): where every function it may be is followed (T22a) - a value made in
 the function, a lambda or a function written as an argument - as direct calls of those; through a parameter the body
 never assigns, as each call of the body gives it (`apply(xs, fn(x): return x * 2)` lets go of what the lambda does,
-through any number of such calls); else it may keep any argument and let go of anything - but where its type promises
+through any number of such calls); through what a lambda captured - a parameter of its maker's, or a capture of the
+maker's own, never assigned - as the maker's call through it, where the lambda is written as an argument
+(`a.Sort(fn(x, y): return less(y, x))` lets go of what the `less` each call of the maker gives does); else it may keep any argument and let go of anything - but where its type promises
 `pure` and it is given nothing that may write (a writable reference, a value holding a reference), it lets go of
 nothing. A generator (D18) lets go
 as a function does, its `yield` giving a value as a `return` does - and a `yield` is a call that may make any place let
@@ -7106,7 +7372,8 @@ program defines when it is linked, so the object is the same in every program th
 **O8f (the freeing guarantee).** Where O8d's conditions hold, what a place lets go of **is** reclaimed at the let-go;
 an implementation may not keep it until its scope closes. The let-goes are a place given another value (S4) - a local,
 a field, a global, an element of an array or of a collection (`v[i] = x` through `SetAt`, a `Map`'s `Put` replacing a
-value); an entry removed from a collection (M19d's removals); a collection's growth replacing its own storage, wherever
+value); an entry removed from a collection (M19d's removals), and the value a removal hands back (`Pop`, `TakeAt`) where
+a statement drops it or the block of the local holding it ends; a collection's growth replacing its own storage, wherever
 the collection is held; a block or a loop's turn left (O2b); and
 a value with a destructor ended where its holder lets go of it (O15). A place keeps what it lets go of only for a
 condition of O8d's - storage not made for it (1), a reference into it kept elsewhere (2), a thread or C that may call
@@ -7135,7 +7402,10 @@ foreign type reached through an array).
 allocation reuses kept storage of a suitable size whatever order it was reclaimed in - so a computation repeated, a
 loop's body or a function called again, settles at the memory one repetition needs rather than growing with the number
 of repetitions. What a thread keeps is bounded by an eighth of the machine's physical memory; storage reclaimed beyond
-the bound is returned to the operating system, what has gone longest unused first.
+the bound is returned to the operating system, what has gone longest unused first. Storage of a region (O8d) released on a thread other than the one that made it - a joined task's result
+the spawner lets go of past the join (P2) - goes back to the thread that made it, which reuses it before any storage
+every thread shares: a loop of joins keeping its tasks' results settles as one thread's loop would, rather than the
+spawner keeping what it released while the workers ask for more.
 
 A worker thread whose task has finished (§6.8 P1e) keeps no more than a small part of that while it waits for another
 task - 1MB, or a sixty-fourth of the bound where that is less - and the rest is kept where every thread can reuse it,
@@ -7222,7 +7492,7 @@ call's own scope-variable bindings (§8.6) into a relation between the **calling
 to one of the caller's own blocks keeps which block (O2a), so an argument from an inner block does not outlive
 one from an outer — and must then hold under O10a extended with the caller's own obligation set (O10b).
 Obligations run in either direction between a signature's scope variables, and a relation both ways is an
-equality: repointing one reference parameter at another's referent (S4a) obliges callers to pass both from one
+equality: linking one reference parameter to another's referent (S4f) obliges callers to pass both from one
 scope. One that does not hold is a compile-time error at that call, which names the statement in the callee's
 body that required it. Because the function's own scope is
 ordered against every scope variable (O10a) and every chain of calls ends at a body whose bindings are
@@ -7341,7 +7611,8 @@ value where it dangles. Accordingly:
   fields holds a reference, nothing can be stored. Exactness protects exactly those stores - what
   one builds is built in the reference's scope and kept where the referent really is - so where none can happen, a
   reference held somewhere it merely outlives misplaces nothing, and O25c, O25e, O25f, O14 and C2d ask only that it
-  outlive. A reference to plain data is the simplest such case. A field whose binding is one of several scopes (a
+  outlive - and C2d asks only that for a shared field with a binding of its own, whose exactness is its binding's
+  (O28). A reference to plain data is the simplest such case. A field whose binding is one of several scopes (a
   field set, O23) is exact in none: existing storage stored through it is exactly each member, and what is built
   through it is built where its referent is found (O29).
 - **O25h (a value holding references).** A value holding references keeps them where it was built: a value local's
@@ -7391,7 +7662,7 @@ value where it dangles. Accordingly:
      stored through it, and it determines no scope variable through which something can be stored (O25e, O25g): an
      error there names the assignments whose scopes differ.
 
-  A version is judged by what it holds, never by the local's other versions: `at = at.parent` walks a chain of parents
+  A version is judged by what it holds, never by the local's other versions: `at ~ at.parent` walks a chain of parents
   whatever their scopes. `null` given holds no scope. Storage reached only through a version lives where the reads it
   reaches need it - no longer: a list built through a cursor in a loop and read nowhere after it lives in the loop's
   block, and closes with it.
@@ -7446,6 +7717,35 @@ resolved at each call from the argument as above - for an argument reached throu
 of that field (O23); where neither is known, the argument's own scope (O23).
 Writing such a field is held to the derived scope too, so no write can falsify the binding a caller resolves it
 from.
+
+**O23b (where a field's own binding is not kept).** A shared field given a binding of its own (O28, C2d) is judged at
+that binding wherever its instance is named: a local, a call's result, a `for ... in` element, a parameter (O23a). Where
+its instance is reached through a path that names none - an element of an array, a field of another instance, a payload,
+a global, an `any`'s instance, a capture of a function value not followed into its callee (T22c) - and a store through
+the field there, a temporary built through it there, a local taking what it reads there, or a call whose callee's
+obligation names the binding through such an instance needs the binding to be judged, it is not known there, and the
+field could point somewhere every other reader of the instance believes it does not. Rather than refuse it:
+
+- **Per instance, where the instance is held in an element.** Where the instance is held by value in an element of an
+  array (a vector's, a map's), or in a field held by value of one held so, the declaration is *pinned*: every store of
+  one of its instances anywhere but into a whole local - an element, a field, a payload, a global, what a reference
+  leads to, an array literal's or fill's element - asks that each shared field's binding be **exactly** the scope where
+  the place's references live (placed by lifting the container where it can, O28; refused as C2d's equality is where
+  it cannot), and so does a store of a value holding such an instance by value inside it (one read out of an element, or
+  a constructor's instance given it as it is). Inside a body the binding of a parameter held by value is its derived
+  scope and the place's a scope variable, a derived obligation of exactness each caller discharges (O22). A read through
+  such an element then knows the binding - the element's own - and so do a copy of it, a call handing one back (O13c)
+  and a `for ... in` element: nothing is given back, and every instance held elsewhere - a local, a parameter, a result
+  - keeps the binding of its own. Judged entirely while compiling: no word in the instance, no cost at run time.
+- **Otherwise, for the whole program.** Where the path is another (a reference held in a field, a payload, an `any`, a
+  capture), where a pinned declaration's binding still cannot be shown, or where a store of a pinned declaration's
+  instance does not know its binding, the field's declaration keeps no binding of its own, for the whole program: its
+  shared fields live in the instance scope, exactly where their referents do (C2d's equality), as though the inference
+  had never given them one.
+
+Either way a program accepted without the inference is accepted with it (a pinned store asks of the instance stored
+what C2d's equality asked of every instance), and a `Vec<Pass>` of handlers stored through by element is judged as it
+always was. Reads through such a path, and builds found where the referent lives (O29), keep the binding.
 
 **O22.** An assignment whose target's scope tag resolves to a scope variable of the **type** of a parameter —
 the container arrived as a parameter, so the binding was made wherever it was constructed — records a
@@ -7535,7 +7835,10 @@ kept, stored, captured, handed to a task, or handed back): one every `return` gi
 names past the body, keeps its own slot in the function's frame, its value copied out as the result (unobservable but in
 memory) - with nothing written. A local is
 returned when, in the rest of the block declaring it, a `return` gives it (or a field read through it, `return b.items`)
-as its value, as one of its results (D8c), or as a value a conditional (E28) or a `match` (S12b) there gives. It applies
+as its value, as one of its results (D8c), or as a value a conditional (E28) or a `match` (S12b) there gives - but not
+where that conditional or `match` is copied into the result scope: one giving a value that owns its storage and shares no
+reference, with a place read among its values, in a function handing back no view (D9h) - the locals it gives whole stay
+in their blocks, and only the copy goes (unobservable but in memory). It applies
 to a local whose value its declaration makes - a call's result, a constructor's instance, an array or literal built
 here, its zero value (D13c), a result destructured into it (S4b), a copy of another place's value (`cur := head`, its
 own storage) - when it holds references (T17c, O4b), or when the
@@ -7690,10 +7993,13 @@ of them allow, and every judgment of this section is then made of it. So:
   time it binds;
 - a call's result is built where it is put (O18a), where its callee's obligations need it (O18c) or, handed back from
   what the callee was given, lives where that does (O13);
-- a constructor field is its instance's, unless the field holds a view of what a reference parameter refers to and an
+- a constructor field is its instance's, unless the field holds what a reference parameter was given and either an
   instance must outlive itself to keep it - read out of the field, or held by an instance a function returns or a
-  constructor builds into its own field - when it lives where that parameter's argument does: a **binding of its own**
-  (O23a), decided over the whole program;
+  constructor builds into its own field - or something can be stored through it (O25g) and C2d's equality would lift an
+  instance above the scope its other uses need (a **shared field**: a helper's writable reference to a context, a
+  table, a sink) - when it lives where that parameter's argument does: a **binding of its own** (O23a), decided over
+  the whole program and kept where every function reaching it can resolve it - an instance held in an element bound
+  exactly where the element's references are (O23b);
 - a generator's elements live where its yields say (D18c).
 
 The placement extends storage only for what is kept: a whole value where it is kept, the storage a view shows where
@@ -8118,14 +8424,15 @@ bare pun, where matching one is the whole point) or with an earlier field's name
   storage of its own — a referent, a nested constructor call's instance, text — is built there, and lives as
   long as the instance does;
 - a **bare-pun** field of a bare reference parameter lives in the instance scope too, and the argument stored
-  in it must outlive the instance (below);
+  in it must outlive the instance (below) - unless the inference gives it a binding of its own (the next bullet);
 - a field the inference gives a **binding of its own** (O28: one whose initializer reads a reference parameter, holding
-  a view of what the parameter refers to and kept longer than the instance would let it) lives where that parameter's
-  argument lives - `x := text.Trim()` lives where `text`'s argument does - and one initialized with a new value or
-  anything else lives with the instance, as a bare field does. The constructed value carries these bindings, so a
+  a view of what the parameter refers to and kept longer than the instance would let it, or a shared field something
+  can be stored through, whose equality below would make the instance live as long as its referent) lives where that
+  parameter's argument lives - `x := text.Trim()` lives where `text`'s argument does - and one initialized with a new
+  value or anything else lives with the instance, as a bare field does. The constructed value carries these bindings, so a
   short-lived instance may refer into longer-lived storage — a cursor or a view into a structure. A function
   receiving such a value as a parameter reads the field at a derived scope standing for that binding (O23a), which
-  each call resolves, so it may read, walk, relate and repoint through the field, and what it builds into that scope -
+  each call resolves, so it may read, walk, relate and link through the field, and what it builds into that scope -
   directly, or through a callee given the field or a copy of what it refers to (in a local, a `for ... in` element or a
   capture) for a parameter it may build into - goes where the field's referent lives: the scope a call that knows the
   binding passes for it, else the one found from the referent's address while the program runs (O23a);
@@ -8147,6 +8454,12 @@ holding numbers) is built where the sink is and read in the list's block. An arg
 (`&p`) must outlive the instance too, but never exactly: that field keeps the argument's own scope, so the instance may
 be shorter-lived than what it refers to (a cursor, a view), never longer - or the field would point into a scope that
 had closed while the instance could still be read.
+A shared field given a binding of its own (O28) is such a field: its argument must outlive the instance, never be
+exactly it. The exactness O25g needs moves from the instance to the field - existing storage stored through it is held
+exactly to its binding (O25c, O23a), what is built through it is built there (E12c), a reference read out of it is
+where its binding is (O25a) - so nothing about the field asks the instance to live longer, and the instance is placed by
+its other uses (O28): `p := Pass(c)` in a loop's turn lives in the turn while what `p.note(i)` builds through `p.C`
+lives where `c`'s argument does. O23b says where such a binding is not kept.
 A violation is a compile-time error at that point, reported at the argument.
 
 An argument binds the instance this way only when the instance **may hold** what it refers to, as read off the
@@ -8313,6 +8626,7 @@ server    ::= "lsp" | "mcp" | "jupyter"
 option    ::= "-output" PATH | "-debug" | "-quick" | "-checked" | "-race" | "-sanitize" | "-target" NAME
             | "-define" NAME "=" VALUE | "-update" | "-check" | "-html" DIR | "-library" | "-memory"
             | "-fuzz" NAME | "-fuzztime" SECONDS | "-caps" | "-asm" | "-ir" | "-bench" | "-runs" COUNT | "-install" | "-continue"
+            | "-free" ( "early" | "late" )
 ```
 
 A word ending in `.olang` in the mode's place is a file to run, and one ending in `.ipynb` a notebook to run (B24); any
@@ -8337,6 +8651,7 @@ beginning with `-` that is no option is an error:
 | `-html DIR` | doc | B14 |
 | `-library` | build | §11 X14 |
 | `-memory` | scripting mode, build, test, run | B18 |
+| `-free early`, `-free late` | scripting mode, build, test, run | B18b |
 | `-fuzz NAME`, `-fuzztime SECONDS` | test | B19 |
 | `-bench` | scripting mode, test, run | B19b |
 | `-runs COUNT` | scripting mode, run | B19b |
@@ -8536,7 +8851,7 @@ and no task in sight waits that time out, as the built program would with nothin
 reclaimed as it closes (§8) and each destructor runs where its holder lets go of its value (O15, O16), as in the built
 program. An `extern` function is called with numbers, `Bool`s, arrays, structs of numbers by reference (X10, X11), an
 extern type's reference and pointers C gave; one with any other parameter or result - a struct by value, a struct
-holding a reference, a function value C would call (X13) - stops the interpreter the same way. The libraries the
+holding a reference, a function value C would call (X13), a C function pointer made or called through (X13a) - stops the interpreter the same way. The libraries the
 program links (X9) are loaded into the interpreting process before
 `main` runs, a library's name as its shared library (`libNAME.so`, or the library a linker script of that name names
 first), so its functions are found as the built program
@@ -8868,12 +9183,14 @@ Whether `-define` names it or not, it is configuration as a build constant is: a
 another type, one in the standard library - is B10's error; and a condition naming a name that exists nowhere (B9c,
 S8b) says it may be a build constant `-define` did not define.
 
-**B10a.** Every build defines eight build constants of its own, and `-define` may not redefine them. Five describe its
-target (B12): `TargetOs`, `TargetArch` and `TargetCpu`, text naming its operating system (lowercase, `"linux"`), its
+**B10a.** Every build defines nine build constants of its own, and `-define` may not redefine them. Six describe its
+target (B12): `TargetOs`, `TargetArch` and `TargetCpu`, text naming its operating system (lowercase: `"linux"`, `"android"` (B12e), `"windows"` (B12f) or `"macos"` (B12g)), its
 architecture (`"x86_64"`, `"aarch64"`) and its CPU as clang names it (`"cascadelake"`, `"x86-64-v3"`, `"generic"`);
 `TargetVectorBits`, an `I64`, the width in bits of the vectors the generated code computes with - `512` where the
 target has AVX-512, `256` where it has AVX, `128` with only SSE2 or on `aarch64` (Advanced SIMD); and `TargetHasFma`, a
 `Bool`, whether the target has fused multiply-add instructions - whether a float's `Fma` (X8, M19d) is one instruction or a call.
+`TargetHasTileDot`, a `Bool`, whether the target has AMX BF16 tile products (amx-bf16 and amx-tile) - whether
+`tile.AddDot` (E39a) runs on tile registers or as its exact fallback.
 Three describe the build: `DebugBuild`, `RaceBuild` and `TestBuild`, `Bool`s saying whether it is `-debug`, `-race` and
 `test` respectively.
 
@@ -8895,14 +9212,22 @@ own CPU with every instruction set extension it has, as clang's `-march=native` 
   `x86-64-v3`, `x86-64-v4` - or a processor, `skylake`, `znver4`; what is built runs on every machine with that CPU's
   instructions;
 - a triple, `ARCH-linux-gnu` (with any vendor between, `x86_64-pc-linux-gnu`), and after it `:CPU` for a CPU of that
-  architecture - without one, the architecture's own baseline (`x86-64`, or `generic` for `aarch64`).
+  architecture - without one, the architecture's own baseline (`x86-64`, or `generic` for `aarch64`);
+- an Android triple, `aarch64-linux-android` or `aarch64-linux-androidLEVEL` with an API level from 29 up
+  (`aarch64-linux-android35`), `:CPU` after it as for the others (B12e);
+- a Windows triple, `x86_64-windows` (also written `x86_64-windows-gnu`, `x86_64-w64-windows-gnu` or
+  `x86_64-w64-mingw32`), `:CPU` after it as for the others (B12f);
+- a macOS triple, `aarch64-macos` (also written `arm64-apple-macos`, `aarch64-apple-darwin`, with a version after it or
+  not), `:CPU` after it as for the others (B12g).
 
-The architectures are `x86_64` and `aarch64`, the operating system Linux with the GNU C library. A CPU and its
+The architectures are `x86_64` and `aarch64`, the operating system Linux with the GNU C library, Android on
+`aarch64` (B12e), Windows on `x86_64` (B12f) and macOS on `aarch64`, Apple silicon (B12g). A CPU and its
 extensions are what clang resolves `-march=CPU` (`-mcpu=CPU` for `aarch64`) to. Any other target, a CPU its
 architecture does not have, or `native` after another architecture's triple is a command-line error. Without clang -
 which the evaluator (B3e) otherwise does not need - scripting mode takes `native`, on x86-64, to be the x86-64 level this processor has.
 
-The target decides the build constants `TargetOs`, `TargetArch`, `TargetCpu`, `TargetVectorBits` and `TargetHasFma`
+The target decides the build constants `TargetOs`, `TargetArch`, `TargetCpu`, `TargetVectorBits`, `TargetHasFma` and
+`TargetHasTileDot`
 (B10a), so a program chooses code for its target with an ordinary `if` on them (B9, S8b) - and the compile-time
 evaluator, reading the same constants, takes the same branch (K1). Generated code computes with vectors of
 `TargetVectorBits`, whatever width a CPU's own tuning would prefer, so the width a program reads is the one its loops
@@ -8922,6 +9247,46 @@ back end cannot compile `BF16` code, so with it `aarch64` is refused, and with c
 compiling for another machine, a call of a function of the C math library that is not exact (X8) is not evaluated
 (K1): the target's own library may give another result. An exact one gives the same result everywhere, and is
 evaluated. The runtime's own functions (X6) read the C library's structures as the target's lays them out.
+
+**B12e (Android).** `-target aarch64-linux-android[LEVEL]` builds for Android, on its C library bionic, for the API
+level LEVEL - 29 (Android 10, the first with the thread-local storage the runtime uses) where none is written, and a
+level below 29 is a command-line error. `TargetOs` is `"android"` and `TargetArch` `"aarch64"`. It is another machine
+(B12a), built with the **Android NDK**: its clang, linker and C library, whatever clang B12d would choose - the NDK in
+the directory `ANDROID_NDK_HOME` names, else `ANDROID_NDK_ROOT` (the directory holding `toolchains/llvm`); without
+either it is a command-line error saying to set one. C imports (X18) are translated from the NDK's headers for that
+level. `build` gives a position-independent executable linked against the system's `libc.so`, `libm.so` and
+`libdl.so`; `build -library` (X14) a shared library an Android app loads - a NativeActivity's, its export fns its
+entries (`ANativeActivity_onCreate` among them where the program defines it). `test` and `run` link the program
+**statically** (bionic's loader is not on this machine) and run it in the emulator (`qemu-aarch64`), as for B12a.
+
+**B12f (Windows).** `-target x86_64-windows` builds a Windows program for x86-64 (the triple `x86_64-w64-windows-gnu`):
+`TargetOs` is `"windows"` and `TargetArch` `"x86_64"`. It is another machine (B12a), built by the build's own clang (B12d)
+with mingw-w64's C runtime headers and import libraries - which clang finds where the distribution installs them
+(`/usr/x86_64-w64-mingw32`), or under `OLANG_SYSROOT` - and linked by LLVM's linker, lld, into `NAME.exe`, the C runtime
+(msvcrt) and the system's libraries (`kernel32`, `ws2_32`, and those `extern link` names, X9) linked as their DLLs,
+everything else statically. C imports (X18) are translated from mingw-w64's headers, on which C's `long` is 32 bits wide (X1
+"long" is `I32` there), except `pthread.h`, which is the runtime's own (its locks, conditions and threads are a word each,
+zero when ready, over Windows' SRW locks, condition variables and threads). An extern function and an export fn cross
+with the Win64 calling convention (X11): a struct of 1, 2, 4 or 8 bytes as an integer of its bytes, any other by a
+pointer to a copy, and as a result through a pointer the caller gives. `test` and `run` run the program under **Wine**
+(`wine64` found on `PATH`, else `/usr/lib/wine/wine64`, else `wine`; `OLANG_EMULATOR` names another), as for B12a.
+`build -library` is not built for Windows. Not on Windows (a program naming them does not build): POSIX headers
+mingw-w64 does not have (`sys/wait.h`, `poll.h`, `sys/mman.h`, `sys/socket.h` ...), and therefore std's `prop` and
+`ffi`; std's `net` is Winsock's there and `tls` Schannel's (secur32, crypt32), with the same API; `os.ReadLink` fails with `Failed`; `os.ExecInPlace` runs the program and ends this one with its
+status, since Windows replaces no process's program.
+
+**B12g (macOS).** `-target aarch64-macos` builds a macOS program for Apple silicon (the triple
+`arm64-apple-macosx11.0.0`: macOS 11 and later): `TargetOs` is `"macos"` and `TargetArch` `"aarch64"`; without `:CPU`
+the CPU is clang's default for the triple, the M1's. It is another machine (B12a), built by the build's own clang (B12d),
+of LLVM 19 or later, against a macOS SDK - the one `OLANG_SYSROOT` names (a directory holding `usr/include` and
+`usr/lib/libSystem.tbd`), else on a Mac the one `xcrun --show-sdk-path` names; with neither the target is a command-line
+error naming `OLANG_SYSROOT`. It is linked by lld's Mach-O linker against libSystem and the libraries and frameworks
+`extern link` names (X9), and signed ad hoc. C imports (X18) are translated from the SDK's headers, where C's `long`
+is 64 bits wide; a C block type (`^`) has no olang form (X18's refusal names it). The runtime and std keep their
+meaning: what libSystem lays out or numbers otherwise (errno, signals, `mmap`, sockets) is translated where it is
+called, and a lock, condition or read-write lock all of zero bytes is a ready one, as on Linux. `test` and `run` run
+the program with `OLANG_EMULATOR`, as for B12a; off a Mac there is no default. `build -library`, `profile` and `-race`
+are not built for macOS, nor std's `ffi`, `tls` and `https` (a program naming them does not build).
 
 **B12d (clang).** A build compiles and links with clang, of LLVM 18, 19 or 20 - the intermediate form written is one
 all three read. The clang used is the first of: the one `OLANG_CLANG` names (a path, or a name looked up on `PATH`);
@@ -8952,6 +9317,8 @@ holds at least twice their precision and two bits more), which is what a target'
 
 **B11.** Every compile-time error is reported as one line, `path:line:column: error[RULE]: message`, followed by the
 source line it is about and a caret line marking the token it is about (`^`, then `~` under the rest of the token).
+`line` and `column` count from 1, the column in bytes (as editors' error lists read it); the caret line counts
+characters, so it stands under the token on a line holding UTF-8 text (L1).
 `RULE` is the rule of this specification the error applies, and is left out, with its brackets, for an error no rule
 states (`expected '}', found 'x'`); several are separated by `, `. An error about a whole file is `path: error[RULE]:
 message`, and one about no file - the command line - is `olang: error[RULE]: message`. A **note**, adding to the error
@@ -8984,7 +9351,7 @@ of it - a generic instantiated with the program's types - is the program's, sinc
 it is used: it is reported at that use, the innermost one in the program's own files, with a note at the library's line
 (`in the standard library's code, here`) and the notes of the uses around it. Where the use names the type argument
 the error is about (a zero value the library needs, D13c), it is reported at that argument, with a note naming the
-reference to hold instead (`'Chan<Ticket&>' holds it by reference, whose zero value == null`).
+reference to hold instead (`'Chan<Ticket&>' holds it by reference, whose zero value is null`).
 Every diagnostic is written to standard output. Colour is used only when standard output is a terminal, and not when
 `NO_COLOR` is set or `TERM` is `dumb`, so a file, a pipe or a program reading the output gets plain text.
 
@@ -9163,13 +9530,15 @@ compiler's diagnostics are given only the files the compiler reports an error in
 each place that lets go of storage made for it in code that runs again (a loop, or a function other than `main`) and
 keeps it until its scope closes - `path:line:column: memory: 'PLACE' keeps what it lets go of until SCOPE closes`, at
 the statement letting go, or `removed elements of 'COLLECTION' are kept until SCOPE closes` for what a collection's
-removals let go of - then a `note:` row at the reason: the store of a reference into it elsewhere (condition 2), the
+removals let go of, or `what a TYPE grows out of in calls here is kept until its scope closes` at the program's first
+call, in code that runs again, that may grow a library collection's own storage (O8d: one place for every `TYPE` of
+the program, its let-go in the library's code) - then a `note:` row at the reason: the store of a reference into it elsewhere (condition 2), the
 value that was not made for it (condition 1), the view in use across the let-go (condition 6) - where the let-go is a
 call through a function value nothing is known of, or a call given one, saying so (`which may let go of anything: it is
 given a function value not followed whose type does not promise 'pure', and calls through it`) -, the task or the
 destructor (conditions 3 and 4); and last a line counting the places and how many free what they let go of at once. Only
-the program's places are reported - fields of its types, and what its collections hold - not those inside the
-library's collections, whose storage goes with what holds them. SCOPE is the scope of what the place's expression
+the program's places are reported - fields of its types, what its collections hold, and its collections' own storage
+grown by its calls - not other places inside the library's collections, whose storage goes with what holds them. SCOPE is the scope of what the place's expression
 starts from: a parameter's referent's, named by its type (`the Server's scope`), or a local's function's (`main's
 scope`). Places that free at once are counted, not listed; rows for one cause are written once. A collection whose
 values have destructors keeps what it lets go of (condition 4). Then a row for each weak place the program declares (T2d), in the order it declares them - `path:line:column: memory:
@@ -9213,6 +9582,25 @@ a field of a kind it does not follow - or a B18 row of a place kept for no condi
 O8f's (its value changed in place, a value holding it copied), its row ending `: a let-go early freeing does not follow
 (O8f)`, or a row at a call of the program's own code - a removal, a `Put`, a `SetAt` - whose collection's place keeps
 what it lets go of for a reason in the library's code. A line counts the gaps before B18's count of places.
+
+**B18b (early freeing off).** `-free late` builds the program with early freeing (O8d, O8e, O8f) off: storage is
+reclaimed only as its scope closes (O2b) - no let-go frees what it lets go of, no collection's growth or removal puts
+storage back, no generational instance is reclaimed early. Destructors run where they run in any build (O15): only
+when storage is reclaimed changes, so a program prints under `-free late` what it prints built as usual, and needs at
+most the memory a scope's whole life holds. It is the oracle reviews compare a build against: early freeing runs no
+code of its own under it, so a read of storage a let-go released wrongly - which the build, `-sanitize` and the
+evaluator, all running the same releases, agree on - shows as an output that differs. `-free early` is the default.
+`-memory` beside `-free late` lists no place: nothing is decided. A word after `-free` that is neither is
+an error.
+
+**B18c (memory that does not grow).** `f.Keeps`, a fact of function `f` (G42), says whether `f`, with all it may
+call, keeps storage it lets go of in code that runs again - a B18 row of a place kept, a gap, or storage a loop's turn
+builds that no place lets go of - until a scope closes. It reads `false`, a claim every build proves once early
+freeing is decided: where a row of a place kept lies in code `f` may run (for `main`, the whole program), the build
+prints those rows, with their notes, and fails at the read with `error[B18c]: F keeps what it lets go of in code that
+runs again (N places, each named above), so its memory may grow with every turn - the assert promises it does not`.
+So `assert not main.Keeps` in a program that runs for long - a server, a service - makes "its memory does not grow
+with its turns" a guarantee each build checks, at compile time only: the program is refused where it is not.
 
 **B19 (fuzzing).** `test -fuzz NAME FILE` fuzzes one test of one file: the test NAME names - as a word of B3a's
 names a test, by its target, its target's type or text of its description; naming none, or several, is an error at
@@ -9482,8 +9870,8 @@ extern-type`, and `extern-ret-type ::= extern-value-type`. What crosses the C bo
 
 - an `extern-value-type`, as a parameter or the result: a numeric primitive type of the twelve C has types for - the
   floats and the integers of 8, 16, 32 and 64 bits, never another width (T4a) - or a type declared over one (T29, a
-  `Char` among them), a `Bool`, a reference to an extern type (X10: `Db&`, `Db?&`), or a plain-data struct
-  held by value (X11);
+  `Char` among them), a `Bool`, a reference to an extern type (X10: `Db&`, `Db?&`), a C function pointer (X13a:
+  `extern fn?&(x I32) I32`), or a plain-data struct held by value (X11);
 - as a parameter only: a reference to a plain-data struct (`p Point&`, `p mut Point&`, `p Point?&`, X11), or an array
   (T7, held by value or by reference, of any length) whose element is an `extern-value-type`.
 
@@ -9586,6 +9974,7 @@ must state exactly the prototype below (X1a).
 | `__olang_realpath(path Array<U8>, buf Array<U8>, cap I64) I64` | `path` made absolute with every symbolic link, `.` and `..` resolved, as `__olang_arg` gives an entry — `-1` when that fails |
 | `__olang_spawn(args Array<U8>, count I64, stdin I32, stdout I32, stderr I32, dir Array<U8>) I32` | starts the program the first of the `count` zero-terminated entries of `args` names - looked up through `PATH` unless it holds a `/` - with all of them as its command line and no shell between, and the descriptors `stdin`, `stdout` and `stderr` (each `-1` for this process's own) as its standard input, output and error, in the zero-terminated directory `dir` (empty: this process's own; a relative program path is found from it); returns its process id, or `-1` when it cannot be started (`__olang_err` says why). The caller waits for it (`waitpid`, an ordinary C function). Where the C library cannot change a spawned program's directory itself, the program is run through `/bin/sh` with the directory and the arguments as the shell's arguments, never its script |
 | `__olang_mkdtemp(template Array<U8>) I32` | makes a new directory, readable, writable and enterable by this user alone, named by the zero-terminated `template` with its last six characters - six `X`s - replaced by ones that make the name unused, written over the template's; returns `0`, or `-1` when it fails (`__olang_err` says why) |
+| `__olang_tile_bf16(c Array<F32>, cld I64, rows I64, cols I64, a Array<BF16>, ald I64, depth I64, b Array<BF16>) I32` | E39a's tile product, `std/tile`'s `AddDot`, on a shape its caller has checked: computed with tdpbf16ps, returning `0`, where the target has amx-bf16 and the system lets this process use the tile registers (asked once a process; the tile configuration loaded for the call and released after it, so no thread keeps tile state); otherwise nothing is computed and `1` returned, and the caller computes it. Evaluated while compiling (K1) and under the evaluator (B3e) as returning `1` |
 | `__olang_run_on_stack(bytes I64, f fn&())` | calls `f` on a thread of its own with a stack of `bytes` bytes - raised to the least the system allows a thread, and stopping the program as a failed check does when the system will not make it - and returns once `f` has, nothing running beside it. While a test is running, a check failing, `unreachable` or a failing `!` inside `f` ends the test as it would have had `f` been called directly (S16, S18), the scopes open on both threads unwound first (P1d). Evaluated while compiling (K1) and under the evaluator (B3e) as the call `f()`, the evaluator's own limits on depth standing for the stack |
 | `__olang_on_crash(message Array<U8>, len I64)` | keeps a copy of `len` bytes of `message` and makes it what the program writes to its standard error, with nothing added, when it receives a fatal signal - a segmentation fault, a bus error, an arithmetic or illegal-instruction fault, an abort - before it ends as that signal ends it, and when a failed check or a `!` ends the program (S18, E35). The writing runs on a stack of its own, on the thread calling this and on every thread the runtime starts after it, so a stack overflow is reported too. Called again, the newer message replaces it. Under the evaluator (B3e) the message is written first when the interpreter's process crashes |
 | `__olang_dyncall_check(name Array<U8>, kinds Array<U8>, ret U8) I32` | whether the function the zero-terminated `name` names - in what the process has loaded, or in the C math library - can be called as `kinds` and `ret` describe: `0` it can, `1` there is no such function, `2` a kind is one that cannot be passed. `kinds` holds a byte per argument and a `0` after the last: a number type's code - `I8` 1, `I16` 2, `I32` 3, `I64` 4, `U8` 5, `U16` 6, `U32` 7, `U64` 8, `F16` 9, `BF16` 10, `F32` 11, `F64` 12 - with `0x80` added for an array of that type; `ret` is the result's code, `0` for none. A 16-bit float is passed only in an array, and an array is never a result |
@@ -9650,7 +10039,7 @@ element given as an out-parameter (`out Array<Db?&>&`, read back as `out[0]`). W
 `List<Db>`) it is a compile-time error naming `Db&`, and so is constructing one (`Db()`): only C makes one. Such a
 reference is never read through and nothing is written through it: it has no fields, no methods unless the program
 declares them (M19), and its permission says nothing - `Db&` and `mut Db&` fit each other. `==` and `!=` compare two
-by identity (E10), and `== null`/`!= null` test one for null; `$` renders one as its type's name, or `null`.
+by identity (E10), and `is null`/`is not null` test one for null; `$` renders one as its type's name, or `null`.
 What it points to belongs to C, never to a scope of the program: such a reference lives in no scope of olang's
 (section 8 takes it, and a value holding only such references, for a value holding none), so it may be stored
 anywhere and outlives everything as far as the scope check is concerned. Whether C has freed what it names - after a
@@ -9658,8 +10047,8 @@ anywhere and outlives everything as far as the scope check is concerned. Whether
 function (X1a).
 
 **X11 (plain-data structs).** A **plain-data struct** is a struct type (T13) declaring no destructor (C7) whose every
-field is a numeric primitive or a type declared over one, a `Bool`, a reference to an extern type (X10), an array laid
-out in place with a length known while compiling (T7c, T7d: `c := Array<U8>(16)` as a field) of these, or a
+field is a numeric primitive or a type declared over one, a `Bool`, a reference to an extern type (X10), a C function
+pointer (X13a, one word: a callbacks table is such a struct), an array laid out in place with a length known while compiling (T7c, T7d: `c := Array<U8>(16)` as a field) of these, or a
 plain-data struct held by value. Its layout is C's for a struct of the same fields in the same order (§3.2: each field
 at its natural alignment, the whole rounded to its largest), so a C declaration of those fields describes it exactly,
 and the program's declaration is taken at its word as any prototype is (X1a). It crosses the C boundary (X2) by value
@@ -9716,6 +10105,42 @@ duration. A C function keeping the callback, or the context, beyond that call an
 context still being there: a context in the program's scope (a global's, or one built there) is, and anything else is
 the program's word, unchecked, as an extern's prototype is (X1a).
 
+**X13a (C function pointers).** `c-func-type ::= "extern" "fn" reference-marker func-sig` (T2) - `extern fn&(x I32)
+I32`, or `extern fn?&(x I32) I32` where it may be null - is a **C function pointer**: one word, C's pointer to a function
+of that prototype, called by the platform's C convention (X2). It is no olang function value (T21's pair of code and
+environment): neither is ever the other, by any conversion. Its signature is a callback's (X13) - its parameters of an
+export fn's vocabulary but arrays, its result an `extern-value-type` or nothing - with no errors, promises, defaults or
+`...`; any other is a compile-time error at the type. It is always written with its marker, never bare, and is never a
+type declaration's base (T21b).
+
+A value of one is made only of an **export fn, named**, where the type is wanted - `ops.twice = doubled` - its C entry
+(X12), whose type the export fn's must be (T22); a lambda, a function held in a variable or an ordinary function is a
+compile-time error, as for X13's callbacks. `null` is an `extern fn?&`'s zero value (D13), so a struct's field of one
+starts null where nothing else is written; an `extern fn&` has none, and is given a value as a `fn&` is. Every other
+value of one comes from C: an extern's result, a field of a struct C filled, an export fn's parameter.
+
+It is plain data that lives in no scope of olang's, as an extern type's reference does (X10): it may stand wherever a
+value may - a local, a global, a field, an element, a parameter, a result, a type argument - and §8 takes it for a value
+holding no reference. It is part of the vocabulary (X2): an `extern-value-type`, so an extern's parameter or result and an
+export fn's, and a field of a plain-data struct (X11), so a struct of function pointers - a callbacks table - crosses
+to C and back with each of them in place. `==` and `!=` compare two by the function they point to, `is null` tests one;
+`$` renders one as its type, or `null`.
+
+It is **called** as a function value is (E13b): `p(x)` through an `extern fn&`, and through an `extern fn?&` once a test
+says it is not null (S8e) or as `p!(x)` (E35), which ends the program on a null before anything is called. The call is a
+call of C, as an extern's is (X1-X4): its arguments and result cross as X2 says, it is never fallible, it is opaque
+(X3b), and C may call any export fn back before it returns. That the pointer names a function of exactly its prototype
+is the program's word, unchecked, as an extern's prototype is (X1a): a wrong prototype, a pointer to no function, or a
+null held in an `extern fn&` (a C result declared never null) is undefined behaviour. A task is never a call through
+one (P1) - a compile-time error naming a function the task calls instead.
+
+A table C hands over behind a pointer - JNI's `JNIEnv *`, a pointer to a pointer to a struct of functions each taking
+that pointer back - is read as any struct C laid out is, by copying it into a plain-data struct of the program's with
+`memcpy` (X22), its pointer fields `CVoid?&` and its functions `extern fn?&`, then called through: `t.scaled!(env, 4,
+2)`. A function taking variable arguments has no such form; its field is C's pointer of no type (`CVoid?&`, X18), and
+JNI's `A` forms, taking their arguments in an array, are the ones to call. The compile-time evaluator calls no C (K1),
+and the interpreter (B3e) neither makes nor calls through one: each stops there, saying so.
+
 **X14 (libraries).** `olang build -library FILE` builds the program FILE is the root of as a **shared library** for C
 (and anything calling C: Python's `ctypes`, say) rather than an executable: `libNAME.so`, `NAME` the file's base name
 (each character that is no letter, digit or `_` made `_`), in the build directory - or at `-output`'s path - with its C
@@ -9733,7 +10158,8 @@ with the word's position from 0 in its declaration added, so a library gives one
 returns it; and each entry, with the olang signature it is in a comment above it. Each type crosses as X2 says: a
 number as its `<stdint.h>` type (`int8_t` ... `uint64_t`), `float`, `double`, `_Float16`, `__bf16`, a `Bool` as `bool`,
 a `Char` as `char`, an extern type's reference and a plain struct's as pointers (`const` where olang's is read-only), an
-array as a pointer and its `int64_t` length (`const char *t, int64_t t_len` for a `String&`).
+array as a pointer and its `int64_t` length (`const char *t, int64_t t_len` for a `String&`), a C function pointer (X13a)
+as a typedef of its own declared before its first use (`typedef int32_t (*olang_fn_1)(int32_t);`).
 
 **X15 (text and C).** C's string - a `char *` naming bytes ended by a NUL - has two forms here. Text goes to C as
 `t.ToC()`, a method every `String` has (§4 M19d, the prelude): a new `Array<U8>` holding the text's bytes and a NUL
@@ -9764,9 +10190,12 @@ The library a header's code is in is named after it (X9), and none is for the C 
 is its path for a file beside the importer and `<PATH>` for a system header; a C module imports nothing.
 
 A header's module holds everything its translation unit declares - the header and every header it includes - since C
-has one namespace and its headers declare one another's types; so two C imports translating one header (directly or
-by including it) each declare its types, two distinct types of one name (T16), and a value of one is not a value of
-the other. A program reaches a C library's whole interface through one import of it. A source file's module holds
+has one namespace and its headers declare one another's types. As C names one type by a tag in a whole program, a
+type two C modules translate alike - the same name and the same declaration (X18), as two imports including one
+header give it - is **one type**, the first such module's (in the order the imports are loaded), reached through
+either alias (`ssl.X509` and `x509.X509` are one type, and a function of either module takes it); the later module's
+translation leaves it out. A tag two C modules translate differently - two definitions, or one opaque and one
+complete - is two distinct types of one name (T16), and a value of one is not a value of the other. A source file's module holds
 what its code declares and every header it includes, and the file's own functions are compiled into the program
 (X20). The translation of a file is the same in every module importing it and is made once per compilation; an
 implementation keeps it between compilations (this one under `OLANG_CACHE/cimport`, keyed by the file, clang, the
@@ -9785,14 +10214,32 @@ into these:
   an unnamed member - as a packed struct (T13c) where the record is `__attribute__((packed))`, every member is a bitfield
 of an integer or `_Bool` type (none of width 0), an integer, `_Bool` or floating member, or an array of integers, and
 each member that is no bitfield starts at a whole byte of the running bits (so X11a's layout and C's agree), bitfields
-as integers of their width (signed where their type is signed: `int x : 3` an `I3`), `_Bool x : 1` a `Bool`; else as a
+as integers of their width (signed where their type is signed: `int x : 3` an `I3`), `_Bool x : 1` a `Bool`; a struct
+with **anonymous members** (C11's struct or union of no name, `union { __u64 flags; __u32 debounce; };`) as a plain
+struct of the members C reaches in it by name - an anonymous struct's own members in its place, nested to any depth -
+each at the offset clang gives it, the bytes between them and at the end (an anonymous union's, padding) opaque words
+named `c_gapOFFSET` (T36: a union's members overlap, so none of them is a field; they are C's to read and write), where
+each member has a field's form and the struct comes out of C's size and alignment; else as a
 struct of **opaque words** of its size and alignment (`bytes := Array<I64>(5)`, never read,
-  C's to read and write), which may be held in place and passed by reference but crosses by value nowhere; else as an
+  C's to read and write - but for X18a's accessors), which may be held in place and passed by reference but crosses by value nowhere; else as an
   extern type (X10);
 - each enumerator, and each macro defined as an object whose value clang computes as an integer constant, as an
   immutable global of that value (`I32` where it fits, else `I64`); a macro whose value is a floating-point literal
   expression as an `F64` (an `F32` for one `f`-suffixed literal), and one whose value is a text literal as a `String`;
 - each macro taking arguments whose body is an expression, as a function (X19).
+
+**X18a (a union's members).** A member of a C union a translation holds in place - a union's own member, held as
+opaque words, or a named member of a struct's anonymous union, reached through anonymous structs to any depth, the
+struct held flat or as opaque words - whose type is a number or `_Bool` is reached through two methods the translation
+declares on the record: `m()`, giving a copy of the member's bytes as its type, and `set_m(v)` (`mut`), writing `v`'s
+bytes over them and leaving the record's other bytes as they were - `at.set_debounce_period_us(5000)`,
+`at.debounce_period_us()` on linux/gpio.h's `gpio_v2_line_attribute`. Copy semantics only (T36): a member is no field
+and no place, so no reference to it is taken, and `at.flags` is a compile-time error naming the accessors. The names are
+C's, `m` the member's and `set_` before it (C names are not M6's); the accessors are declared only where the name is
+usable (X18), and `set_m` only where it names no other member. A member that is a pointer, a record or an array has none:
+its bytes stay C's. The bytes are read and written as the target lays them out (little-endian on every target this
+implementation has), so a member of a union C wrote is the value C wrote, and the compile-time evaluator reads and
+writes them as the run time does.
 
 A typedef of a number is that number (olang declares no aliases); a typedef naming a struct names it; a parameter of a
 GNU C transparent union (glibc's `struct sockaddr *` arguments) is its first member's type. A name olang cannot declare -
@@ -9805,7 +10252,9 @@ The types are those of C on the target (on x86-64 and AArch64 Linux, `long` is 6
 pointed to; `_Bool` a `Bool`; an enum an `I32`. A pointer parameter to numbers is an array of them (`const T *` an
 `Array<T>`, `T *` a `mut Array<T>&`, so `const char *` takes `t.ToC()`, X15); to a struct, its reference (`S?&`, a
 plain struct's `mut S?&` where it is not `const`); to a pointer to a struct, to `char` or to `void`, an array of the
-references (`mut Array<S?&>&`, C's out parameter); a function pointer, a function type (X13). A pointer to `char`,
+references (`mut Array<S?&>&`, C's out parameter); a function pointer, a function type (X13). A function pointer given
+back, or held in a field, is a C function pointer (`extern fn?&(a0 I32) I32`, X13a, its parameters named by position)
+where its prototype has that form, else - one taking variable arguments, say - a `CVoid?&`. A pointer to `char`,
 `signed char` or `unsigned char` given back, or held in a field, is a `CStr?&`; a pointer to anything else not
 already named - `void *` above all - is a `CVoid?&` (`mut CVoid?&` where it is not `const`, X22).
 
@@ -10530,6 +10979,7 @@ none at its end, while one an error may leave with before the hand-on does):
 | `Terminates` | **always end**: every loop of it is a for-in over an array or a range (a count known before the loop starts), it is not recursive, and nothing of it waits or calls C not known to return |
 | `Pure` | **write nothing but through its `mut` reference parameters**, as T21c's `pure` says |
 | `Returns` | **always come back**: `Terminates`, and no ending it writes (a `noreturn` call, `unreachable`, `!`, an `assert`), as T21c's `returns` says |
+| `Keeps` | keep storage it lets go of in code that runs again until a scope closes (B18c): read as `false`, a claim each build proves once early freeing is decided, failing where it does not hold |
 
 **`Allocates` counts the ways that run on, never a failing one**: code that runs only where the function fails - a
 block every way through which ends in an error raised (R3, R3a) or an ending (`unreachable`, a `noreturn` call), or

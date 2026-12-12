@@ -49,6 +49,40 @@ type Unit struct(Identity String&, Holds UnitKind, Ir String&) {
     Holds
     Ir
     Hash String& = ""
+    # build memory: the file the text was written to as the front end made it (a spilled object, emit.Object.Spill),
+    # Ir "" - read again one unit at a time where it is compiled - and the text's length
+    Spill String& = ""
+    Size I64 = 0
+}
+
+# the unit's IR: its text, or the file it was spilled to read again
+fn (u Unit&) Text() String& ? os.Error {
+    if u.Spill == "": return u.Ir
+    return try os.ReadFile(u.Spill)
+}
+
+# the length of the unit's IR
+fn (u Unit&) Len() I64 { return u.Size if u.Spill != "" else u.Ir.Len() }
+
+# build memory (BuildProgram and testBinary, Config.Spill): a new directory, under DIR/spill, for the objects' text the
+# emitter writes as it assembles them (emit.Emitter.SpillDir), "" where none can be made - those of builds no longer
+# running, whose pid names their directory, removed first. Removed again by Objects, once what it holds is compiled
+fn (c Config&) SpillDir() String {
+    root := $c.Dir + "/spill"
+    try os.MkDirAll(root) catch os.Error { return "" }
+    names :~ try os.ReadDir(root) catch os.Error default Array<String&>(0)
+    for n in names {
+        dash := try n.Find("-") catch default -1
+        if dash > 0 and not os.Exists($"/proc/" + $n[:dash]) { try os.RemoveAll($root + "/" + $n) catch os.Error { } }
+    }
+    return try os.MkTemp(root, $"" + $Pid() + "-") catch os.Error default ""
+}
+
+# the program's spill directory (SpillDir), with the units' files in it, removed
+fn (p Program&) Unspill() { Unspill(p.Spill) }
+
+fn Unspill(dir String&) {
+    if dir != "" { try os.RemoveAll(dir) catch os.Error { } }
 }
 
 # the SHA-256 of an object's IR, what its object is named by (ObjectPath)
@@ -56,6 +90,37 @@ fn IrHash(ir String&) String {
     s := Sha256()
     s.Write(ir)
     return s.Sum()
+}
+
+# the hash naming each unit's object: the one it carries, else its IR's (IrHash) - of every unit, or of those which
+# names (the others "") - taken on every core side by side, as hashing the compiler's 110 MB of IR one unit after
+# another took most of a second of each build
+fn IrHashes(units Vec<Unit>&, which Vec<I64>?& = null) Array<String&> {
+    out mut Array<String&>& = Array<String&>(units.Len(), "")
+    picked Vec<I64>
+    if which is not null { for i in which: picked.Push(i) } else { for i in range units.Len(): picked.Push(i) }
+    cores := OnlineCores()
+    workers := cores.Max(1).Min(picked.Len())
+    join {
+        for w in range workers: spawn hashUnits(units, picked, out, w, workers)
+    }
+    return out
+}
+
+# ...those of the units picked[from], picked[from + step], picked[from + 2 step]...
+fn hashUnits(units Vec<Unit>&, picked Vec<I64>&, out mut Array<String&>&, from I64, step I64) {
+    i := from
+    for i < picked.Len() {
+        u := picked[i]
+        i += step
+        if units[u].Hash != "" {
+            out[u] ~ $units[u].Hash
+            continue
+        }
+        # a spilled unit's text read again (Unit.Text), one at a time; its hash "" where it cannot be (Objects fails)
+        text :~ try units[u].Text() catch os.Error { continue }
+        out[u] ~ IrHash(text)
+    }
 }
 
 # what the front end made of a program: its objects' IR, the runtime's (std/runtime filled in for this build), and the
@@ -68,6 +133,7 @@ type Program struct() {
     Exports Vec<String&>    # a library's (X14): the C entries its export fns have, the only symbols it shows
     Header String& = ""      # and its C header's text
     FuzzCorpus String& = ""  # B19: where the fuzzed test's failing inputs are saved
+    Spill String& = ""       # build memory: the directory its units' text was spilled to (Config.SpillDir), "" none
     TestWords Vec<String&>   # B7a: the root's tests' targets and descriptions, for a filter naming none
     Spawning Vec<I64>        # B3a, P7: the root's tests that start a task (their places among its tests), where asked
     PartTests I64 = 0        # and how many tests this build runs
@@ -114,8 +180,12 @@ type Config struct() {
     San Bool = false
     Memory Bool = false # -memory: the early-free report printed after the build (B18)
     MemoryCheck Bool = false    # -check beside -memory: a let-go early freeing does not follow fails the build (B18a)
+    Late Bool = false   # -free late: nothing reclaimed before its scope closes - early freeing off, the reviews' oracle (B18b)
     Library Bool = false    # -library: a shared library of the export fns, and its C header (X14)
+    WinInclude String& = "" # B12f: std/runtime/windows, read before mingw-w64's headers - the runtime's pthread.h
+    Static Bool = false     # B12e: linked statically - an Android program run here, where bionic's loader is not
     Cell Bool = false       # B22: a session's cell - a shared object the cell worker loads, without the runtime (cells.olang)
+    Spill Bool = false      # build memory: the front end writes its objects' text to files (SpillDir), which Objects reads
     Fuzz String& = ""   # -fuzz NAME: the test fuzzed, built with libFuzzer (B19); "" for none
     FuzzTime I64 = 0    # -fuzztime SECONDS: how long it runs, 0 until a failure is found or it is stopped
     Profile Bool = false    # olang profile: frame pointers, line tables and the runtime's sampler (B20)
@@ -187,7 +257,7 @@ JobMemory I64 = 512
 # the front end, so the compiler's own speed is measured apart from clang's
 PhaseAt mut I64 = 0
 fn Phase(name String&) {
-    v := try os.Env("OLANG_TIMES") catch os.Error { return }
+    v :~ try os.Env("OLANG_TIMES") catch os.Error { return }
     now := time.Now()
     if PhaseAt != 0: sayErr($"olang: " + $name + " " + $((now - PhaseAt) / 1000000) + " ms, " + $memoryNow() + "\n")
     PhaseAt = now
@@ -199,7 +269,7 @@ fn timed() Bool { return (try os.Env("OLANG_TIMES") catch os.Error default "") !
 
 # this process's resident memory now and at most so far, in MB, from /proc/self/status
 fn memoryNow() String {
-    status := try os.ReadFile("/proc/self/status") catch os.Error { return "memory unknown" }
+    status :~ try os.ReadFile("/proc/self/status") catch os.Error { return "memory unknown" }
     return $(kbOf(status, "VmRSS:") / 1024) + " MB resident (at most " + $(kbOf(status, "VmHWM:") / 1024) + " MB)"
 }
 
@@ -227,7 +297,13 @@ fn (c Config&) paint(code String&, text String&) String {
 # ".race", ".debug", ".quick", ".san" - which modes an object or a binary was built for, for a reader (its hash says it
 # anyway)
 fn (c Config&) modeSuffix() String {
-    return $(".race" if c.Race else "") + $(".debug" if c.Debug else "") + $(".quick" if c.Quick else "") + $(".san" if c.San else "") + $(".lib" if c.Library else "") + $(".cell" if c.Cell else "") + $(".fuzz" if c.Fuzz != "" else "") + $(".prof" if c.Profile else "") + $(".listing" if c.Listing else "") + $(".bench" if c.Bench else "") + $(".checked" if c.Checked else "")
+    return $(".race" if c.Race else "") + $(".debug" if c.Debug else "") + $(".quick" if c.Quick else "") + $(".san" if c.San else "") + $(".lib" if c.Library else "") + $(".cell" if c.Cell else "") + $(".fuzz" if c.Fuzz != "" else "") + $(".prof" if c.Profile else "") + $(".listing" if c.Listing else "") + $(".bench" if c.Bench else "") + $(".checked" if c.Checked else "") + $(".late" if c.Late else "")
+}
+
+# B12f: a program's path as the target names programs - with ".exe" for Windows, which the linker would add anyway
+fn (c Config&) exe(path String&) String {
+    if c.Target.Os != "windows" or path.EndsWith(".exe"): return $path
+    return $path + ".exe"
 }
 
 # what every function of the build carries (B12): the target's CPU and features, and in a profile build (B20) a frame
@@ -240,14 +316,29 @@ fn (c Config&) FnAttrs() String {
 # machine, its CPU (which macros say), and _GNU_SOURCE - glibc's whole interface, as most Linux C programs declare it
 fn (c Config&) CFlags() Vec<String&> {
     out Vec<String&>
-    if c.Target.Foreign {
+    if c.Target.Foreign or c.Target.Os == "windows" {     # B12f: mingw-w64's triple on Windows too, never clang's default (MSVC)
         out.Push($"--target=" + $c.Target.Triple)
-        root := target.Sysroot()
-        if root != "": out.Push($"--sysroot=" + $root)
+        c.sysroot(out)
+    }
+    if c.WinInclude != "" {
+        out.Push("-isystem")
+        out.Push(c.WinInclude)
     }
     if c.Target.CpuFlag != "": out.Push(c.Target.CpuFlag)
     out.Push("-D_GNU_SOURCE")
     return out
+}
+
+# B12a: another architecture's C library, where it is not where clang looks (B12e: the NDK's clang knows its own; B12g:
+# macOS's is an SDK, named as Apple's clang names one)
+fn (c Config&) sysroot(out mut Vec<String&>&) {
+    if c.Target.Os == "macos" {
+        out.Push("-isysroot")
+        out.Push(target.MacosSdk())
+        return
+    }
+    root :~ target.Sysroot() if c.Target.Clang == "" else ""
+    if root != "": out.Push($"--sysroot=" + $root)
 }
 
 # the flags of the build's mode, shared by every compile and the link so the two never disagree (B2c, B2d, P7, B12): the
@@ -255,10 +346,9 @@ fn (c Config&) CFlags() Vec<String&> {
 # -O3 with full LTO
 fn (c Config&) ModeFlags() Vec<String&> {
     out Vec<String&>
-    if c.Target.Foreign {
+    if c.Target.Foreign or c.Target.Os == "windows" {     # B12f: mingw-w64's triple on Windows too, never clang's default (MSVC)
         out.Push($"--target=" + $c.Target.Triple)
-        root := target.Sysroot() # B12a: another architecture's C library, where it is not where clang looks
-        if root != "": out.Push($"--sysroot=" + $root)
+        c.sysroot(out)
     }
     if c.Target.CpuFlag != "": out.Push(c.Target.CpuFlag)
     if c.Library or c.Cell { out.Push("-fPIC") }      # X14, B22: code a shared library holds, wherever it is loaded
@@ -336,7 +426,7 @@ fn (c Config&) DataFlags() Vec<String&> {
 fn (c mut Config&) clangVersion() String& {
     if c.version == "" {
         out := try target.ClangSays(Array<String&>[$c.Clang, "--version"], "", true) catch os.Error { return "" }
-        c.version = out.Stdout
+        c.version ~ out.Stdout
     }
     return c.version
 }
@@ -347,9 +437,9 @@ fn (c Config&) width() I64 {
     if c.Jobs > 0: return c.Jobs
     asked := try (try os.Env("OLANG_JOBS") catch os.Error default "").Trim().ParseInt() catch default 0
     if asked > 0: return asked
-    n := unistd.sysconf(84) # _SC_NPROCESSORS_ONLN
+    n := OnlineCores()
     cores := n if n > 0 else 1
-    meminfo := try os.ReadFile("/proc/meminfo") catch os.Error { return cores }
+    meminfo :~ try os.ReadFile("/proc/meminfo") catch os.Error { return cores }
     avail := kbOf(meminfo, "MemAvailable:")
     if avail <= 0: return cores
     fits := avail / (JobMemory * 1024)
@@ -525,11 +615,11 @@ fn runner(queue mut chan.Chan<I64>&, cmds Array<Array<String&>&>&, status mut Ar
     for k in queue {
         out := try os.Output.Exec(...cmds[k]) catch os.Error {
             status[k] = 127
-            said[k] = $"cannot run " + $cmds[k][0] + "\n"
+            said[k] ~ $"cannot run " + $cmds[k][0] + "\n"
             continue
         }
         status[k] = out.Status
-        said[k] = $out.Stdout + $out.Stderr
+        said[k] ~ $out.Stdout + $out.Stderr
         if timed() { sayErr($"olang: compiled " + $(Ran.AtomicAdd(1) + 1) + "/" + $cmds.Len() + " " + $filepath.Base(outputOf(cmds[k])) + "\n") }
     }
 }
@@ -565,7 +655,7 @@ fn (c mut Config&) want(j mut compiles&, base String&, k UnitKind, ir String&, d
     hash String& = "", unit I64 = -1) String ? Failed {
     flags := c.DataFlags() if k == UnitKind.Locations else c.CompileFlags(ir)
     hoist := c.Hoist and k != UnitKind.Locations
-    named := hash if hash != "" else IrHash(ir)
+    named :~ hash if hash != "" else IrHash(ir)
     path := c.ObjectPath(base, k, IrHash($named + "|hoist") if hoist else named, flags)
     # B11d: a listing build's object is there only with its remarks beside it (made first, so the object says both are)
     remarks := c.Listing and k != UnitKind.Locations
@@ -597,6 +687,8 @@ fn (c mut Config&) want(j mut compiles&, base String&, k UnitKind, ir String&, d
     irTmp := $irPath[:irPath.Len() - 3] + "." + $unistd.getpid() + ".tmp.ll"
     sourced := ir.StartsWith("source_filename") or ir.Contains("\nsource_filename")   # a C import's IR names its own
     text := $ir if sourced else $"source_filename = \"" + $filepath.Base(irPath) + "\"\n" + $ir
+    # B12g: the C library's standard streams and lock calls as macOS reaches them (target.MacosRenames)
+    if c.Target.Os == "macos": text = target.MacosRenames(text)
     try os.WriteFile(irTmp, text) catch os.Error {
         fileFatal(irPath, msgs.CannotOpen(), d)
         error Failed.Reported
@@ -669,7 +761,7 @@ fn holderAlive(lock String&) Bool {
     info := try os.FileInfo.Stat(lock) catch os.Error { return false }
     age := time.Wall() - info.ModTime
     if age > 1800 * 1000000000: return false
-    pid := try os.ReadFile($lock + "/pid") catch os.Error { return age < 60 * 1000000000 }
+    pid :~ try os.ReadFile($lock + "/pid") catch os.Error { return age < 60 * 1000000000 }
     # made but not yet written - read between the claiming build's create and its write: as young as no file
     if pid == "": return age < 60 * 1000000000
     return os.Exists($"/proc/" + $pid)
@@ -682,14 +774,27 @@ fn fileFatal(path String&, m diagmsg.Msg, d mut diag.Diagnostics&) {
 }
 
 # every object the program's link reads, in its units' order and then the runtime's (and the dynamic call's): the ones
-# not there yet compiled, side by side, each renamed into place once clang has written it
+# not there yet compiled, side by side, each renamed into place once clang has written it - and the files the units
+# were spilled to removed (Unspill), whatever the outcome
 fn (c mut Config&) Objects(prog Program&, d mut diag.Diagnostics&) Vec<String&> ? Failed {
+    defer: prog.Unspill()
+    return try c.objects(prog, d)
+}
+
+fn (c mut Config&) objects(prog Program&, d mut diag.Diagnostics&) Vec<String&> ? Failed {
     size I64 = 0
-    for u in prog.Units: size += u.Ir.Len()
+    for u in prog.Units: size += u.Len()
     c.Thin = not c.Debug and not c.Race and not c.Quick and size >= ThinFrom
     j := compiles()
     paths Vec<String&>
-    for i, u in prog.Units: paths.Push(try c.want(j, Readable(u.Identity), u.Holds, u.Ir, d, u.Hash, i))
+    hashes := IrHashes(prog.Units)
+    for i, u in prog.Units {
+        ir :~ try u.Text() catch os.Error {
+            fileFatal(u.Spill, msgs.CannotOpen(), d)
+            error Failed.Reported
+        }
+        paths.Push(try c.want(j, Readable(u.Identity), u.Holds, ir, d, hashes[i], i))
+    }
     n := prog.Units.Len()
     if prog.Runtime != "": paths.Push(try c.want(j, "olang_runtime", UnitKind.Module, prog.Runtime, d, "", n))
     if prog.Dyncall != "": paths.Push(try c.want(j, "olang_dyncall", UnitKind.Module, prog.Dyncall, d, "", n + 1))
@@ -698,12 +803,16 @@ fn (c mut Config&) Objects(prog Program&, d mut diag.Diagnostics&) Vec<String&> 
     if j.waits.Len() > 0 {
         again := compiles()
         for i in j.waits {
-            path := paths[i] if i < n + 1 or prog.Runtime != "" else paths[n]
+            path :~ paths[i] if i < n + 1 or prog.Runtime != "" else paths[n]
             for not os.Exists(path) and holderAlive($path + ".lock"): unistd.usleep(20000)
             if os.Exists(path): continue
             if i < n {
                 u := prog.Units[i]
-                try c.want(again, Readable(u.Identity), u.Holds, u.Ir, d, u.Hash)
+                ir :~ try u.Text() catch os.Error {
+                    fileFatal(u.Spill, msgs.CannotOpen(), d)
+                    error Failed.Reported
+                }
+                try c.want(again, Readable(u.Identity), u.Holds, ir, d, u.Hash)
             } else if i == n {
                 try c.want(again, "olang_runtime", UnitKind.Module, prog.Runtime, d)
             } else {
@@ -776,12 +885,22 @@ fn (c mut Config&) Link(objs Vec<String&>&, bin String&, dyncall Bool, links Vec
     for f in c.ModeFlags(): args.Push(f)
     # ThinLTO's link keeps each module's code generated, keyed by what it was made from, so a relink after an edit
     # generates only what the edit changed (the linker's LLVM plugin's cache, within ThinCacheCap: B3i's caps)
-    if c.Thin {
+    if c.Thin and (c.Target.Os == "windows" or c.Target.Os == "android") {
+        # B12f: lld names the same three its own way: its MinGW driver takes no -plugin-opt, and the NDK's ld.lld (the
+        # linker of every Android build, B12e) refuses -plugin-opt's cache options
+        args.Push($"-Wl,--thinlto-cache-dir=" + $c.Dir + "/thinlto")
+        args.Push($"-Wl,--thinlto-cache-policy=cache_size_bytes=" + $(ThinCacheCap >> 20) + "m")
+        args.Push($"-Wl,-mllvm,-import-instr-limit=" + $ImportLimit)
+    } else if c.Thin and c.Target.Os == "macos" {
+        # B12g: ld64.lld's own spellings of the cache and the import limit
+        args.Push($"-Wl,-cache_path_lto," + $c.Dir + "/thinlto")
+        args.Push($"-Wl,-mllvm,-import-instr-limit=" + $ImportLimit)
+    } else if c.Thin {
         args.Push($"-Wl,-plugin-opt,cache-dir=" + $c.Dir + "/thinlto")
         args.Push($"-Wl,-plugin-opt,cache-policy=cache_size_bytes=" + $(ThinCacheCap >> 20) + "m")
         args.Push($"-Wl,-plugin-opt,-import-instr-limit=" + $ImportLimit)
     }
-    if exports != null {
+    if exports is not null {
         # X14: a shared library showing its export fns' entries and nothing else
         args.Push("-shared")
         vs := $bin + ".map"
@@ -797,14 +916,19 @@ fn (c mut Config&) Link(objs Vec<String&>&, bin String&, dyncall Bool, links Vec
     args.Push(bin)
     for o in objs: args.Push(o)
     for x in links { args.Push(x) }      # X9: after the objects, so a static library's members are found
-    args.Push("-lm")
-    args.Push("-lpthread")
-    args.Push("-ldl") # os.RunOnStack asks glibc's dlsym for the least stack a thread may have
-    if c.Profile {
+    for x in c.SystemLibs(): args.Push(x)
+    # B12g: macOS links every program against libSystem dynamically - it has no static C library
+    if (c.Static or c.Target.Os == "windows") and exports is null and c.Target.Os != "macos": args.Push("-static")
+    if c.Target.Os == "macos": args.Push("-fuse-ld=lld")       # B12g: LLVM's Mach-O linker, ld64.lld, off a Mac too
+    if c.Target.Os == "windows" {
+        args.Push("-fuse-ld=lld")             # B12f: LLVM's linker, the one that links LTO objects for COFF
+        args.Push("-Wl,--stack,8388608")      # the main thread's stack, and a new thread's, 8MB reserved as Linux gives
+    }
+    if c.Profile and c.Target.Os != "macos" {
         args.Push("-lrt")                   # B20: the sampler's timers, in librt before glibc 2.34
         if not c.Quick and not c.Debug: args.Push("-Wl,-plugin-opt=-enable-shrink-wrap=false")
     }
-    if dyncall: args.Push("-lffi")
+    if dyncall and c.Target.Os != "windows" and c.Target.Os != "macos": args.Push("-lffi")     # B12f, B12g: no libffi there
     parts Vec<String&>
     for a in args: parts.Push(a)
     parts.Push(c.clangVersion())
@@ -816,16 +940,85 @@ fn (c mut Config&) Link(objs Vec<String&>&, bin String&, dyncall Bool, links Vec
     # B3m: ThinLTO's back ends side by side as many as compiles run at once, not one per core - left out of the hash,
     # which says what is linked, not how fast
     if c.Thin: args.Push($"-flto-jobs=" + $c.width())
-    out := try os.Output.Exec(...args.ToArray(), capture = false) catch os.Error { error Failed.Reported }
-    if out.Status != 0: error Failed.Reported
+    if c.mergesBeforeLink(): try c.linkMerged(args, objs, bin)
+    else {
+        out := try os.Output.Exec(...args.ToArray(), capture = false) catch os.Error { error Failed.Reported }
+        if out.Status != 0: error Failed.Reported
+    }
     c.Linked++
     info := try os.FileInfo.Stat(bin) catch os.Error { return }
     try os.WriteFile(stamp, $h + " " + $info.Size + " " + $info.ModTime + "\n") catch os.Error { }
 }
 
+# B12f: whether the link is done in three steps (linkMerged): an optimized, full-LTO build for Windows. lld's COFF
+# linker (LLVM 18 to 20) optimizes the merged program without the SLP vectorizer, which the ELF linkers run and no
+# option of it turns on - and the objects' own compiles leave vectorizing to the link (B2d) - so a kernel written as
+# unrolled steps stayed scalar there (oann's gemm micro-kernel, 2026-11-28: 8.5 GFLOPS a thread against 125)
+fn (c Config&) mergesBeforeLink() Bool { return c.Target.Os == "windows" and c.vectorizesAtLink() and not c.Library }
+
+# B12f: the link of args (objs their objects, bin their output) for Windows in three steps: lld merges the program's
+# bitcode objects into one module, knowing from the whole link what must stay visible (bin.lto.bc); clang compiles
+# that at -O3, vectorizers included (bin.lto.o); and the link is run again with that object in the bitcode objects'
+# place
+fn (c mut Config&) linkMerged(args Vec<String&>&, objs Vec<String&>&, bin String&) ? Failed {
+    merged := $bin + ".lto.bc"
+    obj := $bin + ".lto.o"
+    bitcode Vec<String&>
+    for o in objs {
+        if isBitcode(o): bitcode.Push(o)
+    }
+    emit Vec<String&>
+    for a in args: emit.Push(merged if a == bin else a)
+    emit.Push("-Wl,--Xlink=-lldemit:llvm")
+    try runLink(emit)
+    cc Vec<String&>
+    cc.Push(c.Clang)
+    for f in c.DataFlags(): cc.Push(f)
+    for f in Array<String&>["-c", "-x", "ir", merged, "-o", obj]: cc.Push(f)
+    try runLink(cc)
+    final Vec<String&>
+    placed := false
+    for a in args {
+        if a not in bitcode {
+            final.Push(a)
+            continue
+        }
+        if not placed: final.Push(obj)
+        placed = true
+    }
+    try runLink(final)
+    try os.Remove(merged) catch os.Error { }
+    try os.Remove(obj) catch os.Error { }
+}
+
+# a command of the link run to its end, its messages shown
+fn runLink(args Vec<String&>&) ? Failed {
+    out := try os.Output.Exec(...args.ToArray(), capture = false) catch os.Error { error Failed.Reported }
+    if out.Status != 0: error Failed.Reported
+}
+
+# whether the file at path is LLVM bitcode (an object compiled for link-time optimization) and not machine code
+fn isBitcode(path String&) Bool {
+    f := try os.File.Open(path) catch os.Error { return false }
+    buf := Array<U8>(4)
+    got := try f.Read(buf) catch io.Error { return false }
+    return got.Len() == 4 and got[0] == 'B' and got[1] == 'C' and got[2] == 0xC0 and got[3] == 0xDE
+}
+
+# the C libraries every link names after the program's own: libm, libpthread and libdl (os.RunOnStack asks glibc's
+# dlsym for the least stack a thread may have); bionic has no libpthread, its threads are in libc (B12e)
+fn (c Config&) SystemLibs() Array<String&> {
+    if c.Target.Os == "android": return Array<String&>["-lm", "-ldl"]
+    # B12f: Windows' threads, locks and the rest are the runtime's own over kernel32 (runtime.Windows), sockets ws2_32's
+    if c.Target.Os == "windows": return Array<String&>["-lws2_32"]
+    # B12g: libSystem holds libm's, pthread's and dl's functions, and clang links it to every macOS program itself
+    if c.Target.Os == "macos": return Array<String&>[]
+    return Array<String&>["-lm", "-lpthread", "-ldl"]
+}
+
 # whether bin is the binary a link hashed h made, and nothing has changed it since
 fn linkCurrent(bin String&, stamp String&, h String&) Bool {
-    text := try os.ReadFile(stamp) catch os.Error { return false }
+    text :~ try os.ReadFile(stamp) catch os.Error { return false }
     info := try os.FileInfo.Stat(bin) catch os.Error { return false }
     return text == $h + " " + $info.Size + " " + $info.ModTime + "\n"
 }
@@ -883,9 +1076,9 @@ fn Compile<F Frontend>(fe mut F&, c mut Config&, file String&, d mut diag.Diagno
     if d.Errors() > 0 or prog.Units.Len() == 0: return finish(d)
     try c.ensureDir(d) catch Failed { return finish(d) }
     objs := try c.Objects(prog, d) catch Failed { return finish(d) }
-    obj := objs[0]
+    obj :~ objs[0]
     if c.Output != "" {
-        bytes := try os.ReadFile(obj) catch os.Error {
+        bytes :~ try os.ReadFile(obj) catch os.Error {
             fileFatal(obj, msgs.CannotOpen(), d)
             return finish(d)
         }
@@ -893,7 +1086,7 @@ fn Compile<F Frontend>(fe mut F&, c mut Config&, file String&, d mut diag.Diagno
             fileFatal(c.Output, msgs.OutputCannotWrite(), d)
             return finish(d)
         }
-        obj = c.Output
+        obj ~ c.Output
     }
     spin.End()
     if not c.Quiet: sayln(c.paint("32", $"built " + $obj))
@@ -903,19 +1096,23 @@ fn Compile<F Frontend>(fe mut F&, c mut Config&, file String&, d mut diag.Diagno
 # build FILE: every module's object, then one link (B3)
 fn BuildProgram<F Frontend>(fe mut F&, c mut Config&, file String&, d mut diag.Diagnostics&) I32 {
     prog := Program()
+    c.Spill = not c.Library
     try fe.Analyze(file, Kind.Program, c, prog, d) catch Failed.Reported { return finish(d) } catch Failed.Unbuilt { return unbuilt() }
-    if d.Errors() > 0 or prog.Units.Len() == 0: return finish(d)
+    if d.Errors() > 0 or prog.Units.Len() == 0 {
+        prog.Unspill()
+        return finish(d)
+    }
     try c.ensureDir(d) catch Failed { return finish(d) }
     objs := try c.Objects(prog, d) catch Failed { return finish(d) }
     Phase("compile")
     if c.Library: return c.library(prog, objs, file, d)
-    bin := $c.Output if c.Output != "" else $c.Dir + "/" + $Readable(prog.rootIdentity()) + $c.modeSuffix()
+    bin := c.exe($c.Output if c.Output != "" else $c.Dir + "/" + $Readable(prog.rootIdentity()) + $c.modeSuffix())
     try c.Link(objs, bin, prog.Dyncall != "", prog.Links) catch Failed {
         d.Fatal(diag.Where.Nowhere, msgs.LinkFailed(bin))
         return finish(d)
     }
     Phase("link")
-    c.Built = bin
+    c.Built ~ bin
     spin.End()
     if not c.Quiet { sayln(c.paint("32", $"built " + $(bin if c.Output != "" else Shown(bin)))) }
     return 0
@@ -936,7 +1133,7 @@ fn (c mut Config&) library(prog Program&, objs Vec<String&>&, file String&, d mu
         fileFatal(hdr, msgs.OutputCannotWrite(), d)
         return finish(d)
     }
-    c.Built = lib
+    c.Built ~ lib
     spin.End()
     if not c.Quiet: sayln(c.paint("32", $"built " + $Shown(lib) + " and " + $Shown(hdr)))
     return 0
@@ -944,8 +1141,8 @@ fn (c mut Config&) library(prog Program&, objs Vec<String&>&, file String&, d mu
 
 # X14: a library's name - its root file's base name, each character that is no letter, digit or "_" made one
 fn LibName(file String&) String {
-    base := filepath.Base(file)
-    if base.EndsWith(".olang"): base = base[:base.Len() - 6]
+    base :~ filepath.Base(file)
+    if base.EndsWith(".olang"): base ~ base[:base.Len() - 6]
     b := StringBuilder()
     for ch in base { b.PushChar(ch if ch.IsLetter() or ch.IsDigit() or ch == '_' else '_') }
     return b.ToString()
@@ -1004,13 +1201,20 @@ fn (c Config&) splitsTests() Bool {
 # one test build, the file analyzed and its objects made and linked: -1 and its binary, or the status the file ends with.
 # Where its other part has all the tests (spare), -2 once analyzed: there is nothing to build
 fn (c mut Config&) testBinary<F Frontend>(fe mut F&, file String&, d mut diag.Diagnostics&, prog mut Program&, spare Bool) I32, String {
+    c.Spill = true
     try fe.Analyze(file, Kind.Tests, c, prog, d) catch Failed.Reported { return c.skipped(file, d), "" } catch Failed.Unbuilt { return unbuilt(), "" }
-    if d.Errors() > 0 or prog.Units.Len() == 0: return c.skipped(file, d), ""
-    if spare and prog.PartTests == 0 and prog.Spawning.Len() > 0: return -2, ""
+    if d.Errors() > 0 or prog.Units.Len() == 0 {
+        prog.Unspill()
+        return c.skipped(file, d), ""
+    }
+    if spare and prog.PartTests == 0 and prog.Spawning.Len() > 0 {
+        prog.Unspill()
+        return -2, ""
+    }
     try c.ensureDir(d) catch Failed { return finish(d), "" }
     objs := try c.Objects(prog, d) catch Failed { return finish(d), "" }
     Phase("compile")
-    bin := $c.Dir + "/" + $Readable(prog.rootIdentity()) + "_test" + $c.modeSuffix()
+    bin := c.exe($c.Dir + "/" + $Readable(prog.rootIdentity()) + "_test" + $c.modeSuffix())
     try c.Link(objs, bin, prog.Dyncall != "", prog.Links) catch Failed {
         sayln(c.paint("31", $file + ": native compilation failed"))
         return 1, ""
@@ -1120,8 +1324,8 @@ fn (c Config&) runParts(run Array<String&>&, plain String&, race String&, file S
     passed I64 = 0
     failed I64 = 0
     for f in counts {
-        text := try os.ReadFile(f) catch os.Error { continue }
-        fields := text.Trim().Split(" ")
+        text :~ try os.ReadFile(f) catch os.Error { continue }
+        fields :~ text.Trim().Split(" ")
         if fields.Len() != 2: continue
         passed += try fields[0].ParseInt() catch default 0
         failed += try fields[1].ParseInt() catch default 0
@@ -1153,7 +1357,7 @@ fn noTestNamed(file String&, words Array<String&>&, known Vec<String&>&) String 
             }
         }
     }
-    hint := $" - did you mean '" + $best + "'?" if best != "" else ""
+    hint :~ $" - did you mean '" + $best + "'?" if best != "" else ""
     return $file + ": no test is named by " + $quoted.Join(", ") + $hint
 }
 
@@ -1189,7 +1393,7 @@ fn (c Config&) fuzzRun(cmd mut Vec<String&>&, prog Program&) I32 {
 # reported where there is none
 fn (c Config&) runner(d mut diag.Diagnostics&) Array<String&> ? Failed {
     return try c.Target.Runner() catch target.Bad {
-        d.Fatal(diag.Where.Nowhere, msgs.TargetNoEmulator(c.Target.Arch))
+        d.Fatal(diag.Where.Nowhere, msgs.TargetNoEmulator(c.Target.Os if c.Target.Os == "windows" or c.Target.Os == "macos" else c.Target.Arch))
         error Failed.Reported
     }
 }
@@ -1287,12 +1491,12 @@ fn Interpret<F Frontend>(fe mut F&, c mut Config&, file String&, args Array<Stri
         return try fe.Interpret(file, args, c, d) catch Failed.Reported { return finish(d) } catch Failed.Unbuilt { return unbuilt() }
     }
     c.Quiet = true
-    c.Dir = CacheDir("run")
-    real := try os.RealPath(file) catch default $file
+    c.Dir ~ CacheDir("run")
+    real :~ try os.RealPath(file) catch default $file
     where Vec<String&>
     where.Push(real)
     where.Push(try os.Cwd() catch default "")
-    c.Output = $c.Dir + "/" + $Readable(filepath.Base(file)) + "-" + $HashOf(where)[:16] + $c.modeSuffix()
+    c.Output ~ $c.Dir + "/" + $Readable(filepath.Base(file)) + "-" + $HashOf(where)[:16] + $c.modeSuffix()
     began := time.Now()
     status := BuildProgram(fe, c, file, d)
     if status != 0: return status
@@ -1355,21 +1559,21 @@ fn StemOf(name String&, dots I64) String& {
 fn Holdings(dir String&, dots I64, dirs Bool) Vec<Held> {
     out Vec<Held>
     at Map<String&, I64>
-    names := try os.ReadDir(dir) catch os.Error default Array<String&>(0)
+    names :~ try os.ReadDir(dir) catch os.Error default Array<String&>(0)
     for n in names {
         info := try os.FileInfo.Stat($dir + "/" + $n) catch os.Error { continue }
         isDir := info.Kind == os.FileKind.DIR
         if isDir and not dirs: continue
         size := treeBytes($dir + "/" + $n) if isDir else onDisk(info.Size)
-        stem := StemOf(n, dots)
+        stem :~ StemOf(n, dots)
         i := try at.Get(stem) catch default -1
         if i < 0 {
             at.Put(stem, out.Len())
             out.Push(Held(stem, n, size, info.ModTime))
             continue
         }
-        h := out.RefMut(i)
-        h.Names = $h.Names + "\n" + $n
+        h :~ out.RefMut(i)
+        h.Names ~ $h.Names + "\n" + $n
         h.Size += size
         h.Time = h.Time.Max(info.ModTime)
     }
@@ -1379,7 +1583,7 @@ fn Holdings(dir String&, dots I64, dirs Bool) Vec<Held> {
 # the bytes on the disk of the files under the directory path
 fn treeBytes(path String&) I64 {
     total := 0
-    names := try os.ReadDir(path) catch os.Error default Array<String&>(0)
+    names :~ try os.ReadDir(path) catch os.Error default Array<String&>(0)
     for n in names {
         info := try os.FileInfo.Stat($path + "/" + $n) catch os.Error { continue }
         total += treeBytes($path + "/" + $n) if info.Kind == os.FileKind.DIR else onDisk(info.Size)
@@ -1414,15 +1618,29 @@ fn Drop(dir String&, h Held&) Bool {
 
 # path marked used now, its time written set to the present (utimensat with no times, from AT_FDCWD), so a cache
 # keeps what was used last
-fn Touch(path String&) { sysstat.utimensat(-100, $path + "\0", null, 0) }
+# (B12f: not on Windows, which has no utimensat; there a cache's order is by when a file was written)
+fn Touch(path String&) {
+    if TargetOs != "windows": sysstat.utimensat(-100, $path + "\0", null, 0)
+}
+
+# the cores this machine has online: sysconf's _SC_NPROCESSORS_ONLN, on Windows NUMBER_OF_PROCESSORS (B12f); 0 where
+# neither says
+fn OnlineCores() I64 {
+    if TargetOs == "windows" {
+        n :~ try os.Env("NUMBER_OF_PROCESSORS") catch os.Error default ""
+        return try n.Trim().ParseInt() catch default 0
+    } else {
+        return unistd.sysconf(84)
+    }
+}
 
 # the link stamp of bin (linkCurrent's) said again with bin's time as touching left it, so touching a binary to mark it
 # used never makes its next run link it again
 fn restamp(bin String&) {
     stamp := $bin + ".link"
-    text := try os.ReadFile(stamp) catch os.Error { return }
+    text :~ try os.ReadFile(stamp) catch os.Error { return }
     info := try os.FileInfo.Stat(bin) catch os.Error { return }
-    words := text.Trim().Split(" ")
+    words :~ text.Trim().Split(" ")
     if words.Len() != 3: return
     try os.WriteFile(stamp, $words[0] + " " + $info.Size + " " + $info.ModTime + "\n") catch os.Error { }
 }
@@ -1430,11 +1648,16 @@ fn restamp(bin String&) {
 # where olang keeps what it builds for itself from one run to the next - interpret's programs ("run"), the prompt's
 # cells ("cells"): $XDG_CACHE_HOME/olang/WHAT, else ~/.cache's
 fn CacheDir(what String&) String {
-    x := try os.Env("XDG_CACHE_HOME") catch os.Error default ""
+    x :~ try os.Env("XDG_CACHE_HOME") catch os.Error default ""
     if x != "": return $x + "/olang/" + $what
-    h := try os.Env("HOME") catch os.Error default ""
+    h :~ try os.Env("HOME") catch os.Error default ""
     if h != "": return $h + "/.cache/olang/" + $what
-    return $"/tmp/olang-" + $what + "-" + $unistd.getuid()
+    if TargetOs == "windows" {
+        t :~ try os.Env("TEMP") catch os.Error default "."
+        return $t + "/olang-" + $what
+    } else {
+        return $"/tmp/olang-" + $what + "-" + $unistd.getuid()
+    }
 }
 
 # where a tool that only analyzes (lsp, mcp, explain, doc, api: B15) keeps its records and objects: olang's cache, one
@@ -1515,7 +1738,7 @@ fn afresh(dir String&, d mut diag.Diagnostics&) ? Failed {
 # (YAML) and its code - assembly, or IR as text (bitcode and the inputs of -quick's compiles left out)
 fn listFiles(dir String&, ir Bool, out mut Listed&) {
     names Vec<String&>
-    listed := try os.ReadDir(dir) catch os.Error default Array<String&>(0)
+    listed :~ try os.ReadDir(dir) catch os.Error default Array<String&>(0)
     for n in listed: names.Push(n)
     names.Sort(fn(a String&, b String&) Bool { return a.Len() < b.Len() or (a.Len() == b.Len() and a < b) })
     for n in names {
@@ -1535,15 +1758,25 @@ fn (c mut Config&) listLink(objs Vec<String&>&, prog Program&, dir String&, ir B
     args.Push(c.Clang)
     for f in c.ModeFlags(): args.Push(f)
     if c.Thin: args.Push($"-Wl,-plugin-opt,-import-instr-limit=" + $ImportLimit)
-    args.Push("-Wl,-plugin-opt=save-temps" if ir else "-Wl,-plugin-opt=emit-asm")
-    args.Push($"-Wl,-plugin-opt=opt-remarks-filename=" + $dir + "/link.yaml")
-    args.Push($"-Wl,-plugin-opt=opt-remarks-passes=" + $RemarkPasses)
+    if c.Target.Os == "windows" and ir {
+        # B12f: lld's MinGW driver takes no -plugin-opt: the COFF linker's own save-temps, and no remarks (-asm's
+        # listing of its --lto-emit-asm output is not read yet: it stays refused)
+        args.Push("-Wl,--Xlink=-lldsavetemps")
+    } else {
+        args.Push("-Wl,-plugin-opt=save-temps" if ir else "-Wl,-plugin-opt=emit-asm")
+        args.Push($"-Wl,-plugin-opt=opt-remarks-filename=" + $dir + "/link.yaml")
+        args.Push($"-Wl,-plugin-opt=opt-remarks-passes=" + $RemarkPasses)
+    }
     args.Push("-o")
     args.Push($dir + "/code")
     for o in objs: args.Push(o)
     for x in prog.Links: args.Push(x)
-    for x in Array<String&>["-lm", "-lpthread", "-ldl"]: args.Push(x)
-    if prog.Dyncall != "": args.Push("-lffi")
+    for x in c.SystemLibs(): args.Push(x)
+    if prog.Dyncall != "" and c.Target.Os != "windows": args.Push("-lffi")
+    if c.Target.Os == "windows" {
+        args.Push("-static")
+        args.Push("-fuse-ld=lld")             # as Link links for COFF
+    }
     if c.Clang == "": error Failed.Unbuilt
     parts Vec<String&>
     for a in args: parts.Push(a)
@@ -1571,7 +1804,7 @@ fn (c mut Config&) listLink(objs Vec<String&>&, prog Program&, dir String&, ir B
 # clang, no pass run over it, side by side; the link's other temporaries, and its program, removed
 fn (c Config&) bitcodeText(dir String&, d mut diag.Diagnostics&) ? Failed {
     cmds Vec<Array<String&>&>
-    listed := try os.ReadDir(dir) catch os.Error default Array<String&>(0)
+    listed :~ try os.ReadDir(dir) catch os.Error default Array<String&>(0)
     for n in listed {
         if not n.StartsWith("code") or n.EndsWith(".ll"): continue
         if not n.EndsWith(".5.precodegen.bc") {
@@ -1695,7 +1928,7 @@ test "SHA-256 gives FIPS 180-4's digests, whatever the writes are cut into" {
 test "an object's name is its identity made readable and a hash of its IR, its flags and clang" {
     assert Readable("std/prelude/list") == "std_prelude_list" and Readable("geom-x.y") == "geom-x_y"
     c := Config()
-    c.version = "clang 18"
+    c.version ~ "clang 18"
     f := c.ModeFlags()
     assert f.Len() == 2 and f[0] == "-O3" and f[1] == "-flto"
     c.Thin = true
@@ -1723,7 +1956,7 @@ test "an object's name is its identity made readable and a hash of its IR, its f
     r := c.ModeFlags()
     assert r.Len() == 2 and r[0] == "-O1"
     before := c.ObjectPath("m", UnitKind.Module, IrHash("x"), r)
-    c.version = "clang 19"
+    c.version ~ "clang 19"
     assert c.ObjectPath("m", UnitKind.Module, IrHash("x"), r) != before
 }
 
@@ -1758,7 +1991,7 @@ type stubFrontend struct() {
 fn (s mut stubFrontend&) Analyze(root String&, kind Kind, cfg mut Config&, prog mut Program&
     d mut diag.Diagnostics&) ? Failed {
     s.Analyzed++
-    n := cfg.Consts.Raw("N") if cfg.Consts.Has("N") else "41"
+    n :~ cfg.Consts.Raw("N") if cfg.Consts.Has("N") else "41"
     attrs := $"attributes #0 = { nounwind " + $cfg.Target.Attrs + " }\n"
     tt := $"target triple = \"" + $cfg.Target.Triple + "\"\n"
     prog.Units.Push(Unit("lib", UnitKind.Module, $tt + "define i32 @lib_n() #0 {\n  ret i32 " + $n + "\n}\n" + $attrs))
@@ -1769,7 +2002,7 @@ fn (s mut stubFrontend&) Analyze(root String&, kind Kind, cfg mut Config&, prog 
             "  ret i32 %t\n}\n" + $attrs)
     prog.Units.Push(Unit("app", UnitKind.Main if kind == Kind.Program else UnitKind.Tests, main))
     prog.Units.Push(Unit("app", UnitKind.Instances, $tt + "define i32 @inst_z() #0 {\n  ret i32 0\n}\n" + $attrs))
-    prog.Runtime = $tt + "define void @olang_rt() #0 {\n  ret void\n}\n" + $attrs
+    prog.Runtime ~ $tt + "define void @olang_rt() #0 {\n  ret void\n}\n" + $attrs
 }
 
 fn (s mut stubFrontend&) Interpret(root String&, args Array<String&>&, cfg mut Config&
@@ -1790,12 +2023,12 @@ fn statusOf(bin String&) I32 {
 test "a build compiles and links only what changed: modules, -define, the target, a missing binary" {
     clang := target.FindClang()
     if clang == "" { return } # nothing to build with: passed, as the http tests are
-    dir := try os.MkTemp("", "olang-build-")
+    dir :~ try os.MkTemp("", "olang-build-")
     defer: try os.RemoveAll(dir) catch os.Error { }
     d := diag.Diagnostics(false)
     c := Config()
-    c.Dir = dir
-    c.Clang = clang
+    c.Dir ~ dir
+    c.Clang ~ clang
     c.Quiet = true
     c.Target = try target.Target.Resolve("native", clang, false, d)
     fe := stubFrontend()
@@ -1841,26 +2074,26 @@ test "a build compiles and links only what changed: modules, -define, the target
 test "B3j: an object another directory's build left in the store is taken from it, never compiled again" {
     clang := target.FindClang()
     if clang == "": return
-    dir := try os.MkTemp("", "olang-store-")
+    dir :~ try os.MkTemp("", "olang-store-")
     defer: try os.RemoveAll(dir) catch os.Error { }
     d := diag.Diagnostics(false)
     fe := stubFrontend()
     one := Config()
-    one.Dir = $dir + "/one"
-    one.Clang = clang
+    one.Dir ~ $dir + "/one"
+    one.Clang ~ clang
     one.Quiet = true
-    one.Store = $dir + "/store"
+    one.Store ~ $dir + "/store"
     one.Target = try target.Target.Resolve("native", clang, false, d)
     assert BuildProgram(fe, one, "app.olang", d) == 0, $"first build: " + $d.Render()
     assert one.Compiled == 5
-    kept := try os.ReadDir(one.Store)
+    kept :~ try os.ReadDir(one.Store)
     assert kept.Len() == 5 and not kept.Some(fn(n String&) Bool { return n.EndsWith(".tmp") })
     # another directory, the same program: every object from the store, linked as before
     two := Config()
-    two.Dir = $dir + "/two"
-    two.Clang = clang
+    two.Dir ~ $dir + "/two"
+    two.Clang ~ clang
     two.Quiet = true
-    two.Store = one.Store
+    two.Store ~ one.Store
     two.Target = one.Target
     assert BuildProgram(fe, two, "app.olang", d) == 0
     assert two.Compiled == 0 and two.Linked == 1 and statusOf($two.Dir + "/app") == 41
@@ -1873,7 +2106,7 @@ test "B3j: an object another directory's build left in the store is taken from i
 }
 
 test "B3k: an object one build claims another waits for, unless the build that claimed it is gone" {
-    dir := try os.MkTemp("", "olang-claim-")
+    dir :~ try os.MkTemp("", "olang-claim-")
     defer: try os.RemoveAll(dir) catch os.Error { }
     obj := $dir + "/m.0123.o"
     a := compiles()
@@ -1895,7 +2128,7 @@ test "B3k: an object one build claims another waits for, unless the build that c
 }
 
 test "listed test files run one after another in processes of their own, a signal said" {
-    dir := try os.MkTemp("", "olang-tfiles-")
+    dir :~ try os.MkTemp("", "olang-tfiles-")
     defer: try os.RemoveAll(dir) catch os.Error { }
     # a stand-in compiler: writes its arguments to a log, and ends as the file it is given says
     exe := $dir + "/fake"
@@ -1912,21 +2145,21 @@ test "listed test files run one after another in processes of their own, a signa
     assert TestFiles(c, exe, Array<String&>[], Array<String&>["c_none.olang", "d_ok.olang"], Array<String&>["w"]) == 0
     assert TestFiles(c, exe, Array<String&>[], Array<String&>["e_none.olang", "f_none.olang"], Array<String&>["w"]) == 1
     assert TestFiles(c, exe, Array<String&>[], Array<String&>["g_none.olang", "h_bad.olang"], Array<String&>["w"]) == 1
-    text := try os.ReadFile(log)
+    text :~ try os.ReadFile(log)
     assert text == ("test -debug a_ok.olang\ntest -debug b_ok.olang\ntest x_kill.olang\ntest y_bad.olang\ntest z_ok.olang\n" +
                     "test c_none.olang w\ntest d_ok.olang w\ntest e_none.olang w\ntest f_none.olang w\ntest g_none.olang w\ntest h_bad.olang w\n")
     assert SignalName(9) == "Killed" and SignalName(11) == "Segmentation fault" and SignalName(60) == "Unknown signal 60"
 }
 
 test "B3e: the run cache is kept within its cap, the oldest files going first and the program just built staying" {
-    dir := try os.MkTemp("", "olang-prune-")
+    dir :~ try os.MkTemp("", "olang-prune-")
     defer: try os.RemoveAll(dir) catch os.Error { }
     for n in Array<String&>["old", "mid", "new", "app", "app.link"]: try os.WriteFile($dir + "/" + $n, "0123456789")
     try os.MkDir($dir + "/rec")
     try os.WriteFile($dir + "/rec/x", "0123456789")
     os.Run("cd " + $os.Quote(dir) + " && touch -d @1001 old app.link rec && touch -d @1002 app && touch -d @1003 mid && touch -d @1004 new")
     Prune(dir, $dir + "/app", 3 * 4096 + 100)
-    left := try os.ReadDir(dir)
+    left :~ try os.ReadDir(dir)
     # old and mid went, the three files left (a block each) under the cap; the program's stamp stays beside it, and a
     # directory is not the run cache's to count or remove (its records keep within their own cap)
     assert left == Array<String&>["app", "app.link", "new", "rec"]
@@ -1935,7 +2168,7 @@ test "B3e: the run cache is kept within its cap, the oldest files going first an
 }
 
 test "the caches' caps: a cache's files held by stem, a directory whole, what was used last staying" {
-    dir := try os.MkTemp("", "olang-trim-")
+    dir :~ try os.MkTemp("", "olang-trim-")
     defer: try os.RemoveAll(dir) catch os.Error { }
     for n in Array<String&>["a1.c", "a1.olang", "b2.c", "c3.c"]: try os.WriteFile($dir + "/" + $n, "0123456789")
     try os.MkDir($dir + "/d4")
@@ -1952,4 +2185,14 @@ test "the caches' caps: a cache's files held by stem, a directory whole, what wa
     assert try os.ReadDir(dir) == Array<String&>["a1.c", "a1.olang", "c3.c"]
     Touch($dir + "/c3.c")
     assert (try os.FileInfo.Stat($dir + "/c3.c")).ModTime > Recent()
+}
+
+test "a bitcode object is told from machine code by its first bytes" {
+    dir :~ try os.MkTemp("", "olang-bitcode-")
+    try os.WriteFile($dir + "/a.o", "BC\xC0\xDE rest") catch os.Error { }
+    try os.WriteFile($dir + "/b.o", "\x7FELF rest") catch os.Error { }
+    try os.WriteFile($dir + "/c.o", "BC") catch os.Error { }
+    assert isBitcode($dir + "/a.o") and not isBitcode($dir + "/b.o") and not isBitcode($dir + "/c.o")
+    assert not isBitcode($dir + "/none.o")
+    try os.RemoveAll(dir) catch os.Error { }
 }

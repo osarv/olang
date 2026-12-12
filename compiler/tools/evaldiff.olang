@@ -44,12 +44,22 @@ Expected Array<String&> = Array<String&>[
     "tests/cimport.olang: a packed record of bitfields is a packed struct, its bits C's (X18, X11a) - a struct by value to C (B3e)"
     # X13: C is handed an export fn to call back, which under interpret is no function C can call (B3e)
     "checks/cases/x13qsort.olang - an export fn handed to C (B3e)"
+    "tests/feedpart.olang: D9i: a local given parts after its copy from a global is stored back with them - an export fn handed to C (B3e)"
+    # X13a: a C function pointer is made of an export fn's C entry, or called into C's code - neither of which
+    # interpret has (B3e); and the structs holding them are structs of pointers to C. A fresh one's null runs
+    "checks/cases/x13acookie.olang - a C function pointer made of an export fn (X13a, B3e)"
+    "tests/cfnptr.olang: C calls the export fns a struct of function pointers holds, and leaves a null one uncalled - a struct of C function pointers to C (X13a, B3e)"
+    "tests/cfnptr.olang: the program calls the functions C gives back, in a struct and alone - a call through a C function pointer (X13a, B3e)"
+    "tests/cfnptr.olang: a table reached through a pointer to a pointer, as JNI's is, is read out and called through - a call through a C function pointer (X13a, B3e)"
+    "tests/cfnptrmod.olang: a call through another module's C function pointer, from several call sites - a C function pointer made of an export fn (X13a, B3e)"
 ]
 
 # the tests the interpreter is not given at all, since they would never end - by name, as Expected names a test: a task
 # spinning or blocked in C until another runs beside it, which under interpret never happens (B3e). The file's other
 # tests run, named by the words test takes (B7a). A whole file named is not run (a program too slow interpreted)
 Skipped Array<String&> = Array<String&>[
+    # B3e: its one test serves on loopback under a join, and the interpreter runs the join's tasks one after another
+    "std/https.olang - its server's Accept blocks in C for a task the client's join runs only after it (B3e)"
     "checks/cases/gemmflat.olang - matrix products over ten minutes interpreted (the memory it holds flat is the build's)"
     # O8e: a million nodes churned, minutes interpreted, and the peak each asserts is the interpreting compiler's
     "checks/cases/o8earrays.olang - a million nodes churned, minutes interpreted; its peak is the compiler's under interpret"
@@ -64,14 +74,16 @@ Skipped Array<String&> = Array<String&>[
     "std/chan.olang: Ready.Select: sends through SendOf, a rendezvous handing its value to a waiting receiver - Select polls for a task (B3e)"
     "checks/cases/c6selectjoin.olang - Select polls for a task its join runs only after it (B3e)"
     "std/net.olang: a TCP connection over loopback carries bytes both ways - Accept blocks in C for a task (B3e)"
+    "std/net.olang: a unix socket carries bytes both ways, is owner-only, and a stale file is replaced - Accept blocks in C for a task (B3e)"
+    "std/http1.olang: the server on loopback answers the client - Accept blocks in C for a task (B3e)"
     # a million frames deep: the interpreter's frames take ~3.7 KB each, so ~4 GB, beside the suite's other processes
     "std/os.olang: RunOnStack runs a recursion deeper than a thread's own stack holds, and waits for it - a million frames, ~4 GB interpreted"
 ]
 
 fn main() {
-    args := os.Args()
+    args :~ os.Args()
     # absolute, since a case is interpreted in a directory of its own
-    olang := try os.RealPath(toolkit.Compiler()) catch os.Error { toolkit.Die("evaldiff: no compiler " + $toolkit.Compiler()) }
+    olang :~ try os.RealPath(toolkit.Compiler()) catch os.Error { toolkit.Die("evaldiff: no compiler " + $toolkit.Compiler()) }
     verbose := false
     part, parts I64 = 0, 0
     files Vec<String&>
@@ -124,13 +136,13 @@ fn result.compare(gold toolkit.Golden&, olang String&, f String&, v Bool) result
         if not e.StartsWith($f + " - "): continue
         r := result()
         r.Known = true
-        r.Row = $f + ": not interpreted - " + $e[f.Len() + 3:] + "\n"
+        r.Row ~ $f + ": not interpreted - " + $e[f.Len() + 3:] + "\n"
         return r
     }
     s0 := toolkit.StoredRun.RunStored(gold, f)
     if not s0.Found {
         r := result()
-        r.Row = $f + ": no stored run in compiler/goldens/run.txt (make rungold)\n"
+        r.Row ~ $f + ": no stored run in compiler/goldens/run.txt (make rungold)\n"
         return r
     }
     return result.program(s0, olang, f) if f.StartsWith("checks/") else result.tests(s0, olang, f, v)
@@ -158,8 +170,8 @@ fn result.tests(s0 toolkit.StoredRun&, olang String&, f String&, v Bool) result 
     rows := StringBuilder()
     diffs, unlisted I64 = 0, 0
     for name in a.Keys() {
-        x := try a.Get(name) catch default ""
-        y := try b.Get(name) catch default "missing"
+        x :~ try a.Get(name) catch default ""
+        y :~ try b.Get(name) catch default "missing"
         if x == y: continue
         diffs++
         k := listed($f + ": " + $name) or listed(f)
@@ -170,7 +182,9 @@ fn result.tests(s0 toolkit.StoredRun&, olang String&, f String&, v Bool) result 
         if a.Has(name): continue
         diffs++
         if not listed(f): unlisted++
-        rows.Push("    " + $name + ": not in the built run, interpreted " + $(try b.Get(name) catch default "") + "\n")
+        # a test the stored run lacks was added after compiler/goldens/run.txt was captured: the golden is stale, not the evaluator
+        rows.Push("    " + $name + ": not in the stored built run (compiler/goldens/run.txt is older than the test - make rungold), interpreted " +
+                  $(try b.Get(name) catch default "") + "\n")
     }
     # a status differs as the tests that differ say (1 where one fails) - with none differing, only a listed file may
     statusDiffers := p.Status != s0.Status
@@ -178,13 +192,13 @@ fn result.tests(s0 toolkit.StoredRun&, olang String&, f String&, v Bool) result 
     r.Equal = diffs == 0 and not statusDiffers
     r.Known = not r.Equal and unlisted == 0
     if r.Equal {
-        r.Row = $f + ": same " + $a.Len() + $stale(f) + "\n"
+        r.Row ~ $f + ": same " + $a.Len() + $stale(f) + "\n"
         return r
     }
     s0ok, s0f := counts(a)
     pok, pf := counts(b)
-    why := "" if b.Len() > 0 else " - " + $firstLine($p.Stdout + "\n" + $p.Stderr)
-    r.Row = ($f + ": built " + $s0ok + " ok " + $s0f + " fail (status " + $s0.Status + "); interpreted " + $pok + " ok " + $pf + " fail (status " +
+    why :~ "" if b.Len() > 0 else " - " + $firstLine($p.Stdout + "\n" + $p.Stderr)
+    r.Row ~ ($f + ": built " + $s0ok + " ok " + $s0f + " fail (status " + $s0.Status + "); interpreted " + $pok + " ok " + $pf + " fail (status " +
              $p.Status + "); " + $diffs + " differ" + $(" as listed" if r.Known else "") + $why + "\n" + $rows.ToString())
     return r
 }
@@ -193,12 +207,12 @@ fn result.tests(s0 toolkit.StoredRun&, olang String&, f String&, v Bool) result 
 # output and status held to the stored run's
 fn result.program(s0 toolkit.StoredRun&, olang String&, f String&) result {
     r := result()
-    root := try os.Cwd() catch os.Error { toolkit.Die("evaldiff: no working directory") }
-    name := filepath.Base(f)
+    root :~ try os.Cwd() catch os.Error { toolkit.Die("evaldiff: no working directory") }
+    name :~ filepath.Base(f)
     dir := $root + "/build/evaldiff/" + $name[:name.Len() - 6]
     try os.RemoveAll(dir) catch os.Error { }
     try os.MkDirAll(dir) catch os.Error { toolkit.Die("evaldiff: cannot make " + $dir) }
-    text := toolkit.Read(f)
+    text :~ toolkit.Read(f)
     toolkit.Write($dir + "/" + $name, text)
     args := Vec<String&>()
     for a in Array<String&>["timeout", limit(), "env", "OLANG_EVALUATE=1", olang]: args.Push(a)
@@ -216,13 +230,13 @@ fn result.program(s0 toolkit.StoredRun&, olang String&, f String&) result {
     r.Equal = sameOut and p.Status == s0.Status
     r.Known = not r.Equal and listed(f)
     if r.Equal {
-        r.Row = $f + ": same" + $stale(f) + "\n"
+        r.Row ~ $f + ": same" + $stale(f) + "\n"
         try os.RemoveAll(dir) catch os.Error { }
         return r
     }
-    what := "" if sameOut else ", its output (in " + $dir + ")"
+    what :~ "" if sameOut else ", its output (in " + $dir + ")"
     toolkit.Write($dir + "/interpreted.txt", $out + "\n--- standard error\n" + $p.Stderr)
-    r.Row = ($f + ": differs - status built " + $s0.Status + ", interpreted " + $p.Status + $what + $(" as listed" if r.Known else "") +
+    r.Row ~ ($f + ": differs - status built " + $s0.Status + ", interpreted " + $p.Status + $what + $(" as listed" if r.Known else "") +
              " - " + $firstLine(p.Stderr) + "\n")
     return r
 }

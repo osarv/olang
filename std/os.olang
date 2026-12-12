@@ -10,11 +10,24 @@ import unistd "unistd.h"
 import fcntl "fcntl.h"
 import stdlib "stdlib.h"
 import stdio "stdio.h"
-import sysstat "sys/stat.h"
-import syswait "sys/wait.h"
-import csignal "signal.h"
 import ctime "time.h"
-import mman "sys/mman.h"
+
+# B12f: POSIX's processes, memory files, waits and signals - not on Windows, where the runtime's functions below do
+# what they did (mingw-w64's headers have none of these)
+if TargetOs != "windows" {
+    import sysstat "sys/stat.h"
+    import syswait "sys/wait.h"
+    import csignal "signal.h"
+    import cpoll "poll.h"
+}
+# memfd_create's header: read only where memfd() calls it (Android makes the system call itself, macOS has none)
+if TargetOs != "windows" and TargetOs != "android" and TargetOs != "macos" {
+    import mman "sys/mman.h"
+}
+# eventfd and pidfd_open, which a wait in poll(2) needs: Linux's (and Android's) alone
+if TargetOs == "linux" or TargetOs == "android" {
+    import ceventfd "sys/eventfd.h"
+}
 
 extern {
     fn __olang_arg_count() I64
@@ -29,6 +42,28 @@ extern {
     fn __olang_mkdtemp(template mut Array<U8>&) I32
     fn __olang_run_on_stack(bytes I64, f fn&())
     fn __olang_on_crash(message Array<U8>, len I64)
+    # B12f: Windows' processes and files (std/runtime/windows.ll)
+    fn __olang_win_spawn(app Array<U8>, cmd Array<U8>, stdin I32, stdout I32, stderr I32, dir Array<U8>) I32
+    fn __olang_win_wait(pid I32, status Array<I32>, nohang I32) I32
+    fn __olang_win_kill(pid I32)
+    fn __olang_win_tempfd() I32
+    fn __olang_win_rename(from Array<U8>, to Array<U8>) I32
+    fn __olang_win_link(from Array<U8>, to Array<U8>) I32
+}
+
+# B12f: Windows' own calls behind Executable and SetEnv (kernel32 and the C runtime, which mingw-w64 links)
+if TargetOs == "windows" {
+    extern {
+        fn GetModuleFileNameA(module I64, buf Array<U8>, size U32) U32
+        fn _putenv_s(name Array<U8>, value Array<U8>) I32
+    }
+}
+
+# B12g: macOS's own call behind Executable (libSystem's dyld part)
+if TargetOs == "macos" {
+    extern {
+        fn _NSGetExecutablePath(buf Array<U8>, size mut Array<U32>&) I32
+    }
 }
 
 # why a file-system call failed - errno's commonest answers, by name (X6's classes, in their order), and Failed for
@@ -88,7 +123,7 @@ fn Args() mut Array<String&>& {
     for i in range n {
         text := Array<U8>(__olang_arg(i, Array<U8>(0), 0))
         __olang_arg(i, text, text.Len())
-        args[i] = String(text)
+        args[i] ~ String(text)
     }
     return args
 }
@@ -98,6 +133,44 @@ fn Env(name String&) String& ? Error {
     key := $name + "\0"
     return try copyOut(fn(buf mut Array<U8>&) I64 { return __olang_env(key, buf, buf.Len()) })
         catch Error { error Error.NotFound(name) }
+}
+
+# sets the environment variable "name" to "value" for this process and the programs it starts from now on; fails with
+# Failed when the system refuses (a name holding '=' or a zero byte, or no memory)
+fn SetEnv(name String&, value String&) ? Error {
+    if name == "" or name.Contains("=") or name.Contains("\0") or value.Contains("\0"): error Error.Failed(name)
+    key := $name + "\0"
+    val := $value + "\0"
+    if TargetOs == "windows" {
+        if _putenv_s(key, val) != 0: error Error.Failed(name)
+    } else {
+        if stdlib.setenv(key, val, 1) != 0: error Error.Failed(name)
+    }
+}
+
+# the path of the program this process runs, absolute: /proc/self/exe's target on Linux and Android, the module's file
+# name on Windows, the path dyld loaded it from on macOS with every link resolved; fails where the system does not say
+fn Executable() String& ? Error {
+    if TargetOs == "macos" {
+        loaded :~ try copyOut(fn(buf mut Array<U8>&) I64 {
+            size := Array<U32>[U32(buf.Len())]
+            if _NSGetExecutablePath(buf, size) != 0: return I64(size[0])     # too small: the room it needs
+            for i in range buf.Len() {
+                if buf[i] == 0: return i
+            }
+            return buf.Len() + 1
+        })
+        return try RealPath(loaded)
+    } else if TargetOs == "windows" {
+        return try copyOut(fn(buf mut Array<U8>&) I64 {
+            if buf.Len() == 0: return 260                 # MAX_PATH to start with: an empty buffer gets no length back
+            n := I64(GetModuleFileNameA(0, buf, U32(buf.Len())))
+            if n == 0: return -1
+            return n + 1 if n >= buf.Len() else n         # filled to the brim: maybe cut short, so more room is asked
+        })
+    } else {
+        return try ReadLink("/proc/self/exe")
+    }
 }
 
 # B5b: ends the process with "code" as its exit status (the platform passes on its low 8 bits), by the process's
@@ -139,6 +212,7 @@ fn IsTerminal(fd I32) Bool { return unistd.isatty(fd) == 1 }
 fn Run(cmd String&) I32 {
     status := stdlib.system($cmd + "\0")
     if status < 0: return 127
+    if TargetOs == "windows": return status              # B12f: the command's exit code itself, no wait status
     if status % 256 != 0 { return 128 + status % 128 }        # ended by a signal
     return status / 256
 }
@@ -202,7 +276,17 @@ fn ExecInPlace(path String&, args ...String&) ? Error {
         }
         at++
     }
-    __olang_exec($path + "\0", line, args.Len())
+    if TargetOs == "windows" {
+        # B12f: Windows starts a program, never puts one in a process's place: it runs with this program's streams,
+        # and this one ends with its status
+        pid := __olang_win_spawn($path + "\0", winCommandLine(args), -1, -1, -1, "\0")
+        if pid < 0: try raise(__olang_err(), path)
+        waited := Array<I32>(1)
+        __olang_win_wait(pid, waited, 0)
+        Exit((waited[0] >> 8) & 0xFF)
+    } else {
+        __olang_exec($path + "\0", line, args.Len())
+    }
     try raise(__olang_err(), path)
     error Error.Failed(path)
 }
@@ -216,6 +300,7 @@ type Process struct(pid I32, out I32, errs I32, capture Bool) {
     errs
     capture
     waited Bool = false
+    wakes I64 = 0       # how often WaitUntil's wait woke: what its tests count to see it blocks, not polls
 }
 
 # the program's process id, as the system knows it
@@ -225,6 +310,46 @@ fn (p Process&) Pid() I32 { return p.pid }
 # running, without waiting for it: a program to run beside this one (a server a test talks to, several commands at
 # once), or one to give up on. Fails as Exec does when it cannot be started
 fn Process.Start(args ...String&, input Array<U8>& = "", capture Bool = true, dir String& = "") Process ? Error {
+    line := try commandLine(args, dir)
+    feed := try feedFor(input, args[0])
+    defer: unistd.close(feed)
+    out I32 = -1                                        # -1: this program's own, which the child inherits
+    errs I32 = -1
+    if capture {                                        # the Process keeps both: closed by Wait, or here if Start fails
+        out = try memFile()
+        e := memfd()
+        if e < 0: try closeAndRaise(out, __olang_err(), "")
+        errs = e
+    }
+    pid := startProgram(args, line, feed, out, errs, $dir + "\0")
+    if pid < 0 {
+        code := __olang_err()
+        if capture {
+            unistd.close(out)
+            unistd.close(errs)
+        }
+        try raise(code, args[0])
+    }
+    return Process(pid, out, errs, capture)
+}
+
+# the program args[0] with args as its command line, as Exec runs it, its standard input the null device and its output
+# and error where this program's own go, waited for: its status (as Output.Exec's Status). It makes no file of any
+# kind - no memory file, no temporary file - so a program that must never write or remove one can still start another.
+# Fails as Exec does when the program cannot be started
+fn ExecStatus(args ...String&, dir String& = "") I32 ? Error {
+    line := try commandLine(args, dir)
+    feed := try nullDevice()
+    defer: unistd.close(feed)
+    pid := startProgram(args, line, feed, -1, -1, $dir + "\0")
+    if pid < 0: try raise(__olang_err(), args[0])
+    p := Process(pid, -1, -1, false)
+    ran := try p.Wait()
+    return ran.Status
+}
+
+# Exec's checks of its arguments and directory, and the arguments as one block, each ended by a zero byte
+fn commandLine(args Array<String&>&, dir String&) Array<U8> ? Error {
     if args.Len() == 0: error Error.Failed("")
     size I64 = 0
     for a in args {
@@ -240,7 +365,7 @@ fn Process.Start(args ...String&, input Array<U8>& = "", capture Bool = true, di
         info := try FileInfo.Stat(dir)
         if info.Kind != FileKind.DIR: error Error.NotDir(dir)
     }
-    line := Array<U8>(size)                         # the arguments, each ended by a zero byte
+    line := Array<U8>(size)
     at I64 = 0
     for a in args {
         for c in a {
@@ -249,28 +374,55 @@ fn Process.Start(args ...String&, input Array<U8>& = "", capture Bool = true, di
         }
         at++
     }
-    feed := try memFile()
-    defer: unistd.close(feed)
-    try io.Write(feed, input) catch io.Error { error Error.Failed(args[0]) }
-    unistd.lseek(feed, 0, 0)
-    out I32 = -1                                        # -1: this program's own, which the child inherits
-    errs I32 = -1
-    if capture {                                        # the Process keeps both: closed by Wait, or here if Start fails
-        out = try memFile()
-        e := mman.memfd_create("olang\0", 1)
-        if e < 0: try closeAndRaise(out, __olang_err(), "")
-        errs = e
+    return line
+}
+
+# __olang_spawn, or on Windows the command line CreateProcess takes (B12f)
+fn startProgram(args Array<String&>&, line Array<U8>&, feed I32, out I32, errs I32, dir String&) I32 {
+    if TargetOs == "windows" {
+        return __olang_win_spawn("\0", winCommandLine(args), feed, out, errs, dir)
+    } else {
+        return __olang_spawn(line, args.Len(), feed, out, errs, dir)
     }
-    pid := __olang_spawn(line, args.Len(), feed, out, errs, $dir + "\0")
-    if pid < 0 {
-        code := __olang_err()
-        if capture {
-            unistd.close(out)
-            unistd.close(errs)
+}
+
+# B12f: args as one Windows command line, NUL-terminated: each as msvcrt's startup takes a command line apart - as it
+# is where it holds no space, tab or quote and is not empty, else quoted, a quote in it escaped by a backslash and the
+# backslashes before a quote doubled
+fn winCommandLine(args Array<String&>&) String {
+    b := StringBuilder()
+    for i, a in args {
+        if i > 0: b.PushChar(' ')
+        if a.Len() > 0 and not a.Contains(" ") and not a.Contains("\t") and not a.Contains("\"") {
+            b.Push(a)
+            continue
         }
-        try raise(code, args[0])
+        b.PushChar('"')
+        slashes I64 = 0
+        for c in a {
+            if c == '\\' {
+                slashes++
+                continue
+            }
+            n := slashes * 2 + 1 if c == '"' else slashes
+            for _ in range n: b.PushChar('\\')
+            b.PushChar(Char(c))
+            slashes = 0
+        }
+        for _ in range slashes * 2: b.PushChar('\\')
+        b.PushChar('"')
     }
-    return Process(pid, out, errs, capture)
+    b.PushChar('\0')
+    return b.ToString()
+}
+
+# waitpid(2), or on Windows the runtime's wait on the process (B12f) - giving a wait status alike
+fn waitFor(pid I32, waited mut Array<I32>&, nohang Bool) I32 {
+    if TargetOs == "windows" {
+        return __olang_win_wait(pid, waited, 1 if nohang else 0)
+    } else {
+        return syswait.waitpid(pid, waited, 1 if nohang else 0)
+    }
 }
 
 # waits for the program to end and gives what it did - its status, and what it wrote when Start captured it, built where
@@ -278,7 +430,7 @@ fn Process.Start(args ...String&, input Array<U8>& = "", capture Bool = true, di
 fn (p mut Process&) Wait() Output ? Error {
     if p.waited: error Error.Failed("")
     waited := Array<I32>(1)
-    if syswait.waitpid(p.pid, waited, 0) < 0: try p.lost(__olang_err())
+    if waitFor(p.pid, waited, false) < 0: try p.lost(__olang_err())
     return try p.ended(waited[0])
 }
 
@@ -293,35 +445,95 @@ fn (p mut Process&) lost(code I32) ? Error {
 }
 
 # Wait, killing the program once tok fires and it has not ended: then it fails with the token's reason, once the
-# program has ended. Asks every few milliseconds at most - sooner while the program is young, so a short one is not
-# kept waiting - as nothing can wait for a child and a token at once
+# program has ended. It blocks in poll(2) until the program ends (its pidfd turns readable), the token is cancelled (an
+# eventfd its waiter is woken through, cancel's Park) or the deadline passes - nothing else wakes it. Where the system
+# has no pidfd_open (Linux before 5.3, or a sandbox refusing it) a program's end cannot be waited for beside anything
+# else, so the wait asks after it in naps doubling from 50 microseconds to 10 milliseconds - a Cancel() still waking it
+# at once
 fn (p mut Process&) WaitUntil(tok cancel.Token&) Output ? Error, cancel.Stopped {
     if p.waited: error Error.Failed("")
+    if TargetOs == "linux" or TargetOs == "android" {
+        return try p.waitPolling(tok)
+    } else {
+        return try p.waitNapping(tok)
+    }
+}
+
+# B12f, B12g: WaitUntil on Windows and macOS, which have no descriptor a program's end makes readable: the program asked
+# after in naps doubling from 50 microseconds to 10 milliseconds, as where Linux has no pidfd_open
+fn (p mut Process&) waitNapping(tok cancel.Token&) Output ? Error, cancel.Stopped {
     waited := Array<I32>(1)
-    nap := ctime.timespec()
-    left := ctime.timespec()
-    step I64 = 50000                                    # nanoseconds, doubling up to cancel.PollNs
+    step I64 = 50000
     for {
-        got := syswait.waitpid(p.pid, waited, 1)                # WNOHANG
+        got := waitFor(p.pid, waited, true)
         if got < 0: try p.lost(__olang_err())
         if got == p.pid: return try p.ended(waited[0])
         if tok.Cancelled() {
             p.Kill()
-            if syswait.waitpid(p.pid, waited, 0) < 0: try p.lost(__olang_err())
+            if waitFor(p.pid, waited, false) < 0: try p.lost(__olang_err())
             try p.ended(waited[0]) catch Error { }
             try tok.Reason()
         }
-        nap.tv_nsec = step
-        ctime.nanosleep(nap, left)
-        if step < cancel.PollNs: step = step * 2
+        ns := tok.LeftNs()
+        if ns < 0 or ns > step: ns = step
+        if step < 10000000: step = step * 2
+        nap := ctime.timespec()
+        nap.tv_sec = ns / 1000000000
+        nap.tv_nsec = I32(ns % 1000000000)
+        ctime.nanosleep(nap, nap)
+        p.wakes++
     }
     unreachable
+}
+
+# WaitUntil where the system has poll(2), eventfd and pidfd_open (Linux, Android)
+if TargetOs == "linux" or TargetOs == "android" {
+    fn (p mut Process&) waitPolling(tok cancel.Token&) Output ? Error, cancel.Stopped {
+        waited := Array<I32>(1)
+        set := Array<cpoll.pollfd>(2)
+        set[0].fd = I32(unistd.syscall(434, p.pid, 0))     # pidfd_open(2): the same number on every Linux architecture
+        set[1].fd = ceventfd.eventfd(0, I32(ceventfd.EFD_CLOEXEC))
+        set[0].events = I16(cpoll.POLLIN)
+        set[1].events = I16(cpoll.POLLIN)
+        w := cancel.Park(set[1].fd)
+        defer {
+            cancel.Done(w)
+            for e in set {
+                if e.fd >= 0: unistd.close(e.fd)
+            }
+        }
+        step I64 = 50000                                    # the fallback's nap, in nanoseconds
+        for {
+            got := syswait.waitpid(p.pid, waited, 1)                # WNOHANG
+            if got < 0: try p.lost(__olang_err())
+            if got == p.pid: return try p.ended(waited[0])
+            if tok.Cancelled() {
+                p.Kill()
+                if syswait.waitpid(p.pid, waited, 0) < 0: try p.lost(__olang_err())
+                try p.ended(waited[0]) catch Error { }
+                try tok.Reason()
+            }
+            ns := tok.LeftNs()
+            if set[0].fd < 0 {
+                if ns < 0 or ns > step: ns = step
+                if step < 10000000: step = step * 2
+            }
+            cpoll.poll(set, 2, I32(-1 if ns < 0 else (ns + 999999) / 1000000))
+            p.wakes++
+        }
+        unreachable
+    }
 }
 
 # ends the program now (SIGKILL), unless it has ended and been waited for - then nothing, since its process id may
 # already be another program's. Wait still has to be called, and gives a status of 137 (128 + 9) when this ended it
 fn (p mut Process&) Kill() {
-    if not p.waited: csignal.kill(p.pid, 9)
+    if p.waited: return
+    if TargetOs == "windows" {
+        __olang_win_kill(p.pid)
+    } else {
+        csignal.kill(p.pid, 9)
+    }
 }
 
 # what the program did, from its wait status, its descriptors closed after what it wrote is read back
@@ -340,20 +552,73 @@ fn (p mut Process&) ended(waitStatus I32) Output ? Error {
 # a file in memory, with no name in the file system: written and read through its descriptor as any file, gone once
 # closed - and closed in any program Exec starts (MFD_CLOEXEC), but for the copies it is given as its standard streams
 fn memFile() I32 ? Error {
-    fd := mman.memfd_create("olang\0", 1)
+    fd := memfd()
     try check(fd)
     return fd
 }
 
+# a started program's standard input: a descriptor holding input from its start, or the null device when input is
+# empty - no file is made for it then, so nothing is left to remove (B12g's temporary file on macOS, B12f's on Windows);
+# closed in any program Exec starts, as memFile's is
+fn feedFor(input Array<U8>&, program String&) I32 ? Error {
+    if input.Len() == 0: return try nullDevice()
+    feed := try memFile()
+    try io.Write(feed, input) catch io.Error {
+        unistd.close(feed)
+        error Error.Failed(program)
+    }
+    unistd.lseek(feed, 0, 0)
+    return feed
+}
+
+# the null device opened for reading, closed in any program Exec starts
+fn nullDevice() I32 ? Error {
+    fd := (fcntl.open("NUL\0", 0x8080) if TargetOs == "windows" else    # O_BINARY | O_NOINHERIT
+           fcntl.open("/dev/null\0", 0x1000000) if TargetOs == "macos" else   # O_RDONLY | O_CLOEXEC
+           fcntl.open("/dev/null\0", 0x80000))                               # O_RDONLY | O_CLOEXEC
+    try check(fd, "/dev/null")
+    return fd
+}
+
+# memfd_create(2) with MFD_CLOEXEC: a descriptor, or -1. Android's C library declares it from API level 30 only, so a
+# build for an earlier one (B12e) makes the system call itself
+fn memfd() I32 {
+    if TargetOs == "windows" {
+        return __olang_win_tempfd()                         # B12f: a temporary file, deleted once closed
+    } else if TargetOs == "android" {
+        return I32(unistd.syscall(279, "olang\0".ToC(), 1)) # SYS_memfd_create on aarch64
+    } else if TargetOs == "macos" {
+        return macTempFd()                                  # B12g: no memfd_create there
+    } else {
+        return mman.memfd_create("olang\0", 1)
+    }
+}
+
+# B12g: a file in the temporary directory with its name removed at once - gone once closed, as a memfd is - and closed
+# in any program Exec starts (FD_CLOEXEC); -1 where none can be made - declared on macOS alone, since
+# fcntl and mkstemp are not every C library's (mingw-w64 has neither)
+if TargetOs == "macos" {
+    fn macTempFd() I32 {
+        dir :~ try Env("TMPDIR") catch default "/tmp"
+        base :~ dir[:dir.Len() - 1] if dir.EndsWith("/") else dir
+        template Array<U8> = ($base + "/olang.XXXXXX\0").Bytes()
+        fd := stdlib.mkstemp(template)
+        if fd < 0: return -1
+        unistd.unlink(template)
+        fcntl.fcntl(fd, 2, 1)                                   # F_SETFD, FD_CLOEXEC
+        return fd
+    }
+}
+
 # everything written to the file fd, from its start, as text built where the caller puts it
 fn readBack(fd I32) String& ? Error {
-    size := unistd.lseek(fd, 0, 2)
+    size := seek(fd, 2)
     if size < 0: try raise(__olang_err(), "")
-    unistd.lseek(fd, 0, 0)
+    seek(fd, 0)
     text := Array<U8>(size)
     got I64 = 0
     for got < size {
-        n := unistd.read(fd, text[got:], U64(size - got))
+        n := rawRead(fd, text[got:])
         if n < 0: try raise(__olang_err(), "")
         if n == 0: error Error.Failed("")
         got += n
@@ -366,25 +631,63 @@ fn readBack(fd I32) String& ? Error {
 fn ReadFile(path String&) String& ? Error {
     if IsDir(path) { error Error.IsDir(path) }      # a directory opens, and its size means nothing
     f := try File.Open(path)
-    # the size is where reading starts from, nothing more: the end is where a read finds it. A byte past the size, so the
-    # read that finds the end is the next one, and room doubled for a file longer than it said - one in /proc, or a pipe,
-    # has no size to give (lseek fails or says 0), and a file may grow while it is read
-    size := unistd.lseek(f.fd, 0, 2)
-    if size < 0 { size = 0 } else { unistd.lseek(f.fd, 0, 0) }
-    text := Array<U8>(size + 1)
-    got I64 = 0
-    for {
-        if got == text.Len() {
-            more := Array<U8>(text.Len() * 2)
-            for i in range got: more[i] = text[i]
-            text = more
+    # the size is where reading starts from, nothing more: the end is where a read finds it. Room for exactly the size,
+    # so a file that has it becomes the String in the storage it was read into, not copied (D9i); a read of one byte
+    # past it finds the end - or more: a file in /proc, or a pipe, has no size to give (lseek fails or says 0), and a
+    # file may grow while it is read
+    size := seek(f.fd, 2)
+    if size < 0 { size = 0 } else { seek(f.fd, 0) }
+    text := Array<U8>(size)
+    got := try readInto(f.fd, text, 0, path)
+    if got < size: return String(text[:got])
+    past := Array<U8>(1)
+    n := rawRead(f.fd, past)
+    if n < 0: try raise(__olang_err(), path)
+    if n > 0 {
+        grown := Array<U8>((size * 2).Max(4096))
+        for i in range size: grown[i] = text[i]
+        grown[size] = past[0]
+        got = size + 1
+        for {
+            got = try readInto(f.fd, grown, got, path)
+            if got < grown.Len(): return String(grown[:got])
+            bigger := Array<U8>(grown.Len() * 2)
+            for i in range got: bigger[i] = grown[i]
+            grown = bigger
         }
-        n := unistd.read(f.fd, text[got:], U64(text.Len() - got))
+    }
+    return String(text)                             # the file's bytes, read as text (T29c)
+}
+
+# lseek(2) to the start (whence 0) or the end (2), giving the offset: msvcrt's _lseeki64 on Windows, whose lseek's
+# offset is 32 bits wide (B12f)
+fn seek(fd I32, whence I32) I64 {
+    if TargetOs == "windows" {
+        return unistd._lseeki64(fd, 0, whence)
+    } else {
+        return unistd.lseek(fd, 0, whence)
+    }
+}
+
+# read(2) into buf, as much as one call takes: msvcrt's count is 32 bits wide (B12f)
+fn rawRead(fd I32, buf mut Array<U8>&) I64 {
+    if TargetOs == "windows" {
+        return unistd.read(fd, buf, U32(buf.Len().Min(1 << 30)))
+    } else {
+        return unistd.read(fd, buf, U64(buf.Len()))
+    }
+}
+
+# reads from fd into text from "at" until text is full or the input ends, giving back how much text holds then
+fn readInto(fd I32, text mut Array<U8>&, at I64, path String&) I64 ? Error {
+    got := at
+    for got < text.Len() {
+        n := rawRead(fd, text[got:])
         if n < 0: try raise(__olang_err(), path)
         if n == 0: break
         got += n
     }
-    return String(text[:got])        # the file's bytes, read as text (T29c)
+    return got
 }
 
 # closes fd and fails with the Error naming "code" - for a call that failed on an open descriptor, whose errno has
@@ -413,22 +716,25 @@ type File unique struct(fd I32) {
 
 # the file at "path", to write: created or emptied - 0666 less the process's umask, as C's creat gives it
 fn File.Create(path String&) File ? Error {
-    fd := fcntl.creat($path + "\0", 0x1B6)
+    fd := fcntl.creat($path + "\0", 0x1B6) if TargetOs != "windows" else fcntl.open($path + "\0", 0x8301, 0x180) # B12f: O_WRONLY | O_CREAT | O_TRUNC | O_BINARY
     try check(fd, path)
     return File(fd)
 }
 
+# O_WRONLY | O_CREAT | O_APPEND: Linux's; B12f: Windows' (O_APPEND is 8, and O_BINARY); B12g: macOS's (O_CREAT is 0x200)
+appendFlags I32 = 0x8109 if TargetOs == "windows" else 0x209 if TargetOs == "macos" else 0x441
+
 # the file at "path", to write at its end: created when it is not there, kept as it is when it is (O_WRONLY | O_CREAT |
 # O_APPEND, 0666 less the umask) - every write lands after what the file held, whoever else appends too
 fn File.Append(path String&) File ? Error {
-    fd := fcntl.open($path + "\0", 0x441, 0x1B6)
+    fd := fcntl.open($path + "\0", appendFlags, 0x1B6 if TargetOs != "windows" else 0x180)
     try check(fd, path)
     return File(fd)
 }
 
 # the file at "path", to read
 fn File.Open(path String&) File ? Error {
-    fd := fcntl.open($path + "\0", 0)
+    fd := fcntl.open($path + "\0", 0x8000 if TargetOs == "windows" else 0)
     try check(fd, path)
     return File(fd)
 }
@@ -482,7 +788,7 @@ fn IsDir(path String&) Bool {
 
 # makes the directory "path" - 0777 less the process's umask - whose parent must be there already
 fn MkDir(path String&) ? Error {
-    try check(sysstat.mkdir($path + "\0", 0x1FF), path)
+    try check(mkdir($path + "\0"), path)
 }
 
 # makes the directory "path" and every one above it that is missing; a directory already there is left as it is, and
@@ -491,8 +797,9 @@ fn MkDirAll(path String&) ? Error {
     if IsDir(path): return
     for i in range 1, path.Len() + 1 {
         if i < path.Len() and path[i] != '/': continue
-        part := path[:i]
-        if sysstat.mkdir($part + "\0", 0x1FF) != 0 {
+        part :~ path[:i]
+        if TargetOs == "windows" and part.EndsWith(":"): continue     # B12f: a drive, "C:"
+        if mkdir($part + "\0") != 0 {
             code := __olang_err()
             if code != 2 { try raise(code, part) }      # 2 is Exists: fine, when what exists is a directory
             if not IsDir(part): error Error.NotDir(part)
@@ -500,9 +807,28 @@ fn MkDirAll(path String&) ? Error {
     }
 }
 
+# mkdir(2), 0777 less the umask; Windows' takes the path alone (B12f)
+fn mkdir(p String&) I32 {
+    if TargetOs == "windows" {
+        return unistd.mkdir(p)
+    } else {
+        return sysstat.mkdir(p, 0x1FF)
+    }
+}
+
+# remove(3): a file, or an empty directory - which Windows' remove leaves to rmdir (B12f)
+fn remove(p String&) I32 {
+    if TargetOs == "windows" {
+        if IsDir(p[:p.Len() - 1]): return unistd.rmdir(p)
+        return stdio.remove(p)
+    } else {
+        return stdio.remove(p)
+    }
+}
+
 # removes the file, the symbolic link or the empty directory at "path"
 fn Remove(path String&) ? Error {
-    try check(stdio.remove($path + "\0"), path)
+    try check(remove($path + "\0"), path)
 }
 
 # removes what is at "path" and, when it is a directory, everything in it, depth first - as "rm -rf" does. A symbolic
@@ -515,7 +841,7 @@ fn RemoveAll(path String&) ? Error {
     for e > 1 and path[e - 1] == '/' { e -= 1 }      # "a/b/" names b
     s := e
     for s > 0 and path[s - 1] != '/': s -= 1
-    name := path[s:e]
+    name :~ path[s:e]
     if name == "." or name == "..": error Error.Failed(path)
     try removeTree(path)
 }
@@ -524,12 +850,12 @@ fn RemoveAll(path String&) ? Error {
 fn removeTree(path String&) ? Error {
     if path.Len() == 0: return
     p := $path + "\0"
-    if stdio.remove(p) == 0: return
+    if remove(p) == 0: return
     code := __olang_err()
     if code == 1 { return }                            # NotFound: nothing to remove
     if code != 6 and code != 2 { try raise(code, path) }   # NotEmpty, or Exists, which POSIX allows rmdir to say
     for n in try ReadDir(path): try removeTree($path + "/" + $n)
-    try check(stdio.remove(p), path)
+    try check(remove(p), path)
 }
 
 # a new, empty directory, made where no other directory or file is, and its path, built where the caller puts it: in
@@ -539,7 +865,7 @@ fn removeTree(path String&) ? Error {
 fn MkTemp(dir String& = "", prefix String& = "") String& ? Error {
     if prefix.Contains("/") { error Error.Failed(prefix) }   # a name, never a path below "dir"
     base := tempDir(dir)
-    sep := "" if base.EndsWith("/") else "/"
+    sep :~ "" if base.EndsWith("/") else "/"
     path Array<Char> = $base + $sep + $prefix + "XXXXXX\0"      # (mkdtemp writes the six characters: no String's)
     if __olang_mkdtemp(path) != 0: try raise(__olang_err(), base)
     return String(path[:path.Len() - 1])
@@ -548,41 +874,62 @@ fn MkTemp(dir String& = "", prefix String& = "") String& ? Error {
 # where MkTemp makes a directory: "dir", else TMPDIR, else /tmp
 fn tempDir(dir String&) String {
     if dir.Len() > 0: return $dir
-    env := try Env("TMPDIR") catch default ""
+    env :~ try Env("TMPDIR") catch default ""
     if env.Len() > 0: return $env
+    if TargetOs == "windows" {
+        # B12f: where Windows keeps temporary files
+        win := try Env("TEMP") catch default (try Env("TMP") catch default ".")
+        return $win if win.Len() > 0 else "."
+    }
     return "/tmp"
 }
 
 # moves what is at "from" to "to", in one step, replacing a file already at "to"
 fn Rename(from String&, to String&) ? Error {
-    try check(stdio.rename($from + "\0", $to + "\0"), from)
+    if TargetOs == "windows" {
+        try check(__olang_win_rename($from + "\0", $to + "\0"), from)   # B12f: msvcrt's will not replace a file
+    } else {
+        try check(stdio.rename($from + "\0", $to + "\0"), from)
+    }
 }
 
 # a second name, "to", for the file at "from" - a hard link: one file under two names, on one file system. Fails with
 # EXISTS where "to" is taken
 fn Link(from String&, to String&) ? Error {
-    try check(unistd.link($from + "\0", $to + "\0"), from)
+    if TargetOs == "windows" {
+        try check(__olang_win_link($from + "\0", $to + "\0"), from)
+    } else {
+        try check(unistd.link($from + "\0", $to + "\0"), from)
+    }
 }
 
 # what the symbolic link at "path" holds, as it was written - not resolved further
 fn ReadLink(path String&) String& ? Error {
-    p := $path + "\0"
-    cap I64 = 256
-    buf mut Array<U8>& = Array<U8>(cap)
-    n := unistd.readlink(p, buf, U64(cap))
-    for n == cap {                                  # it may not all have fitted: again, with twice the room
-        cap = cap * 2
-        buf = Array<U8>(cap)
-        n = unistd.readlink(p, buf, U64(cap))
+    if TargetOs == "windows" {
+        error Error.Failed(path)                        # B12f: not read on Windows yet
+    } else {
+        p := $path + "\0"
+        cap I64 = 256
+        buf mut Array<U8>& = Array<U8>(cap)
+        n := unistd.readlink(p, buf, U64(cap))
+        for n == cap {                                  # it may not all have fitted: again, with twice the room
+            cap = cap * 2
+            buf ~ Array<U8>(cap)
+            n = unistd.readlink(p, buf, U64(cap))
+        }
+        try check(n, path)
+        return String(buf[:n])
     }
-    try check(n, path)
-    return String(buf[:n])
 }
 
 # "path" made absolute, with every symbolic link, "." and ".." resolved - what it really names, which must exist
 fn RealPath(path String&) String& ? Error {
     p := $path + "\0"
-    return try copyOut(fn(buf mut Array<U8>&) I64 { return __olang_realpath(p, buf, buf.Len()) }, path)
+    got := try copyOut(fn(buf mut Array<U8>&) I64 { return __olang_realpath(p, buf, buf.Len()) }, path)
+    # B12f: Windows' _fullpath writes "\", olang's paths are written with "/" (which Windows takes too), so a path made
+    # here compares with one joined by filepath
+    if TargetOs == "windows": return got.Replace("\\", "/")
+    return got
 }
 
 # the directory the program is working in, as an absolute path
@@ -595,7 +942,7 @@ fn ReadDir(path String&) Array<String&>& ? Error {
     p := $path + "\0"
     all String& = try copyOut(fn(buf mut Array<U8>&) I64 { return __olang_dir(p, buf, buf.Len()) }, path)
     if all.Len() == 0: return Array<String&>(0)
-    names := all[:all.Len() - 1].Split("\0")      # each name ends in a NUL, the last one included
+    names :~ all[:all.Len() - 1].Split("\0")      # each name ends in a NUL, the last one included
     names.Sort(fn(a, b) { return a.Compare(b) < 0 })
     return names
 }
@@ -606,11 +953,26 @@ fn Quote(t String&) String& {
     start I64 = 0
     for i in range t.Len() {
         if t[i] == '\'' {
-            out = $out + $t[start:i] + "'\\''"
+            out ~ $out + $t[start:i] + "'\\''"
             start = i + 1
         }
     }
     return $out + $t[start:] + "'"
+}
+
+test "SetEnv sets what Env reads, and a program started later sees it" {
+    try SetEnv("OLANG_SETENV_TEST", "a b")
+    assert (try Env("OLANG_SETENV_TEST")) == "a b"
+    assert Run("test \"$OLANG_SETENV_TEST\" = \"a b\"") == 0
+    refused := false
+    try SetEnv("A=B", "x") catch Error { refused = true }
+    assert refused
+}
+
+test "Executable names this test program, absolute" {
+    p := try Executable()
+    assert p.StartsWith("/")
+    assert Exists(p)
 }
 
 test "Run gives a command's exit status" {
@@ -620,19 +982,21 @@ test "Run gives a command's exit status" {
 
 test "ReadFile reads what a command wrote" {
     assert Run("printf 'a\\nb' > build/os_test.txt") == 0
-    text := try ReadFile("build/os_test.txt") catch default ""
+    text :~ try ReadFile("build/os_test.txt") catch default ""
     assert text.Eq("a\nb")
-    missing := try ReadFile("build/no/such/file") catch Error.NotFound default "gone" catch default "other"
+    missing :~ try ReadFile("build/no/such/file") catch Error.NotFound default "gone" catch default "other"
     assert missing.Eq("gone")
 }
 
 # a file with no size to give - one in /proc, a pipe - is read to its end all the same, and so is one longer than the
 # room first made for it
 test "ReadFile reads to the end, whatever the size says" {
-    status := try ReadFile("/proc/self/status") catch default ""
-    assert status.Contains("VmHWM:") and status.EndsWith("\n")
+    if TargetOs != "macos" {
+        status :~ try ReadFile("/proc/self/status") catch default ""     # no /proc on macOS (B12g)
+        assert status.Contains("VmHWM:") and status.EndsWith("\n")
+    }
     Run("mkdir -p build/os_files && seq 1 20000 > build/os_files/seq.txt")
-    lines := try ReadFile("build/os_files/seq.txt") catch default ""
+    lines :~ try ReadFile("build/os_files/seq.txt") catch default ""
     assert lines.Len() == 108894 and lines.StartsWith("1\n2\n") and lines.EndsWith("19999\n20000\n")
 }
 
@@ -642,7 +1006,7 @@ test "Quote survives a quote" {
 
 # the command line of this very test binary: its own path, and nothing after it
 test "Args gives the program's own name first" {
-    args := Args()
+    args :~ Args()
     assert args.Len() == 1
     assert args[0].Contains("os_test")
 }
@@ -657,10 +1021,10 @@ test "Env gives a variable's value, and fails when it is not set" {
 test "WriteFile creates a file, and empties one that is there" {
     assert Run("rm -rf build/os_files && mkdir -p build/os_files") == 0
     try WriteFile("build/os_files/a.txt", "first line\nsecond")
-    text := try ReadFile("build/os_files/a.txt") catch default ""
+    text :~ try ReadFile("build/os_files/a.txt") catch default ""
     assert text == "first line\nsecond"
     try WriteFile("build/os_files/a.txt", "short")
-    again := try ReadFile("build/os_files/a.txt") catch default ""
+    again :~ try ReadFile("build/os_files/a.txt") catch default ""
     assert again == "short"
     try WriteFile("build/os_files/empty", "")
     assert (try ReadFile("build/os_files/empty") catch default "x") == ""
@@ -677,7 +1041,7 @@ test "Create writes through a File, a piece at a time" {
     assert (try ReadFile("build/os_files/pieces") catch default "") == "one two"
     rd := try File.Open("build/os_files/pieces")
     buf := Array<U8>(16)
-    got := try rd.Read(buf)
+    got :~ try rd.Read(buf)
     assert got.Len() == 7
     assert (try rd.Read(buf)).Len() == 0
 }
@@ -694,8 +1058,8 @@ test "Append writes after what the file holds, and creates the file when it is n
     assert denied
 }
 
-# whether "fd" is open in this process, as /proc/self/fd lists it
-fn isOpen(fd I32) Bool { return Exists("/proc/self/fd/" + $fd) }
+# whether "fd" is open in this process, as /proc/self/fd lists it (/dev/fd on macOS, B12g)
+fn isOpen(fd I32) Bool { return Exists(("/dev/fd/" if TargetOs == "macos" else "/proc/self/fd/") + $fd) }
 
 # the File's descriptor, once it was let go of: open while the File is held, closed where its holder let go
 fn openedAndLetGo(path String&) I32 {
@@ -756,11 +1120,13 @@ test "io.Lines follows a file another descriptor is still writing" {
 
 test "Stat gives the kind, the size, and the modification time to the nanosecond" {
     assert Run("mkdir -p build/os_files && printf 12345 > build/os_files/s.txt") == 0
-    assert Run("touch -d @1700000000.123456789 build/os_files/s.txt") == 0
+    # B12g: macOS's touch sets whole seconds only
+    stamp := "TZ=UTC touch -t 202311142213.20" if TargetOs == "macos" else "touch -d @1700000000.123456789"
+    assert Run(stamp + " build/os_files/s.txt") == 0
     info := try FileInfo.Stat("build/os_files/s.txt") catch default FileInfo(FileKind.OTHER, -1, -1)
     assert info.Kind == FileKind.FILE
     assert info.Size == 5
-    assert info.ModTime == 1700000000123456789
+    assert info.ModTime == (1700000000000000000 if TargetOs == "macos" else 1700000000123456789)
     dir := try FileInfo.Stat("build/os_files") catch default FileInfo(FileKind.OTHER, -1, -1)
     assert dir.Kind == FileKind.DIR
     assert (try FileInfo.Stat("/dev/null") catch default FileInfo(FileKind.FILE, -1, -1)).Kind == FileKind.OTHER
@@ -798,14 +1164,14 @@ test "ReadDir, Rename and Remove" {
     try WriteFile("build/os_files/d/b", "2")
     try WriteFile("build/os_files/d/a", "1")
     try WriteFile("build/os_files/d/.hidden", "")
-    names := try ReadDir("build/os_files/d") catch default Array<String&>(0)
+    names :~ try ReadDir("build/os_files/d") catch default Array<String&>(0)
     assert names.Len() == 4
     assert names[0] == ".hidden" and names[1] == "a" and names[2] == "b" and names[3] == "sub"
     try Rename("build/os_files/d/a", "build/os_files/d/z")
     try Rename("build/os_files/d/b", "build/os_files/d/z")      # replaces it
     assert (try ReadFile("build/os_files/d/z") catch default "") == "2"
     try Remove("build/os_files/d/.hidden")
-    after := try ReadDir("build/os_files/d") catch default Array<String&>(0)
+    after :~ try ReadDir("build/os_files/d") catch default Array<String&>(0)
     assert after.Len() == 2 and after[0] == "sub" and after[1] == "z"
     full := false
     try Remove("build/os_files/d") catch Error.NotEmpty { full = true } catch { }
@@ -845,8 +1211,8 @@ test "ReadLink, RealPath and Cwd" {
     try RealPath("build/os_files/l/link") catch Error.NotFound { dangling = true } catch { }
     assert dangling
     try WriteFile("build/os_files/l/target.txt", "t")
-    real := try RealPath("build/os_files/l/./link") catch default ""
-    cwd := try Cwd() catch default ""
+    real :~ try RealPath("build/os_files/l/./link") catch default ""
+    cwd :~ try Cwd() catch default ""
     assert cwd.StartsWith("/") and real == $cwd + "/build/os_files/l/target.txt"
     assert (try RealPath(".") catch default "") == cwd
 }
@@ -873,11 +1239,11 @@ fn churn() I64 {
 test "what os gives back lives where it is put" {
     assert Run("rm -rf build/os_files/c && mkdir -p build/os_files/c && touch build/os_files/c/aa build/os_files/c/bb") == 0
     assert Run("ln -s bb build/os_files/c/ln") == 0
-    args := Args()
-    path := try Env("PATH") catch default ""
-    names := try ReadDir("build/os_files/c") catch default Array<String&>(0)
-    linked := try ReadLink("build/os_files/c/ln") catch default ""
-    real := try RealPath("build/os_files/c/ln") catch default ""
+    args :~ Args()
+    path :~ try Env("PATH") catch default ""
+    names :~ try ReadDir("build/os_files/c") catch default Array<String&>(0)
+    linked :~ try ReadLink("build/os_files/c/ln") catch default ""
+    real :~ try RealPath("build/os_files/c/ln") catch default ""
     assert churn() > 0
     assert args[0].Contains("os_test")
     assert path.Len() > 0 and not path.Contains("-----")
@@ -1002,6 +1368,36 @@ test "Start, Wait, Kill and Pid" {
     assert missing
 }
 
+# WaitUntil BLOCKS: it wakes for the program's end, a Cancel() or the deadline - once each, where asking every few
+# milliseconds woke some twenty times in 200 ms
+fn waitStopped(p mut Process&, tok cancel.Token&, stopped mut Array<Bool>&) {
+    try p.WaitUntil(tok) catch cancel.Stopped.Cancelled { stopped[0] = true } catch { }
+}
+
+test Process.WaitUntil "blocks until the program ends, the token is cancelled or the deadline passes" {
+    most := 40 if TargetOs == "macos" else 2     # B12g: no pidfd on macOS, so it naps (up to 10 ms at a time)
+    p := try Process.Start("sleep", "0.2")
+    done := try p.WaitUntil(cancel.Token.After(60000))
+    assert done.Status == 0 and p.wakes <= most
+    q := try Process.Start("sleep", "5")
+    start := cancel.NowNs()
+    timedOut := false
+    try q.WaitUntil(cancel.Token.After(200)) catch cancel.Stopped.TimedOut { timedOut = true } catch { }
+    assert timedOut and cancel.NowNs() - start >= 200000000 and q.wakes <= most
+    r := try Process.Start("sleep", "5")
+    tok mut cancel.Token& = cancel.Token()
+    stopped := Array<Bool>[false]
+    start = cancel.NowNs()
+    join {
+        spawn waitStopped(r, tok, stopped)
+        nap := ctime.timespec()
+        nap.tv_nsec = 200000000
+        ctime.nanosleep(nap, ctime.timespec())
+        tok.Cancel()
+    }
+    assert stopped[0] and cancel.NowNs() - start < 4000000000 and r.wakes <= most
+}
+
 # what Exec gathers is built where the caller puts it - here, through a function's result, the caller's block
 fn Output.echoed(i I64) Output {
     return Output.Exec("echo", "run " + $i)!
@@ -1037,15 +1433,16 @@ test "RemoveAll removes a tree, depth first, and never follows a link" {
 
 test "MkTemp makes a new directory only its user can enter, and names it" {
     assert Run("rm -rf build/os_files/mt && mkdir -p build/os_files/mt") == 0
-    a := try MkTemp("build/os_files/mt", "run-") catch default ""
-    b := try MkTemp("build/os_files/mt/", "run-") catch default ""
+    a :~ try MkTemp("build/os_files/mt", "run-") catch default ""
+    b :~ try MkTemp("build/os_files/mt/", "run-") catch default ""
     assert a.StartsWith("build/os_files/mt/run-") and a.Len() == "build/os_files/mt/run-".Len() + 6
     assert b.StartsWith("build/os_files/mt/run-") and not b.Contains("//") and a != b and IsDir(a) and IsDir(b)
     assert (try ReadDir(a) catch default Array<String&>["x"]).Len() == 0
-    assert Run("test \"$(stat -c %a " + $Quote(a) + ")\" = 700") == 0
-    plain := try MkTemp("build/os_files/mt") catch default ""
+    mode := "stat -f %Lp " if TargetOs == "macos" else "stat -c %a "     # B12g: BSD's stat
+    assert Run("test \"$(" + mode + $Quote(a) + ")\" = 700") == 0
+    plain :~ try MkTemp("build/os_files/mt") catch default ""
     assert plain.Len() == "build/os_files/mt/".Len() + 6 and IsDir(plain)
-    tmp := try MkTemp() catch default ""
+    tmp :~ try MkTemp() catch default ""
     assert tmp.StartsWith("/") and IsDir(tmp)
     try RemoveAll(tmp)
     missing := false
@@ -1059,8 +1456,20 @@ test "MkTemp makes a new directory only its user can enter, and names it" {
 }
 
 # where a program's standard output goes: a memory file Exec reads back, or - not captured - this program's own
+test "ExecStatus runs a program on the null device and gives its status, making no file" {
+    assert (try ExecStatus("sh", "-c", "exit 3")) == 3
+    assert (try ExecStatus("sh", "-c", "test -z \"$(cat)\"")) == 0        # its input: the end of the file at once
+    assert Run("mkdir -p build/os_files") == 0
+    assert (try ExecStatus("sh", "-c", "pwd > status_dir", dir = "build/os_files")) == 0
+    assert (try ReadFile("build/os_files/status_dir") catch default "").EndsWith("build/os_files\n")
+    missing := false
+    try ExecStatus("olang-no-such-program") catch Error.NotFound { missing = true }
+    assert missing
+}
+
 test "Exec without capture leaves the program this one's output and error" {
-    mine := try ReadLink("/proc/self/fd/1") catch default "none"
+    if TargetOs == "macos": return     # B12g: it reads where a descriptor leads from /proc, which macOS has not
+    mine :~ try ReadLink("/proc/self/fd/1") catch default "none"
     seen := try Output.Exec("sh", "-c", "readlink /proc/$$/fd/1")
     assert seen.Status == 0 and seen.Stdout.Contains("memfd:") and seen.Stdout != $mine + "\n"
     assert Run("mkdir -p build/os_files") == 0
@@ -1132,7 +1541,7 @@ if TestBuild {
     fn stackFill(t I64) I64 {
         bad I64 = 0
         for i in range 5000 {
-            stackSlots[t] = stackNode(t * 1000000 + i)          # built in the program's scope, as a global's is
+            stackSlots[t] ~ stackNode(t * 1000000 + i)          # built in the program's scope, as a global's is
             for x in stackSlots[t].pad { if x != t * 1000000 + i { bad++ } }
         }
         return bad

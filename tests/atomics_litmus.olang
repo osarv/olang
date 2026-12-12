@@ -1,0 +1,114 @@
+# litmus tests for P9/P9a (SPEC 6.8.1): every atomic method is sequentially consistent. Each iteration of each test is
+# aligned by an atomic barrier so the two or four tasks really overlap; the outcomes SC forbids must never occur.
+# store buffering (SB), message passing (MP, plain data behind an atomic flag), load buffering (LB), IRIW
+type Lit struct(n I64) {
+    n
+    bar Array<I64> = Array<I64>(n, 0)
+    x Array<I64> = Array<I64>(n, 0)
+    y Array<I64> = Array<I64>(n, 0)
+    z Array<I64> = Array<I64>(n, 0)
+    w Array<I64> = Array<I64>(n, 0)
+    r1 Array<I64> = Array<I64>(n, 0)
+    r2 Array<I64> = Array<I64>(n, 0)
+    r3 Array<I64> = Array<I64>(n, 0)
+    r4 Array<I64> = Array<I64>(n, 0)
+}
+
+fn align(l mut Lit&, i I64, k I64) {
+    l.bar[i].AtomicAdd(1)
+    for l.bar[i].AtomicLoad() < k { }
+}
+
+fn sbA(l mut Lit&) { for i in range l.n { align(l, i, 2)
+    l.x[i].AtomicStore(1)
+    l.r1[i] = l.y[i].AtomicLoad() } }
+fn sbB(l mut Lit&) { for i in range l.n { align(l, i, 2)
+    l.y[i].AtomicStore(1)
+    l.r2[i] = l.x[i].AtomicLoad() } }
+
+# MP: A writes plain data then atomic flag; B reads flag then plain data
+fn mpA(l mut Lit&) { for i in range l.n { align(l, i, 2)
+    l.z[i] = 42
+    l.y[i].AtomicStore(1) } }
+fn mpB(l mut Lit&) { for i in range l.n { align(l, i, 2)
+    f := l.y[i].AtomicLoad()
+    if f == 1: l.r2[i] = l.z[i] else: l.r2[i] = -1 } }
+
+# LB: r1=y; x=1 || r2=x; y=1 ; SC forbids r1=r2=1
+fn lbA(l mut Lit&) { for i in range l.n { align(l, i, 2)
+    l.r1[i] = l.y[i].AtomicLoad()
+    l.x[i].AtomicStore(1) } }
+fn lbB(l mut Lit&) { for i in range l.n { align(l, i, 2)
+    l.r2[i] = l.x[i].AtomicLoad()
+    l.y[i].AtomicStore(1) } }
+
+# IRIW: two writers, two readers reading in opposite orders; SC forbids (r1=1,r2=0) and (r3=1,r4=0)
+fn irW1(l mut Lit&) { for i in range l.n { align(l, i, 4)
+    l.x[i].AtomicStore(1) } }
+fn irW2(l mut Lit&) { for i in range l.n { align(l, i, 4)
+    l.y[i].AtomicStore(1) } }
+fn irR1(l mut Lit&) { for i in range l.n { align(l, i, 4)
+    l.r1[i] = l.x[i].AtomicLoad()
+    l.r2[i] = l.y[i].AtomicLoad() } }
+fn irR2(l mut Lit&) { for i in range l.n { align(l, i, 4)
+    l.r3[i] = l.y[i].AtomicLoad()
+    l.r4[i] = l.x[i].AtomicLoad() } }
+
+
+test "SB: store buffering never shows both loads missing both stores" {
+    n := 200000
+    a mut Lit& = Lit(n)
+    join {
+        spawn sbA(a)
+        spawn sbB(a)
+    }
+    bad I64 = 0
+    for i in range n {
+        if a.r1[i] == 0 and a.r2[i] == 0: bad += 1
+    }
+    assert bad == 0
+}
+
+test "MP: a plain write before an atomic store is seen by whoever sees the store" {
+    n := 200000
+    b mut Lit& = Lit(n)
+    join {
+        spawn mpA(b)
+        spawn mpB(b)
+    }
+    bad I64 = 0
+    for i in range n {
+        if b.r2[i] == 0: bad += 1
+    }
+    assert bad == 0
+}
+
+test "LB: load buffering never has each load see the other task's later store" {
+    n := 200000
+    c mut Lit& = Lit(n)
+    join {
+        spawn lbA(c)
+        spawn lbB(c)
+    }
+    bad I64 = 0
+    for i in range n {
+        if c.r1[i] == 1 and c.r2[i] == 1: bad += 1
+    }
+    assert bad == 0
+}
+
+test "IRIW: two readers never disagree about the order of two independent atomic stores" {
+    n := 200000
+    d mut Lit& = Lit(n)
+    join {
+        spawn irW1(d)
+        spawn irW2(d)
+        spawn irR1(d)
+        spawn irR2(d)
+    }
+    bad I64 = 0
+    for i in range n {
+        if d.r1[i] == 1 and d.r2[i] == 0 and d.r3[i] == 1 and d.r4[i] == 0: bad += 1
+    }
+    assert bad == 0
+}

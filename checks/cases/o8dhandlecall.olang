@@ -1,0 +1,36 @@
+# check: run
+# a handle (a struct of one reference) a function builds from its parameter - `Box.box(t)` returning `Box(s)` - names
+# storage it never owned: a Map's value place given it keeps, as for a constructor's (free.handleViews). The text a Vec
+# of Boxes held was released by Put's let-go of the old Box (Votum's olfree bad6: a crash under -sanitize, valgrind's
+# read in __olang_region_drop)
+import "std/os"
+
+type Box struct(s String&) { s }
+
+fn Box.box(s String&) Box { return Box(s) }
+
+fn churn() I64 {
+    n I64 = 0
+    for i in range 100 + os.Args().Len() {
+        s := $"xyzw" + $i
+        n += s.Len()
+    }
+    return n
+}
+
+fn main() {
+    t := "hello" + " world"
+    v := Vec<Box>()
+    m := Map<I64, Box>()
+    v.Push(Box.box(t))
+    k I64 = 0
+    for _ in range 3 {
+        m.Put(0, Box.box(t))
+        k += churn()
+    }
+    if k < 0: os.Exit(3)
+    for b in v {
+        if b.s != "hello world": os.Exit(1)
+    }
+    if m.Get(0)!.s != "hello world": os.Exit(2)
+}

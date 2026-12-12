@@ -1,0 +1,20 @@
+# check: run
+# B18c: `assert not main.Keeps` holds where every let-go in code that runs again frees - a text field given new
+# text each turn, nothing else holding it - and the program builds and runs
+import "std/io"
+
+type Box struct(text String) {
+    text
+}
+
+fn main() {
+    b := Box("a")
+    seen := Vec<String&>()
+    for i in range 1000 {
+        b.text = "turn " + $i
+        if i == 500: seen.Push("x")
+    }
+    io.PutLn($b.text.Len() + " " + $seen.Len())!
+}
+
+assert not main.Keeps

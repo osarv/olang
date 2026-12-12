@@ -1,0 +1,122 @@
+# check: run
+# O8d (__olang_region_join), ownerfieldsjoin's variants: the field given a value of its own after the build behind an
+# empty one (the first anchor holding storage in a region inside the result's), two fields given one with a third
+# built in place between them, and the owners held in another's fields - each read after a call that builds in
+# between, then given a second value many times over, the peak flat (a value released as a whole, nothing of it kept)
+import "std/os"
+import "std/io"
+
+fn peakKb() I64 {
+    status :~ try os.ReadFile("/proc/self/status") catch default ""
+    at := try status.Find("VmHWM:") catch default -1
+    if at < 0: return -1
+    line :~ status[at + 6:]
+    end := try line.FindByte('\n') catch default line.Len()
+    return try line[:end].Trim().Split(" ")[0].ParseInt() catch default -1
+}
+
+type Src struct() {
+    G Vec<Vec<I64>> = Vec<Vec<I64>>()
+    H Vec<Vec<I64>> = Vec<Vec<I64>>()
+}
+
+# the field given its own value after the build first in the struct, after one left empty
+type W1 struct() {
+    None Vec<Vec<I64>> = Vec<Vec<I64>>()
+    Late Vec<Vec<I64>> = Vec<Vec<I64>>()
+    In Vec<Vec<I64>> = Vec<Vec<I64>>()
+}
+
+fn W1.Of(n I64) W1 {
+    s := Src()
+    for i in range 20 {
+        g := Vec<I64>()
+        g.Push(n + i)
+        s.G.Push(g)
+    }
+    w := W1()
+    for i in range 40 {
+        r := Vec<I64>()
+        for k in range 25: r.Push(n * i + k)
+        w.In.Push(r)
+    }
+    w.Late = s.G
+    return w
+}
+
+# both fields given values of their own, a third built in place between them
+type W2 struct() {
+    A Vec<Vec<I64>> = Vec<Vec<I64>>()
+    Mid Vec<Vec<I64>> = Vec<Vec<I64>>()
+    B Vec<Vec<I64>> = Vec<Vec<I64>>()
+}
+
+fn W2.Of(n I64) W2 {
+    s := Src()
+    for i in range 20 {
+        g := Vec<I64>()
+        g.Push(n + i)
+        s.G.Push(g)
+        h := Vec<I64>()
+        h.Push(n * 2 + i)
+        s.H.Push(h)
+    }
+    w := W2()
+    for i in range 40 {
+        r := Vec<I64>()
+        for k in range 25: r.Push(n + i * k)
+        w.Mid.Push(r)
+    }
+    w.A = s.G
+    w.B = s.H
+    return w
+}
+
+# owners held in another's fields
+type Outer struct() {
+    One W1 = W1()
+    In W2 = W2()
+    Tag String = ""
+}
+
+fn Outer.Of(n I64) Outer {
+    o := Outer()
+    o.Tag = "t" + $n
+    o.In = W2.Of(n)
+    o.One = W1.Of(n + 1)
+    return o
+}
+
+fn total(v Vec<Vec<I64>>&) I64 {
+    junk := Vec<String>()
+    for i in range 500: junk.Push("junk" + $i)
+    t I64 = 0
+    for r in v { for x in r: t += x }
+    return t + junk.Len() - 500
+}
+
+fn sum1(w W1&) I64: return total(w.None) + total(w.In) + total(w.Late)
+fn sum2(w W2&) I64: return total(w.A) + total(w.Mid) + total(w.B)
+
+fn main() ? {
+    n := os.Args().Len()
+    w1 := W1.Of(n)
+    w2 := W2.Of(n)
+    o := Outer.Of(n)
+    first := sum1(w1) + sum2(w2) + sum2(o.In) + sum1(o.One)
+    try io.PutLn($first)
+    check I64 = 0
+    before I64 = 0
+    for k in range 1200 {
+        if k == 300: before = peakKb()
+        if first > 0 {
+            w1 = W1.Of(n + k)
+            w2 = W2.Of(n + k)
+            o = Outer.Of(n + k)
+        }
+        check += sum1(w1) + sum2(w2) + sum2(o.In) + sum1(o.One) + o.Tag.Len()
+    }
+    grew := peakKb() - before
+    try io.PutLn($check)
+    try io.PutLn("flat" if grew < 4000 else $"grew " + $grew + " kB")
+}

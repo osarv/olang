@@ -21,4 +21,4 @@ archive/decisions_log.md on 2026-11-08, to keep the context every session and ag
 
 Open questions:
 
-(none)
+(none: 3-5 answered 2026-11-26, moved to archive/decisions_log.md)

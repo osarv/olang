@@ -241,7 +241,7 @@ fn sortByPositions<T ? E>(a mut Array<T>&, less fn&(x T, y T) Bool ? E) ? E {
     for lo < n {
         hi I64 = lo + sortBlock
         if hi > n: hi = n
-        p := pos[:hi - lo]
+        p :~ pos[:hi - lo]
         for k in range hi - lo: p[k] = lo + k
         try sortMergeBuffered(p, fn(i I64, j I64) Bool { return try less(a[i], a[j]) })
         sortPermute(a, lo, p)
@@ -253,7 +253,7 @@ fn sortByPositions<T ? E>(a mut Array<T>&, less fn&(x T, y T) Bool ? E) ? E {
         for lo + block < n {
             hi I64 = lo + 2 * block
             if hi > n: hi = n
-            try sortMerge(a, lo, lo + block, hi, less)
+            try sortMerge(a, lo, lo + block, hi, less, 64)
             lo = hi
         }
         block = block * 2
@@ -402,8 +402,20 @@ fn sortSwap<T>(a mut Array<T>&, i I64, j I64) {
     a[j].occupy(t)
 }
 
-# merges the sorted runs a[lo:m] and a[m:hi] in place (SymMerge)
-fn sortMerge<T ? E>(a mut Array<T>&, lo I64, m I64, hi I64, less fn&(x T, y T) Bool ? E) ? E {
+# merges the sorted runs a[lo:m] and a[m:hi] in place (SymMerge). Each call halves the range it recurses into, so
+# depth 64 is never reached for any length; the stack stays bounded by it all the same (Votum's D232), with a plain
+# insertion merge where it runs out
+fn sortMerge<T ? E>(a mut Array<T>&, lo I64, m I64, hi I64, less fn&(x T, y T) Bool ? E, depth I64) ? E {
+    if depth <= 0 {
+        for k in range m, hi {
+            j I64 = k
+            for j > lo and try less(a[j], a[j - 1]) {
+                sortSwap(a, j, j - 1)
+                j--
+            }
+        }
+        return
+    }
     if m - lo == 1 {
         i I64 = m
         j I64 = hi
@@ -443,8 +455,8 @@ fn sortMerge<T ? E>(a mut Array<T>&, lo I64, m I64, hi I64, less fn&(x T, y T) B
     }
     end I64 = n - start
     if start < m and m < end: sortRotate(a, start, m, end)
-    if lo < start and start < mid: try sortMerge(a, lo, start, mid, less)
-    if mid < end and end < hi: try sortMerge(a, mid, end, hi, less)
+    if lo < start and start < mid: try sortMerge(a, lo, start, mid, less, depth - 1)
+    if mid < end and end < hi: try sortMerge(a, mid, end, hi, less, depth - 1)
 }
 
 # swaps the runs a[lo:m] and a[m:hi]
@@ -479,6 +491,22 @@ fn (it mut ArrayIter<T>&) Next() T ? Exhausted {
 # the elements it has still to give, as a view of the array
 fn (it ArrayIter<T>&) Rest() Array<T>& { return it.arr[it.i:] }
 
+# ArrayIter over an array reached writably, for elements holding writable references, which a read-only walk may not
+# hand out (T25c): what a literal of such elements is walked by (E19)
+type ArrayIterMut<T> struct(of mut Array<T>&) {
+    arr mut Array<T>& = of
+    i I64 = 0
+}
+
+fn (it mut ArrayIterMut<T>&) Next() T ? Exhausted {
+    if it.i >= it.arr.Len(): error Exhausted.End
+    it.i++
+    return it.arr[it.i - 1]
+}
+
+# the elements it has still to give, as a view of the array
+fn (it ArrayIterMut<T>&) Rest() Array<T>& { return it.arr[it.i:] }
+
 # moves past at most n of the elements it has still to give, as that many Nexts would: how many it passed (fewer only
 # where the array ends first; none for an n below one)
 fn (it mut ArrayIter<T>&) Advance(n I64) I64 {
@@ -491,6 +519,7 @@ fn (it mut ArrayIter<T>&) Advance(n I64) I64 {
 
 # a fresh position at the array's start - each call its own, so loops never disturb each other
 fn (a Array<T>&) Iter() ArrayIter<T> { return ArrayIter<T>(a) }
+fn (a mut Array<T>&) IterMut() ArrayIterMut<T> { return ArrayIterMut<T>(a) }
 
 # how many elements a piece Chunks hands out holds: at least one. A literal is checked while compiling ("a.Chunks(4)",
 # and 0 is a compile-time error, T29d); a size computed while the program runs is made one with ChunkSize(n), which
@@ -510,7 +539,7 @@ fn (a mut Array<T>&) Chunks(size ChunkSize) mut Array<mut Array<T>&>& {
     for k in range pieces.Len() {
         start I64 = k * n
         end I64 = start + n if a.Len() - start > n else a.Len()
-        pieces[k] = a[start:end]
+        pieces[k] ~ a[start:end]
     }
     return pieces
 }
@@ -539,7 +568,7 @@ fn (a Array<T>&) Windows(size ChunkSize) mut Array<Array<T>&>& {
     n := I64(size)
     count := a.Len() - n + 1 if a.Len() >= n else 0
     views mut Array<Array<T>&>& = Array<Array<T>&>(count, a)   # each view written below
-    for k in range count: views[k] = a[k:k + n]
+    for k in range count: views[k] ~ a[k:k + n]
     return views
 }
 
@@ -622,6 +651,51 @@ fn (it mut CycleIter<T>&) Next() T ? Exhausted {
 # building nothing
 fn (a Array<T>&) Cycle() CycleIter<T> { return CycleIter<T>(a) }
 
+# the arrangements of an array's elements in lexicographic order, walked in the array itself - what Permutations gives
+type PermutationIter<T> struct(of mut Array<T>&) {
+    arr mut Array<T>& = of
+    started Bool = false
+}
+
+# the array put in its next arrangement and given as a read-only view of itself; Exhausted.End once the last (the
+# elements in descending order) is past, the array then in ascending order again
+fn (it mut PermutationIter<T>&) Next() Array<T>& ? Exhausted {
+    if not it.started {
+        it.started = true
+        it.arr.Sort(fn(x T, y T) Bool: return x < y)
+        return it.arr
+    }
+    try nextArrangement(it.arr)
+    return it.arr
+}
+
+# rearranges a into the arrangement after it in lexicographic order by "<" - failing with Exhausted.End, a put back in
+# ascending order, where a was the last
+fn nextArrangement<T>(a mut Array<T>&) ? Exhausted {
+    i := a.Len() - 2
+    for i >= 0 and not (a[i] < a[i + 1]): i--
+    if i < 0 {
+        reverseRange(a, 0, a.Len())
+        error Exhausted.End
+    }
+    j := a.Len() - 1
+    for not (a[i] < a[j]): j--
+    sortSwap(a, i, j)
+    reverseRange(a, i + 1, a.Len())
+}
+
+fn reverseRange<T>(a mut Array<T>&, lo I64, hi I64) {
+    for k in range (hi - lo) / 2: sortSwap(a, lo + k, hi - 1 - k)
+}
+
+# every arrangement of the elements, each once, in lexicographic order by "<" (the element type's Less) - "for p in
+# a.Permutations()", C++'s next_permutation as a walk. Equal elements make no repeats: [1, 1, 2] gives 3 arrangements,
+# not 6; an empty array gives one, the empty one. The walk rearranges the array itself and each step is a read-only
+# view of it, valid until the next: nothing is allocated (but the first step's Sort scratch, O(n log n)), each later step
+# costs O(1) amortized and O(n) at worst - n!/(m1!...mk!) steps in all. A walk run to its end leaves the array sorted;
+# one stopped early leaves it at the arrangement it stopped at. Copy a step that has to outlive the next: "p.ToVec()"
+fn (a mut Array<T>&) Permutations() PermutationIter<T> { return PermutationIter<T>(a) }
+
 # the array cut into runs of consecutive elements same holds for, called on each element and the one before it: each run
 # a read-only view of the array's own storage (a slice, E16a), nothing copied - "a.ChunkBy(fn(x, y): return x == y)"
 # gives the runs of equal elements. The views are held in an array that lives where the array does, as Windows' and
@@ -639,11 +713,11 @@ fn (a Array<T>&) ChunkBy<? E>(same fn&(x T, y T) Bool ? E) Array<Array<T>&>& ? E
     from I64 = 0
     for i in range 1, a.Len() {
         if not cuts[i]: continue
-        runs[k] = a[from:i]
+        runs[k] ~ a[from:i]
         k++
         from = i
     }
-    runs[k] = a[from:]
+    runs[k] ~ a[from:]
     return runs
 }
 

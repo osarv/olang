@@ -105,8 +105,10 @@ child builds, four at a time):
   then more than seventeen `lowering` methods that keep a local copy of `ln.L` or `ln.L.P` or build into the function
   from inside the lowering (the same pattern as fnEm's). The fix is the fnEm one applied method by method; left for its
   own round.
-- **evaluate** in `compiler/olang.olang`'s test build: +1.27 GB (the values and asserts its tests decide while
-  compiling).
+- **evaluate** in `compiler/olang.olang`'s test build was +1.17 GB: deciding the B11b test's `assert explained(...)`
+  lowered everything the compiler's code could reach before the evaluation stopped at its first extern. Since
+  2026-11-21 the evaluator lowers a function where it first reaches it (`eval.Machine.Supply`): +0.27 GB, the build
+  5.2 -> 4.2 GB (HISTORY.md, "the evaluator lowers a function where it first reaches it").
 - The front end's memory is never given back before clang runs (the compiles and the link run beside the 3 GB).
 
 ## The suite's parallelism: the memory gate
@@ -116,8 +118,11 @@ builds of 3-4 GB each ran freely beside them. They are replaced by a gate in fro
 run and heavy tool build (`compiler/tools/memgate.olang`, the makefile's `GATE`): `make` still runs a job per core,
 but each job waits until the machine has room for it:
 
-- what it will take is its key's peak - measured by its last run here (`build/memgate/peaks.txt`), else
-  `compiler/tools/peaks.txt`, else 1 GB;
+- what it will take is its key's peak - the most of its last four runs here (`build/memgate/peaks.txt`) and
+  `compiler/tools/peaks.txt`'s figure, else 1 GB; a run killed by a signal (cut short before its peak) lowers nothing.
+  The last run alone was not enough: peaks are sampled and move between runs (`build/compiler_olang` read 4.3 GB on one
+  run and 6.9 GB on another), and two heavy builds admitted on the low figures were killed by the cgroup's
+  out-of-memory killer (the suite's olang.olang, notebook.olang and jupyter.olang, 2026-11-22);
 - what the machine has is read as it asks, never configured: `MemAvailable` (or `vm_stat` on macOS), lowered to the
   headroom of every cgroup the process is in (v2 `memory.max - memory.current`, v1's limit less its usage and
   inactive file pages) - so a 15 GB container, a 16 GB WSL machine showing 7.4 GiB and a large server each get what

@@ -145,6 +145,29 @@ test "a by-value parameter owns its parts" {
     assert shout(p) == "Xmy" and p.name == "amy"
 }
 
+# ... given an element read out of a collection - a view call's value - it is still its own: written, the element is not
+fn whisper(p person) I64 {
+    p.name[0] = 'Y'
+    return p.name.Len() if p.name[0] == 'Y' else 0
+}
+
+test "a by-value parameter given an element owns its parts" {
+    ps Vec<person>
+    ps.Push(person($"amy", 9))
+    assert whisper(ps[0]) == 3 and ps[0].name == "amy"
+    assert shout(ps[0]) == "Xmy" and ps[0].name == "amy"
+}
+
+test "a store into an element's part read through At is its own copy" {
+    ts Vec<team>
+    ts.Push(team("a"))
+    w := team("b")
+    w.members.Push("x")
+    ts[0].members = w.members
+    w.members[0] = "y"
+    assert ts[0].members[0] == "x" and w.members[0] == "y"
+}
+
 # a part stored through a "&" parameter is built where its container is - so a caller must say exactly where that is,
 # even through a local found by a lookup (the store needs the scope exact, as a reference field's does: O25g)
 type opt struct(name String) {
@@ -169,8 +192,8 @@ fn (s opts&) setValue(f mut opt&, value String&) {
 
 fn (s opts&) parse(arg String&) {
     f mut opt?& = null
-    f = try s.byName(arg[:3]) catch NotFound { return }
-    fl := f
+    f ~ try s.byName(arg[:3]) catch NotFound { return }
+    fl :~ f
     s.setValue(fl, arg[4:])
 }
 
@@ -236,4 +259,191 @@ VwOne mut I64 = 1
 test "a walk of a Vec reads elements in place only where nothing can write them" {
     assert churn() > 0
     assert vecWalks(VwOne) == VecWalksBaked and VecWalksBaked == 63060033, $VecWalksBaked
+}
+
+# a walk's name of an element and a match binding of a payload are copies of their own where they own storage (S9a,
+# S13b): growing them changes neither the element nor the payload
+type gcBox enum {
+    Some(v Vec<String>)
+    None
+}
+fn gcTexts(k I64) Vec<String> {
+    v Vec<String>
+    for j in range 6 + k: v.Push($"s" + $j)
+    return v
+}
+fn grownCopies(k I64) String {
+    rows := Array<Vec<String>>(2, Vec<String>())
+    for i in range 2: rows[i] = gcTexts(k + i)
+    t I64 = 0
+    for row in rows {
+        for _ in range 20: row.Push("x")
+        t += row.Len()
+    }
+    b := gcBox.Some(gcTexts(k))
+    match b {
+        case gcBox.Some(x) {
+            for _ in range 20: x.Push("y")
+            t += x.Len()
+        }
+        case _ { }
+    }
+    assert churn() > 0
+    got := $t + " " + rows[1][3] + $rows[1].Len()
+    match b {
+        case gcBox.Some(x): got = got + " " + x[3] + $x.Len()
+        case _ { }
+    }
+    return got
+}
+GrownCopiesBaked := grownCopies(1)
+test "a walk's name and a match binding grown leave the element and the payload as they were" {
+    got := grownCopies(VwOne)
+    assert got == GrownCopiesBaked and got == "82 s38 s37", got
+}
+
+# a value built in a loop's turn and stored into a part of x[i] (E31b's write-back, in place through RefMut) is built
+# where the collection's parts live, not in the turn: text, a call's text, a conditional's, an element of an element,
+# a field of a field, through a collection's At and SetAt
+type wbQ struct(n String) { n }
+
+type wbR struct(q wbQ) { q }
+
+type wbS struct(s String) { s }
+
+type wbBag struct() {
+    v Vec<wbQ> = Vec<wbQ>()
+}
+
+fn (b wbBag&) At(i I64) wbQ { return b.v[i] }
+fn (b mut wbBag&) SetAt(i I64, x wbQ) { b.v[i] = x }
+
+fn wbText(i I64) String { return $"f" + $i }
+
+fn elemTexts(k I64) String {
+    v Vec<wbQ>
+    rs Vec<wbR>
+    vv Vec<Vec<wbQ>>
+    ts Vec<Array<wbS>>
+    b wbBag
+    for _ in range 4 {
+        v.Push(wbQ($""))
+        rs.Push(wbR(wbQ($"")))
+        ts.Push(Array<wbS>[wbS($""), wbS($"")])
+        b.v.Push(wbQ($""))
+    }
+    for _ in range 2: vv.Push(Vec<wbQ>[wbQ($""), wbQ($"")])
+    for i in range 20 {
+        v[i % 4].n = $"m" + $(i * k)
+        rs[i % 4].q.n = wbText(i)
+        vv[i % 2][(i / 2) % 2].n = $"e" + $i
+        ts[i % 4][1].s = "c" + $i if i > 10 else "d"
+        b[i % 4].n = $"b" + $i
+    }
+    out := ""
+    for i in range 4: out = out + v[i].n + rs[i].q.n + ts[i][1].s + b.v[i].n + vv[i / 2][i % 2].n + " "
+    return out
+}
+
+ElemTextsBaked := elemTexts(1)
+EtOne mut I64 = 1
+
+test "a value stored into a part of x[i] in a loop lives where the collection does" {
+    got := elemTexts(EtOne)
+    assert churn() > 0
+    assert got == ElemTextsBaked and got == "m16f16c16b16e16 m17f17c17b17e18 m18f18c18b18e17 m19f19c19b19e19 ", got
+}
+
+# a struct of two texts pushed with a joined text built in the call (oagent e55): the copy into the element splits the
+# value (free.PartSplit) - the joined text into the element's part region, the other text into its parent's scope - and
+# the part region is settled by the joined text alone, never by the other text, which has no region word before it
+type pjItem struct(name String, tag String) {
+    name, tag
+}
+
+fn pjFill(v mut Vec<pjItem>&, s String) {
+    for i in range 3: v.Push(pjItem("item " + s + $i, "k"))
+}
+
+fn pushJoined(k I64) String {
+    s := "s" + $k
+    v := Vec<pjItem>()
+    v.Push(pjItem("a " + s, "k"))
+    v.Push(pjItem("b " + s, s))
+    pjFill(v, s)
+    out := ""
+    for x in v: out = out + x.name + "/" + x.tag + " "
+    return out
+}
+
+PushJoinedBaked := pushJoined(1)
+
+test "a struct of texts pushed with a joined text built in the call" {
+    got := pushJoined(EtOne)
+    assert churn() > 0
+    assert got == PushJoinedBaked and got == "a s1/k b s1/s1 item s10/k item s11/k item s12/k ", got
+}
+
+# a fill whose item holds a reference to storage the item makes - `Array<fiRef>(2, fiRef(Vec<I64>(), $"x" + $i))` - holds
+# that storage in each element's copy (the copy is shallow at references): the item's storage is built where the fill
+# goes, not where the statement stands (review8: valMake built it in the loop's turn, then a function's, and the
+# elements read freed text)
+type fiRef struct(v Vec<I64>, t String&) {
+    v, t
+}
+
+fn fiMake(k I64) Array<fiRef> { return Array<fiRef>(3, fiRef(Vec<I64>(), $"y" + $k)) }
+
+fn fillRefs(k I64) String {
+    a := Array<fiRef>(2, fiRef(Vec<I64>(), "init"))
+    for i in range k + 3: a = Array<fiRef>(2, fiRef(Vec<I64>(), $"x" + $i))
+    assert churn() > 0
+    b := fiMake(k)
+    assert churn() > 0
+    a[0].v.Push(7)
+    return a[0].t + "/" + a[1].t + "/" + b[2].t + "/" + $a[0].v[0]
+}
+
+FillRefsBaked := fillRefs(1)
+
+test "a fill whose item holds a reference to text it makes keeps that text where the fill goes" {
+    got := fillRefs(EtOne)
+    assert churn() > 0
+    assert got == FillRefsBaked and got == "x3/x3/y1/7", got
+}
+
+# E31b: x[i] names the element where the Vec holds it, as an array's a[i] does - lent where a reference is wanted (a
+# reference result, a read-only parameter, a reference local), copied where a value is
+type vpNode struct() {
+    Name String = ""
+    Kids Vec<I64> = Vec<I64>()
+}
+
+type vpFile struct() { Nodes Vec<vpNode> = Vec<vpNode>() }
+
+fn (f vpFile&) vpNodeAt(n I64) vpNode& { return f.Nodes[n] }
+
+fn vpKids(n vpNode&) I64 { return n.Kids.Len() }
+
+test "x[i] of a Vec is the element in place: lent where a reference is wanted, copied where a value is" {
+    f := vpFile()
+    for i in range 3 {
+        nd := vpNode()
+        nd.Name = "n" + $i
+        for k in range i + 1: nd.Kids.Push(k)
+        f.Nodes.Push(nd)
+    }
+    r vpNode& = f.vpNodeAt(2)
+    c := f.Nodes[1]
+    f.Nodes[2].Kids.Push(9)
+    f.Nodes[1].Kids.Push(9)
+    assert r.Kids.Len() == 4                 # lent: the element itself, the push seen
+    assert c.Kids.Len() == 2                 # copied: a value of its own
+    assert vpKids(f.Nodes[0]) == 1
+    assert f.vpNodeAt(1).Name == "n1"
+    v Vec<vpFile>
+    v.Push(f)
+    assert v[0].Nodes[2].Kids.Len() == 4
+    rr vpNode& = v[0].Nodes[1]
+    assert rr.Kids.Len() == 3
 }

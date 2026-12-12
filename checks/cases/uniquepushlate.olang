@@ -1,0 +1,23 @@
+# check: run
+# flags: -free late
+# a unique value given by value is moved (T13b) - Push stores it - so it is never only read where it stands: the text
+# its constructor's instance views is copied where the Vec lives, not into the loop turn's block, whose close released
+# it under -free late (Votum's adversarial round 2, latefree: `r3x1 r3x15` printed for `r1x5 r2x10`)
+import "std/os"
+
+type Res unique struct(name String) { name }
+
+fn keep(r Res) Res { return r }
+
+fn main() {
+    v := Vec<Res>()
+    for k in range 4: v.Push(Res("r" + $k + "x" + $(k * 5)))
+    t := keep(v.TakeAt(1)!)
+    v.Push(Res("late"))
+    for k in range 100 + os.Args().Len() {
+        s := $"churn" + $k
+        if s.Len() == 0: os.Exit(4)
+    }
+    if t.name != "r1x5": os.Exit(1)
+    if v[1].name != "r2x10" or v[0].name != "r0x0" or v[3].name != "late": os.Exit(2)
+}

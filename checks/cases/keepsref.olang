@@ -1,0 +1,20 @@
+# check: fail error[B18c]: main keeps what it lets go of in code that runs again (1 place
+# B18c: `assert not main.Keeps` is proved by the free pass - a text field let go of each turn whose old value a
+# Vec of references still holds keeps it until main's scope closes, so the build fails at the assert naming the place
+import "std/io"
+
+type Box struct(text String) {
+    text
+}
+
+fn main() {
+    b := Box("a")
+    seen := Vec<String&>()
+    for i in range 1000 {
+        b.text = "turn " + $i
+        if i == 500: seen.Push(b.text)
+    }
+    io.PutLn($b.text.Len() + " " + $seen.Len())!
+}
+
+assert not main.Keeps

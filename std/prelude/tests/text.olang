@@ -34,7 +34,7 @@ test "text orders by its bytes with < and the comparisons derived from it" {
     ab, empty, upper, lower := "ab", "", "B", "b"
     assert ab < "abc" and empty < "a" and upper < "a" and not (lower < "B")         # bytewise: upper case first
     assert "a" < "b" < "c" and not ("a" < "c" < "b")                                # chained, as for numbers
-    words := "pear fig apple kiwi banana".Split(" ")
+    words :~ "pear fig apple kiwi banana".Split(" ")
     words.Sort(fn(x, y) { return x < y })
     assert words.Join(" ") == "apple banana fig kiwi pear"
 }
@@ -63,12 +63,12 @@ test "Lines gives each line without its newline, as io.Lines reads a file's" {
     assert bracketed("a\r\nb\r\n") == "[a][b]" and bracketed("a\r") == "[a]" and bracketed("\r\n") == "[]"
     assert bracketed("a\r\r\nb") == "[a\r][b]"                       # only the one carriage return goes
     text String& = "first\nsecond\n\nfourth"
-    kept := linesOf(text)
+    kept :~ linesOf(text)
     assert kept.Len() == 4 and kept[0] == "first" and kept[2] == "" and kept[3] == "fourth"
     n I64 = 0
     it := text.Lines()
     for {
-        line := try it.Next() catch Exhausted { break }
+        line :~ try it.Next() catch Exhausted { break }
         n += line.Len()
     }
     assert n == 17 and (try it.Next() catch default "end") == "end"      # an iterator that has run out stays out
@@ -79,7 +79,7 @@ test "Join puts a separator between the texts of an array" {
     assert Array<String&>["a", "b", "c"].Join(", ") == "a, b, c"
     assert Array<String&>["only"].Join(", ") == "only" and Array<String&>(0).Join(", ") == ""
     assert Array<String&>["", "", ""].Join("-") == "--" and Array<String&>["x", "y"].Join("") == "xy"
-    parts := "2026-10-09".Split("-")
+    parts :~ "2026-10-09".Split("-")
     assert parts.Join("/") == "2026/10/09"
     assert $Array<String&>["a", "b"] == "Array<String&>[\"a\", \"b\"]"                   # $ renders the array as source
 }
@@ -364,8 +364,8 @@ test "text goes to C NUL-terminated and comes back copied (X15)" {
     c := "abc".ToC()
     assert c.Len() == 4 and c[3] == 0 and c[0] == 'a'
     assert "".ToC() == Array<U8>[0]
-    e := strerror(2)
-    assert e != null
+    e :~ strerror(2)
+    assert e is not null
     s := String.FromC(e, 100)
     assert s == "No such file or directory"
     assert String.FromC(e, 2) == "No" and String.FromC(e, 0) == ""
@@ -416,4 +416,28 @@ test "the F8 types parse as the float they round" {
     assert try F8E4M3.Parse("1.0") == F8E4M3(1.0)
     assert try F8E5M2.Parse("2") == F8E5M2(2.0)
     assert parseWord<F8E4M3>("x") == "INVALID"
+}
+
+# FindByte skips 32 bytes at a time by a lane total, then looks byte by byte: a byte at every position around and
+# across the 32-byte steps is found where it is, a missing one is NotFound; and the evaluator agrees (K2)
+fn findBytePositions() I64 {
+    total I64 = 0
+    for n in Array<I64>[0, 1, 31, 32, 33, 63, 64, 65, 100] {
+        for at in range n {
+            b := Array<Char>(n, 'a')
+            b[at] = '\n'
+            if at + 1 < n: b[n - 1] = '\n'
+            assert (try String(b).FindByte('\n') catch default -1) == at
+            total += at
+        }
+        assert (try String(Array<Char>(n, 'a')).FindByte('\n') catch default -1) == -1
+    }
+    return total
+}
+
+findByteBaked := findBytePositions()
+
+test "FindByte finds the first occurrence at any position, evaluated while compiling as at run time" {
+    assert findByteBaked == findBytePositions()
+    assert findByteBaked == 0 + 0 + 465 + 496 + 528 + 1953 + 2016 + 2080 + 4950
 }

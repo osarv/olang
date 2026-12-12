@@ -115,6 +115,7 @@ WhyLong String& = "it makes an array longer than the evaluator holds"
 WhyFfiFind String& = "it calls an external function interpret cannot find in this process"
 WhyFfiPass String& = "it calls an external function with a parameter or result interpret cannot pass - only numbers, Bools, arrays and structs of numbers, and pointers C gave"
 WhyForeign String& = "it reads through a pointer C gave, which only C may read"
+WhyCFunc String& = "it makes or calls through a C function pointer (X13a), which only C's code stands behind"
 WhyNoClause String& = "a task's error has no clause to take it"
 WhyWaits String& = "it waits for another task, and interpret runs a join's tasks one after another, never beside each other"
 WhyWeakUnheld String& = "it reads a weak place whose referent no owning place holds, which the running program may read as null"
@@ -380,6 +381,9 @@ type Machine struct(T mut types.Table&, When Mode) {
     # B23: where it is set, asked every WatchSteps steps whether to stop - a notebook's interrupt; the step budget is
     # then the next step it is asked at
     Watch fn?&() Bool = null
+    # where it is set, asked for a function the machine reaches that is not defined yet - it defines it (lowered where
+    # first called, not before: what a request never reaches is never lowered) and says whether it did
+    Supply fn?&(k mir.FnKey) Bool = null
     Soles Vec<Bool>             # O8d: by candidate place, whether it is decided sole (mir.Rvalue.Sole) - none while compiling
     Gen mir.GenInfo = mir.GenInfo()    # T13d, T2d: the program's generational types and weak fields
     holderHit Bool = false             # holderCheck's walk met the instance
@@ -526,8 +530,8 @@ fn (m mut Machine&) Define(f mir.Fn&) {
     m.fnOf.Put(f.Of, i)
     m.fns.Push(f)
     if i >= m.cf.Len() {
-        old := m.cf
-        m.cf = Array<cfn>(2 * old.Len())
+        old :~ m.cf
+        m.cf ~ Array<cfn>(2 * old.Len())
         for k in range old.Len(): m.cf[k] = old[k]
     }
     m.cf[i] = m.decode(f)
@@ -538,31 +542,40 @@ fn (m mut Machine&) Define(f mir.Fn&) {
     }
 }
 
+# the index in fns of function k, -1 for none: one not defined yet asked of Supply first
+fn (m mut Machine&) fnIndex(k mir.FnKey) I64 {
+    have := try m.fnOf.Get(k) catch default -1
+    if have >= 0: return have
+    s := m.Supply
+    if s is null or not s(k): return -1
+    return try m.fnOf.Get(k) catch default -1
+}
+
 # f decoded (cfn)
 fn (m mut Machine&) decode(f mir.Fn&) cfn {
     c := cfn()
     c.File = f.File
-    c.Locals = f.Locals.ToArray()
-    c.Scopes = f.Scopes.ToArray()
-    c.Projs = f.Projs.ToArray()
-    c.Ops = f.Ops.ToArray()
-    c.Calls = f.Calls.ToArray()
-    c.Cases = f.Cases.ToArray()
+    c.Locals ~ f.Locals.ToArray()
+    c.Scopes ~ f.Scopes.ToArray()
+    c.Projs ~ f.Projs.ToArray()
+    c.Ops ~ f.Ops.ToArray()
+    c.Calls ~ f.Calls.ToArray()
+    c.Cases ~ f.Cases.ToArray()
     n I64 = 0
     for blockIx in range f.Blocks.Len(): n += f.Blocks[blockIx].Stmts.Len()
     nb := f.Blocks.Len()
-    c.Stmts = Array<mir.Stmt>(n)
-    c.Global = Array<Bool>(n)
+    c.Stmts ~ Array<mir.Stmt>(n)
+    c.Global ~ Array<Bool>(n)
     c.NVars = f.Vars.Len()
-    c.Fast = Array<I64>(n * fastStride)
-    c.FastOp = Array<typed.PrimOp>(n, typed.PrimOp.Add)
-    c.Sps = Array<source.Span>(n, source.Span(0, 0))
-    c.Start = Array<I64>(nb + 1)
-    c.Terms = Array<mir.Term>(nb)
-    c.TermGlobal = Array<Bool>(nb)
+    c.Fast ~ Array<I64>(n * fastStride)
+    c.FastOp ~ Array<typed.PrimOp>(n, typed.PrimOp.Add)
+    c.Sps ~ Array<source.Span>(n, source.Span(0, 0))
+    c.Start ~ Array<I64>(nb + 1)
+    c.Terms ~ Array<mir.Term>(nb)
+    c.TermGlobal ~ Array<Bool>(nb)
     k I64 = 0
     for bi in range nb {
-        b := f.Blocks.Ref(bi)
+        b :~ f.Blocks.Ref(bi)
         c.Start[bi] = k
         for st in b.Stmts {
             c.Stmts[k] = st
@@ -574,7 +587,7 @@ fn (m mut Machine&) decode(f mir.Fn&) cfn {
         c.TermGlobal[bi] = termNamesGlobal(f, b.T)
     }
     c.Start[nb] = k
-    c.Copied = Array<Bool>(f.Params.Len())
+    c.Copied ~ Array<Bool>(f.Params.Len())
     for i in range f.Params.Len() {
         c.Copied[i] = m.rtArrayValue(f.Locals[I64(f.Params[i])].Ty) and f.WritesInto(m.T, f.Params[i])
     }
@@ -814,7 +827,7 @@ fn (m mut Machine&) typeid(t types.TypeId) Ptr {
 fn (m mut Machine&) table(ti I64) Ptr {
     have := try m.tableAt.Get(ti) catch default 0
     if have != 0: return Ptr(have, 0)
-    keys := try m.tableKeys.Get(ti) catch {
+    keys :~ try m.tableKeys.Get(ti) catch {
         m.refuse(WhyNoBody)
         return NullPtr
     }
@@ -878,7 +891,7 @@ fn (m mut Machine&) freedEarly() {
 # a type's layout, computed the first time it is asked for, its embedded parts first (generic does the same, with
 # T16's report, for every type the program holds; here only for types a test or a request reaches first)
 fn (m mut Machine&) lay(ty types.TypeId) Bool {
-    t := m.T
+    t :~ m.T
     st := t.LayoutState(ty)
     if st == types.LaidOut: return true
     if st != types.NotLaidOut: return false
@@ -895,7 +908,7 @@ fn (m mut Machine&) lay(ty types.TypeId) Bool {
 
 # the declared types a reference's referent is over, laid out, so Repr and its shape are known
 fn (m mut Machine&) layRepr(ty types.TypeId) {
-    t := m.T
+    t :~ m.T
     k := t.KindOf(ty)
     if k == types.Kind.Named and t.DeclKindOf(t.DeclOf(ty)) == types.DeclKind.Over and t.HasBody(ty): m.lay(ty)
 }
@@ -919,9 +932,9 @@ fn (m mut Machine&) settled(ty types.TypeId) Bool {
         n := 2 * m.tySize.Len()
         for n <= i: n *= 2
         a, b, c := m.tySize, m.tyShape, m.tyWidth
-        m.tySize = Array<I64>(n, -1)
-        m.tyShape = Array<I64>(n, -1)
-        m.tyWidth = Array<I64>(n, -1)
+        m.tySize ~ Array<I64>(n, -1)
+        m.tyShape ~ Array<I64>(n, -1)
+        m.tyWidth ~ Array<I64>(n, -1)
         for k in range a.Len() {
             m.tySize[k] = a[k]
             m.tyShape[k] = b[k]
@@ -945,7 +958,7 @@ fn (m mut Machine&) shape(ty types.TypeId) I64 {
 }
 
 fn (m mut Machine&) shapeOf(ty types.TypeId) I64 {
-    t := m.T
+    t :~ m.T
     m.lay(ty)
     r := t.Repr(ty)
     return match t.KindOf(r) {
@@ -968,7 +981,7 @@ fn (m mut Machine&) shapeOf(ty types.TypeId) I64 {
 }
 
 fn (m mut Machine&) namedShape(r types.TypeId) I64 {
-    t := m.T
+    t :~ m.T
     return match t.DeclKindOf(t.DeclOf(r)) {
         case types.DeclKind.Struct: vAgg
         case types.DeclKind.Enum: vEnum if t.HasPayload(t.Cases(r)) else vOrd
@@ -979,7 +992,7 @@ fn (m mut Machine&) namedShape(r types.TypeId) I64 {
 
 # a struct's, tuple's or record's parts, in order
 fn (m mut Machine&) partList(ty types.TypeId) types.ListId {
-    t := m.T
+    t :~ m.T
     r := t.Repr(ty)
     return match t.KindOf(r) {
         case types.Kind.Tuple, types.Kind.Record: t.Parts(r)
@@ -1005,10 +1018,10 @@ fn (m mut Machine&) partOffset(ty types.TypeId, i I64) I64 {
 
 # an enum's case's payload, a Record (0 for none)
 fn (m mut Machine&) payloadType(ty types.TypeId, tag I64) types.TypeId {
-    t := m.T
+    t :~ m.T
     r := t.Repr(ty)
     cs := t.ShapeCases(r) if t.KindOf(r) == types.Kind.AnonEnum else t.Cases(r)
-    xs := t.Items(cs)
+    xs :~ t.Items(cs)
     return xs[tag] if tag >= 0 and tag < xs.Len() else types.TypeId(0)
 }
 
@@ -1033,7 +1046,7 @@ fn (m mut Machine&) widthOf(ty types.TypeId) I64 {
 fn (m mut Machine&) fixedLen(ty types.TypeId) I64 { return m.T.ConstValue(m.T.Length(m.T.Repr(ty))) }
 
 fn (m mut Machine&) elemOf(ty types.TypeId) types.TypeId {
-    t := m.T
+    t :~ m.T
     r := t.Repr(ty)
     if t.KindOf(r) == types.Kind.Ref: r = t.Repr(t.Referent(r))
     return t.Elem(r)
@@ -1042,7 +1055,7 @@ fn (m mut Machine&) elemOf(ty types.TypeId) types.TypeId {
 # whether a value of the type reaches storage a writable reference can change (K1): a writable reference in it, held in
 # place or through the references it holds
 fn (m mut Machine&) reachesWritable(ty types.TypeId) Bool {
-    t := m.T
+    t :~ m.T
     if ty in m.writableOf { return try m.writableOf.Get(ty) catch default false }
     m.writableOf.Put(ty, false)
     yes := false
@@ -1081,11 +1094,11 @@ fn (m mut Machine&) grow(need I64) {
     if need <= 8 * m.hw.Len(): return
     n := 8 * m.hw.Len()
     for n < need: n *= 2
-    old := m.hw
-    m.hw = Array<I64>(n / 8)
+    old :~ m.hw
+    m.hw ~ Array<I64>(n / 8)
     for i in range (m.top + 7) / 8: m.hw[i] = old[i]
-    oldp := m.prov
-    m.prov = Array<I64>(n / 8)
+    oldp :~ m.prov
+    m.prov ~ Array<I64>(n / 8)
     for i in range (m.top + 7) / 8: m.prov[i] = oldp[i]
 }
 
@@ -1147,8 +1160,8 @@ fn (m mut Machine&) allocate(n I64, kind I64, s0 I64) Ptr {
 
 fn (m mut Machine&) newSlot() I64 {
     if m.nAl >= m.al.Len() {
-        old := m.al
-        m.al = Array<alloc>(2 * old.Len())
+        old :~ m.al
+        m.al ~ Array<alloc>(2 * old.Len())
         for i in range m.nAl: m.al[i] = old[i]
     }
     m.nAl++
@@ -1186,7 +1199,7 @@ fn (m mut Machine&) retire(fi I64, p Ptr, ty types.TypeId) {
     k := fi
     for k >= 0 and m.Library.Has(m.fns.At(m.fs[k].Fn).File): k--
     if k >= 0 and k < fi {
-        f := m.fns.At(m.fs[k].Fn)
+        f :~ m.fns.At(m.fs[k].Fn)
         t := f.Blocks[m.fs[k].Block].T
         if t == mir.Term.Call: file, sp = f.File, t.sp
     }
@@ -1567,11 +1580,13 @@ fn (m mut Machine&) slotRegion(r I64) Bool {
     return p != 0 and m.live(p) and m.scopes[p & slotMask].Slots
 }
 
-# O8d: the region an owner's value at p (types.Anchors) is built in - the first live one of its anchors' - else 0
+# O8d: the region an owner's value at p (types.Anchors) is built in - the region its live anchors name together
+# (regionJoin, as __olang_region_join) - else 0
 fn (m mut Machine&) anchorRegion(p Ptr, ty types.TypeId) I64 {
     anchors := m.T.Anchors(ty)
     home := not m.T.OwnedPart(ty)
     if not home { anchors.Push(Array<I64>(0)) }   # (an array place's value: its own one anchor)
+    a := I64(0)
     for path in anchors {
         q := p
         qt := ty
@@ -1581,9 +1596,32 @@ fn (m mut Machine&) anchorRegion(p Ptr, ty types.TypeId) I64 {
         }
         r := m.regionOfObject(m.objectAt(q, qt))
         if m.halted: return 0
-        if r != 0: return m.regionHomeOf(r) if home else r
+        if r != 0: a = m.regionJoin(a, m.regionHomeOf(r) if home else r)
     }
-    return 0
+    return a
+}
+
+# O8d: the region two of an owner's anchors' regions name together (as __olang_region_join): the other where one is 0,
+# the outer where one is inside the other, else the nearest region both are inside, else a
+fn (m mut Machine&) regionJoin(a I64, b I64) I64 {
+    if a == 0: return b
+    if b == 0 or a == b: return a
+    x := a
+    for x != 0 and m.live(x) and m.scopes[x & slotMask].Kind == sRegion {
+        if m.inside(b, x): return x
+        x = m.scopes[x & slotMask].Parent
+    }
+    return a
+}
+
+# whether region r is x or a region inside it
+fn (m mut Machine&) inside(r I64, x I64) Bool {
+    c := r
+    for c != 0 and m.live(c) and m.scopes[c & slotMask].Kind == sRegion {
+        if c == x: return true
+        c = m.scopes[c & slotMask].Parent
+    }
+    return c == x
 }
 
 # O8f: the region an owner's anchor in region r is part of - r, or, for a part region (an array it grew while it was
@@ -1598,11 +1636,32 @@ fn (m mut Machine&) regionHomeOf(r I64) I64 {
     return c
 }
 
-# O8d: the region an owner's value at p was built in (h) closed where none of its anchors names it - nothing reaches it
+# O8d: the region an owner's value at p was built in (h) closed where none of its anchors names it - nothing reaches it;
+# where they name a region made inside h (a callee building where its result goes made one there for a part), the kid
+# of h on the way to it moved out to h's parent first (__olang_region_settle_in)
 fn (m mut Machine&) settle(h I64, p Ptr, ty types.TypeId) {
     if h == 0 or not m.live(h) or m.scopes[h & slotMask].Kind != sRegion: return
-    if m.anchorRegion(p, ty) == h or m.halted: return
+    a := m.anchorRegion(p, ty)
+    if a == h or m.halted: return
+    m.moveOut(a, h)
     m.closeRegion(h)
+}
+
+# region c, or the region it is inside of that is a kid of region h, made a kid of h's parent (settle)
+fn (m mut Machine&) moveOut(c0 I64, h I64) {
+    c := c0
+    for c != 0 and m.live(c) and m.scopes[c & slotMask].Kind == sRegion {
+        p := m.scopes[c & slotMask].Parent
+        if p == h {
+            par := m.scopes[h & slotMask].Parent
+            if par == 0 or not m.live(par): return
+            m.disown(c)
+            m.adopt(c, par)
+            m.scopes[c & slotMask].Owner = par if m.scopes[par & slotMask].Kind != sRegion else 0
+            return
+        }
+        c = p
+    }
 }
 
 fn (m mut Machine&) closeRegion(region I64) {
@@ -1616,13 +1675,14 @@ fn (m mut Machine&) runDtor(closing I64, t types.TypeId, p Ptr) {
         m.refuse(WhyNoBody)
         return
     }
-    fi := try m.fnOf.Get(k) catch {
+    fi := m.fnIndex(k)
+    if fi < 0 {
         m.refuse(WhyNoBody)
         return
     }
     fr := m.pushFrame(fi, rDtor, 0)
     if fr < 0: return
-    f := m.fns.At(fi)
+    f :~ m.fns.At(fi)
     if f.Params.Len() > 0: m.wrPtr(m.localPtr(fr, f.Params[0]), p)
     # (O23a: its derived scopes found where it builds there - a scope's walk knows none)
     for i in range f.Vars.Len() { m.ws[m.fs[fr].Vars + i] = 0 if f.Vars[i] == mir.VarKind.Derived else closing }
@@ -1637,7 +1697,7 @@ fn (m mut Machine&) stopAtComparison() {
     k := m.nFs - 1
     for k > 0 and m.cf[m.fs[k].Fn].Equal: k--
     if k < 0: return
-    f := m.fns.At(m.fs[k].Fn)
+    f :~ m.fns.At(m.fs[k].Fn)
     t := f.Blocks[m.fs[k].Block].T
     if t == mir.Term.Call: m.stopFile, m.stopSp = f.File, t.sp
 }
@@ -1658,7 +1718,7 @@ fn (m mut Machine&) pushFrame(fi I64, ret I64, retArg I64) I64 {
         m.eqDepth++
     }
     if m.cf[fi].ReadsBuild: m.UsedBuild = true
-    ls := m.cf[fi].Locals
+    ls :~ m.cf[fi].Locals
     nl, ns, nv := ls.Len(), m.cf[fi].Scopes.Len(), m.cf[fi].NVars
     fr := frame()
     fr.Fn, fr.Ret, fr.RetArg = fi, ret, retArg
@@ -1667,10 +1727,10 @@ fn (m mut Machine&) pushFrame(fi I64, ret I64, retArg I64) I64 {
     fr.Store = m.newScope(sStore)
     need := m.nWs + nl + ns + nv
     if need > m.ws.Len() {
-        old := m.ws
+        old :~ m.ws
         n := old.Len()
         for n < need: n *= 2
-        m.ws = Array<I64>(n)
+        m.ws ~ Array<I64>(n)
         for i in range m.nWs: m.ws[i] = old[i]
     }
     for i in range nl {
@@ -1681,8 +1741,8 @@ fn (m mut Machine&) pushFrame(fi I64, ret I64, retArg I64) I64 {
     for i in range nl, need - m.nWs: m.ws[m.nWs + i] = 0
     m.nWs = need
     if m.nFs >= m.fs.Len() {
-        old := m.fs
-        m.fs = Array<frame>(2 * old.Len())
+        old :~ m.fs
+        m.fs ~ Array<frame>(2 * old.Len())
         for i in range m.nFs: m.fs[i] = old[i]
     }
     m.fs[m.nFs] = fr
@@ -1730,7 +1790,7 @@ fn wordValue(op typed.PrimOp, a I64, b I64) I64 {
 }
 
 fn (m mut Machine&) flat(fi I64, fk I64, i I64, kind I64) {
-    fast := m.cf[fk].Fast
+    fast :~ m.cf[fk].Fast
     o := i * fastStride
     m.stopFile = m.cf[fk].File
     m.stopSp = m.cf[fk].Sps[i]
@@ -1829,7 +1889,7 @@ fn (m mut Machine&) buildScope(fi I64, r mir.ScopeRef) I64 {
 
 # D9b: the by-value array parameters frame nf's body writes made its own copies, in the program's scope as emit's are
 fn (m mut Machine&) ownParams(nf I64, fi I64) {
-    copied := m.cf[fi].Copied
+    copied :~ m.cf[fi].Copied
     for i in range copied.Len() {
         if not copied[i]: continue
         l := m.fns.At(fi).Params[i]
@@ -1849,7 +1909,7 @@ fn (m mut Machine&) ownParams(nf I64, fi I64) {
 # a place's storage and its type, in frame fi
 fn (m mut Machine&) place(fi I64, p mir.Lvalue) Ptr, types.TypeId {
     k := m.fs[fi].Fn
-    t := m.T
+    t :~ m.T
     ptr := NullPtr
     ty := types.UnknownT
     match p.B {
@@ -1917,7 +1977,7 @@ fn (m mut Machine&) element(p Ptr, ty types.TypeId, i I64) Ptr, types.TypeId {
 # an array's elements and how many, from storage at p holding a value of type ty: a fixed array in place, a run-time
 # one or a reference to either through what it holds
 fn (m mut Machine&) arrayView(p Ptr, ty types.TypeId) Ptr, I64 {
-    t := m.T
+    t :~ m.T
     r := t.Repr(ty)
     if t.KindOf(r) == types.Kind.Ref {
         x := t.Repr(t.Referent(r))
@@ -1944,7 +2004,7 @@ fn (m mut Machine&) opType(fi I64, x mir.Operand) types.TypeId {
 # a place's type, its projections followed with no memory read
 fn (m mut Machine&) placeType(fi I64, p mir.Lvalue) types.TypeId {
     k := m.fs[fi].Fn
-    t := m.T
+    t :~ m.T
     ty := match p.B {
         case mir.Base.Local(l): m.cf[k].Locals[I64(l)].Ty
         case mir.Base.Global(_, _, gt): gt
@@ -2123,7 +2183,7 @@ fn (m mut Machine&) writeItem(f mir.Fn&, at Ptr, e types.TypeId, item mir.ConstN
 }
 
 fn (m mut Machine&) putData(fi I64, dst Ptr, ty types.TypeId, c I32, file I64, sp source.Span) {
-    f := m.fnOfFrame(fi)
+    f :~ m.fnOfFrame(fi)
     node := f.Consts[I64(c)]
     match node {
         case mir.ConstNode.Bits(v) {
@@ -2200,6 +2260,13 @@ fn (m mut Machine&) assign(fi I64, p mir.Lvalue, rv mir.Rvalue) {
                 m.wrPtr(dst, m.rdPtr(m.addr(fi, m.arg(fi, args, 0), 1)))
                 return
             }
+            if op == typed.PrimOp.GrowInPlace {
+                # M19d: no storage lengthened in place here - an empty array, so a new buffer is made and the elements
+                # moved into it, as the run time does where its storage cannot grow
+                m.wr(dst, 8, 0)
+                m.wrPtr(Ptr(dst.Id, dst.Off + 8), NullPtr)
+                return
+            }
             if satOp(op) {
                 m.saturate(fi, dst, op, ty, args)
                 return
@@ -2222,7 +2289,8 @@ fn (m mut Machine&) assign(fi I64, p mir.Lvalue, rv mir.Rvalue) {
         case mir.Rvalue.New(s, x, ty) { m.newRef(fi, dst, s, x, ty) }
         case mir.Rvalue.NewArray(s, ty, n, fill) { m.newArray(fi, dst, s, ty, n, fill) }
         case mir.Rvalue.Slice(q, lo, hi, ty) { m.slice(fi, dst, q, lo, hi, ty) }
-        case mir.Rvalue.Closure(code, _, s, args, _) { m.closure(fi, dst, code, s, args) }
+        case mir.Rvalue.Closure(_, ty, _, _, _) if m.T.CFunc(ty) { m.refuse(WhyCFunc) }
+        case mir.Rvalue.Closure(code, _, s, args, caps) { m.closure(fi, dst, code, s, args, caps) }
         case mir.Rvalue.Recode(x, from, to) {
             m.wr(dst, 4, m.recode(m.intValue(m.scalar(fi, x), mir.I32T), from, to))
         }
@@ -2240,6 +2308,16 @@ fn (m mut Machine&) assign(fi I64, p mir.Lvalue, rv mir.Rvalue) {
         case mir.Rvalue.RegionOr(x, s) {
             id := m.regionOfObject(m.objectOf(fi, x))
             if id == 0: id = m.scopeOf(fi, s)
+            m.wr(dst, 8, id)
+        }
+        case mir.Rvalue.OwnerRegion(x, s) {
+            id := m.anchorRegion(m.objectOf(fi, x), m.T.Referent(m.opType(fi, x)))
+            if m.halted: return
+            if id == 0 {
+                parent := m.buildScope(fi, s)
+                if m.halted: return
+                id = m.region(parent)
+            }
             m.wr(dst, 8, id)
         }
         case mir.Rvalue.ScopeOf(x) { m.wr(dst, 8, m.foundScope(m.objectOf(fi, x))) }
@@ -2369,7 +2447,7 @@ fn (m mut Machine&) holders(p Ptr, ty types.TypeId, by I64) {
 # value itself where it is one, what it holds in place - a field not weak, a payload, a fixed array's elements - and at
 # the top an array of a run-time length's elements
 fn (m mut Machine&) genWalk(p Ptr, ty types.TypeId, top Bool, each fn&(q Ptr)) {
-    t := m.T
+    t :~ m.T
     r := t.Repr(ty)
     if m.halted or not m.Gen.HoldsGen(t, r): return
     k := t.KindOf(r)
@@ -2385,7 +2463,7 @@ fn (m mut Machine&) genWalk(p Ptr, ty types.TypeId, top Bool, each fn&(q Ptr)) {
         return
     }
     if mir.HasFields(t, r) {
-        fs := t.Items(m.partList(r))
+        fs :~ t.Items(m.partList(r))
         for i in range fs.Len() {
             if not m.Gen.WeakField(t, r, i): m.genWalk(Ptr(p.Id, p.Off + m.partOffset(r, i)), fs[i], false, each)
         }
@@ -2467,7 +2545,7 @@ fn (m mut Machine&) regionHome(r I64) I64 {
 
 # the array a type is, or a reference names; UnknownT for none
 fn (m mut Machine&) arrayOf(ty types.TypeId) types.TypeId {
-    t := m.T
+    t :~ m.T
     r := t.Repr(ty)
     if t.KindOf(r) == types.Kind.Ref: r = t.Repr(t.Referent(r))
     return r if t.KindOf(r) == types.Kind.Array else types.UnknownT
@@ -2477,7 +2555,7 @@ fn (m mut Machine&) arrayOf(ty types.TypeId) types.TypeId {
 # length one given storage of its own (which MIR does not place: the program's, as lowering's stand-in placement puts
 # what it builds), else its storage taken - or a fixed array's read whole
 fn (m mut Machine&) convertArray(fi I64, dst Ptr, x mir.Operand, to types.TypeId) {
-    t := m.T
+    t :~ m.T
     from := m.opType(fi, x)
     fa, ga := m.arrayOf(from), m.arrayOf(to)
     p := m.addr(fi, x, 1)
@@ -2533,7 +2611,7 @@ fn (m mut Machine&) aggregate(fi I64, dst Ptr, ty types.TypeId, tag I64, args mi
     if m.T.Packed(m.T.Repr(ty)) {
         # T13c: each field's bits placed after the one before's
         pt := m.T.Repr(ty)
-        fs := m.T.Items(m.T.Fields(pt))
+        fs :~ m.T.Items(m.T.Fields(pt))
         offs := m.T.BitOffsets(pt)
         for i in range args.N: m.packInto(s, offs[i], fs[i], m.addr(fi, m.arg(fi, args, i), 1))
         m.copy(dst, s, n)
@@ -2591,7 +2669,7 @@ fn (m mut Machine&) unpackInto(dst Ptr, ft types.TypeId, src Ptr, off I64) {
     }
     w := m.T.PackedBits(r)
     m.zero(dst, m.size(r))
-    raws := m.T.RawBits(r)
+    raws :~ m.T.RawBits(r)
     if m.T.RawType(r) == types.UnknownT or raws.Len() == 0 {
         m.copyBits(dst, 0, src, off, w)
         return
@@ -2620,7 +2698,7 @@ fn (m mut Machine&) packInto(dst Ptr, off I64, ft types.TypeId, src Ptr) {
         return
     }
     w := m.T.PackedBits(r)
-    raws := m.T.RawBits(r)
+    raws :~ m.T.RawBits(r)
     if m.T.RawType(r) == types.UnknownT or raws.Len() == 0 {
         m.copyBits(dst, off, src, 0, w)
         return
@@ -2742,9 +2820,9 @@ fn (m mut Machine&) codePtr(k mir.FnKey) Ptr {
 
 # a function value (T21): its code, and an environment in s holding its captures in order, then the scope each lives
 # in (D16c); none for a named function
-fn (m mut Machine&) closure(fi I64, dst Ptr, code mir.FnKey, s mir.ScopeRef, args mir.Range) {
+fn (m mut Machine&) closure(fi I64, dst Ptr, code mir.FnKey, s mir.ScopeRef, args mir.Range, caps mir.Range) {
     cp := m.codePtr(code)
-    gi := try m.fnOf.Get(code) catch default -1
+    gi := m.fnIndex(code)
     if gi >= 0 and m.fns.At(gi).Gen {
         m.genClosure(fi, dst, cp, gi, s, args)
         return
@@ -2754,7 +2832,7 @@ fn (m mut Machine&) closure(fi I64, dst Ptr, code mir.FnKey, s mir.ScopeRef, arg
         m.wrPtr(Ptr(dst.Id, dst.Off + 8), NullPtr)
         return
     }
-    f := m.fnOfFrame(fi)
+    f :~ m.fnOfFrame(fi)
     tys := Array<types.TypeId>(I64(args.N))
     for i in range args.N: tys[i] = m.opType(fi, f.Ops[I64(args.At) + i])
     offs, total := m.pack(tys)
@@ -2772,15 +2850,35 @@ fn (m mut Machine&) closure(fi I64, dst Ptr, code mir.FnKey, s mir.ScopeRef, arg
         }
         m.wr(Ptr(env.Id, total + 8 * i), 8, held)
     }
+    if gi >= 0: m.planCaps(fi, env, total, m.fns.At(gi), caps)
     m.wrPtr(dst, cp)
     m.wrPtr(Ptr(dst.Id, dst.Off + 8), env)
+}
+
+# D16c, T22c: where the captures holding references live, as the plan said (caps, one per Capture variable of g in
+# order) and as emit stores them - over what the capture's own value shows: a value capture (a struct holding a
+# reference) lives where the plan put its referent, not where the environment is
+fn (m mut Machine&) planCaps(fi I64, env Ptr, total I64, g mir.Fn&, caps mir.Range) {
+    f :~ m.fnOfFrame(fi)
+    j := 0
+    for v in g.Vars {
+        ci := match v {
+            case mir.VarKind.Capture(c): c
+            case _: -1
+        }
+        if ci < 0: continue
+        if j >= I64(caps.N): return
+        r := f.Refs[I64(caps.At) + j]
+        j++
+        if ci < g.Captures.Len(): m.wr(Ptr(env.Id, total + 8 * ci), 8, m.scopeOf(fi, r))
+    }
 }
 
 # a generator's value (D18): its Next's code with an environment of its own in s - the captures as any closure's, then
 # the index of the generator's record, made here and registered in s, where it is closed with the scope if it stopped
 # part way
 fn (m mut Machine&) genClosure(fi I64, dst Ptr, cp Ptr, gi I64, s mir.ScopeRef, args mir.Range) {
-    f := m.fnOfFrame(fi)
+    f :~ m.fnOfFrame(fi)
     tys := Array<types.TypeId>(I64(args.N))
     for i in range args.N: tys[i] = m.opType(fi, f.Ops[I64(args.At) + i])
     offs, total := m.pack(tys)
@@ -2839,10 +2937,10 @@ fn (m mut Machine&) restoreGen(ri I64, ret I64, retArg I64) I64 {
     nl, ns := m.cf[fi].Locals.Len(), m.cf[fi].Scopes.Len()
     need := m.nWs + rec.WsN
     if need > m.ws.Len() {
-        old := m.ws
+        old :~ m.ws
         n := old.Len()
         for n < need: n *= 2
-        m.ws = Array<I64>(n)
+        m.ws ~ Array<I64>(n)
         for i in range m.nWs: m.ws[i] = old[i]
     }
     for i in range rec.WsN: m.ws[m.nWs + i] = m.genWords[rec.At + i]
@@ -2852,8 +2950,8 @@ fn (m mut Machine&) restoreGen(ri I64, ret I64, retArg I64) I64 {
     fr.Pending, fr.Done, fr.Raised = false, false, false
     m.nWs = need
     if m.nFs >= m.fs.Len() {
-        old := m.fs
-        m.fs = Array<frame>(2 * old.Len())
+        old :~ m.fs
+        m.fs ~ Array<frame>(2 * old.Len())
         for i in range m.nFs: m.fs[i] = old[i]
     }
     m.fs[m.nFs] = fr
@@ -2887,7 +2985,7 @@ fn (m mut Machine&) suspend(fi I64, x mir.Operand, resume mir.BlockId, held mir.
     }
     rec.WsN = n
     for i in range n: m.genWords[rec.At + i] = m.ws[fr.Locals + i]
-    f := m.fns.At(fr.Fn)
+    f :~ m.fns.At(fr.Fn)
     k := rec.At + n
     for i in range held.N {
         match f.Refs[I64(held.At) + i] {
@@ -2954,7 +3052,7 @@ fn (m mut Machine&) walksLetGo() Bool {
 
 # whether an unstarted walk of generator function fi holds parameters with destructors to run (its captures)
 fn (m Machine&) freshWork(r genRec) Bool {
-    g := m.fns.At(r.Fn)
+    g :~ m.fns.At(r.Fn)
     for l in g.Captures {
         ty := g.Locals[I64(l)].Ty
         if not m.T.IsRef(ty) and m.T.NeedsDrop(ty): return true
@@ -2964,9 +3062,9 @@ fn (m Machine&) freshWork(r genRec) Bool {
 
 # whether the drop path of generator function fi from block b does anything but close its scopes
 fn (m Machine&) dropWork(fi I64, b I64) Bool {
-    g := m.fns.At(fi)
+    g :~ m.fns.At(fi)
     for b >= 0 {
-        bb := g.Blocks.Ref(b)
+        bb :~ g.Blocks.Ref(b)
         for st in bb.Stmts {
             match st {
                 case mir.Stmt.Close(_, _), mir.Stmt.Dead(_, _), mir.Stmt.Deferred(_, _, _) { }
@@ -2986,7 +3084,7 @@ fn (m Machine&) dropWork(fi I64, b I64) Bool {
 # C11, S20: a walk let go before it started - the parameters it holds by value with destructors to run (its captures)
 # ended, last first, in the scope closing, as emit's freshDrops ends them (each a destructor's frame, pushed first ending last)
 fn (m mut Machine&) freshDrops(closing I64, rec genRec) {
-    g := m.fns.At(rec.Fn)
+    g :~ m.fns.At(rec.Fn)
     if g.Captures.Len() == 0 or rec.Env.Id == 0: return
     tys := Array<types.TypeId>(g.Captures.Len())
     for i in range g.Captures.Len(): tys[i] = g.Locals[I64(g.Captures[i])].Ty
@@ -3017,7 +3115,7 @@ fn (m mut Machine&) pack(tys Array<types.TypeId>&) Array<I64>, I64 {
 # an error code under one list as the same error under another (R6, R17)
 fn (m mut Machine&) recode(code I64, from types.ListId, to types.ListId) I64 {
     if code == 0: return 0
-    xs := m.T.Items(from)
+    xs :~ m.T.Items(from)
     k := (code >> 16) - 1
     if k < 0 or k >= xs.Len() {
         m.refuse(WhyNotModelled)
@@ -3182,7 +3280,7 @@ fn (m mut Machine&) rdPtrOrBits(p Ptr) Ptr {
 }
 
 fn (m mut Machine&) lenOf(fi I64, x mir.Operand, at types.TypeId) I64 {
-    t := m.T
+    t :~ m.T
     r := t.Repr(at)
     if t.KindOf(r) == types.Kind.Ref: r = t.Repr(t.Referent(r))
     if t.Length(r) != types.TypeId(0): return m.fixedLen(r)
@@ -3421,6 +3519,10 @@ fn (m mut Machine&) laneDots(fi I64, args mir.Range) {
     ps, qs := m.scalar(fi, m.arg(fi, args, 4)), m.scalar(fi, m.arg(fi, args, 5))
     et := m.T.Repr(m.T.Referent(m.T.Repr(m.opType(fi, x))))
     ft := m.T.Repr(m.T.Referent(m.T.Repr(m.opType(fi, y))))
+    if et == types.TypeId(12) {
+        m.pairDots(a, p, q, g, ps, qs)
+        return
+    }
     for j in range g {
         at := Ptr(a.Id, a.Off + 4 * j)
         s := m.rd(at, 4)
@@ -3433,6 +3535,32 @@ fn (m mut Machine&) laneDots(fi I64, args mir.Range) {
         m.wr(at, 4, s & bmask(32))
     }
 }
+
+# E39's "x += (p * q).Sum<F32>(2)" over BF16 (LaneDots): into each of g F32 lanes from x's first, the pair of products
+# of p's BF16s from j * ps and q's from j * qs (elements), as vdpbf16ps adds them: the second pair's product first, then
+# the first's, each added exactly and rounded once to F32, a subnormal operand or result taken as zero of its sign
+fn (m mut Machine&) pairDots(a Ptr, p Ptr, q Ptr, g I64, ps I64, qs I64) {
+    for j in range g {
+        at := Ptr(a.Id, a.Off + 4 * j)
+        s := flushF32(F32.FromBits(U32(m.rd(at, 4) & 0xFFFFFFFF)))
+        for t in Array<I64>[1, 0] {
+            u := flushBF16(U16(m.rd(Ptr(p.Id, p.Off + 2 * (j * ps + t)), 2) & 0xFFFF))
+            v := flushBF16(U16(m.rd(Ptr(q.Id, q.Off + 2 * (j * qs + t)), 2) & 0xFFFF))
+            s = flushF32(u.Fma(v, s))
+        }
+        if m.halted: return
+        m.wr(at, 4, I64(s.Bits()))
+    }
+}
+
+# an F32 whose exponent bits are zero (a subnormal) as the zero of its sign, else itself - vdpbf16ps's DAZ and FTZ
+fn flushF32(x F32) F32 {
+    b := x.Bits()
+    return F32.FromBits(b & 0x80000000) if (b & 0x7F800000) == 0 else x
+}
+
+# a BF16's bits as an F32, a subnormal as the zero of its sign
+fn flushBF16(b U16) F32 { return F32.FromBits((U32(b) << 16) & (0x80000000 if (b & 0x7F80) == 0 else 0xFFFFFFFF)) }
 
 # an atomic operation, evaluated as the plain one on its place (K1, P9)
 fn (m mut Machine&) atomic(fi I64, op typed.PrimOp, args mir.Range, at types.TypeId) I64 {
@@ -4130,6 +4258,15 @@ fn (m mut Machine&) stmtAt(fi I64, fk I64, i I64) {
                 return
             }
         }
+        case mir.Stmt.Drop(sp, h) {
+            m.atK(fk, sp)
+            r := m.heldScope(fi, h)
+            if r != 0 and m.live(r) and m.scopes[r & slotMask].Kind == sRegion {
+                m.closeRegion(r)
+                m.fs[fi].Pending = true
+                return
+            }
+        }
         case mir.Stmt.Write(sp, b, how, x) {
             m.atK(fk, sp)
             m.write(fi, b, how, x)
@@ -4292,7 +4429,7 @@ fn (m mut Machine&) appendByte(bs I64, c I64) {
 # -i any (B5a): its initializer run as a frame before the statement, which runs again once it has. While compiling a
 # mutable one, or one whose value a writable reference reaches, is refused (K1). Whether the statement can run now
 fn (m mut Machine&) globalsReady(fi I64, p mir.Lvalue, rv mir.Rvalue) Bool {
-    f := m.fns.At(m.fs[fi].Fn)
+    f :~ m.fns.At(m.fs[fi].Fn)
     if m.When == Mode.Compile and not m.globalWritten(p): return false
     return match rv {
         case mir.Rvalue.Use(x), mir.Rvalue.New(_, x, _), mir.Rvalue.Recode(x, _, _): m.operandReady(fi, x)
@@ -4372,7 +4509,7 @@ fn (m mut Machine&) placeReady(fi I64, p mir.Lvalue) Bool {
 # increment or a compound assignment, whose read is lowered first: refused as the write it is, as stage 0's scan of the
 # statement meets it (K1)
 fn (m Machine&) writesAfter(fi I64, module I64, name source.NameId) Bool {
-    f := m.fns.At(m.fs[fi].Fn)
+    f :~ m.fns.At(m.fs[fi].Fn)
     stmts := f.Blocks[m.fs[fi].Block].Stmts
     k := m.fs[fi].Stmt
     if k >= stmts.Len(): return false
@@ -4420,7 +4557,8 @@ fn (m Machine&) initFrame(fi I64) Bool {
 
 fn (m mut Machine&) startGlobal(g I64) {
     init := m.globals[g].Init
-    fi := try m.fnOf.Get(m.codeKeys[init]) catch {
+    fi := m.fnIndex(m.codeKeys[init])
+    if fi < 0 {
         m.refuse(WhyNoBody)
         return
     }
@@ -4443,11 +4581,15 @@ fn (m mut Machine&) callee(fi I64, c mir.Callee) I64, Ptr, I64 {
     # the function called (its index in fns, -1 for none), its environment, and the extern it is (-1 for none)
     match c {
         case mir.Callee.Fn(key, _) {
-            i := try m.fnOf.Get(key) catch default -1
+            i := m.fnIndex(key)
             if i < 0: m.refuse(WhyNoBody)
             return i, NullPtr, -1
         }
         case mir.Callee.Extern(e, _) { return -1, NullPtr, e }
+        case mir.Callee.Pointer(_, _) {
+            m.refuse(WhyCFunc)
+            return -1, NullPtr, -1
+        }
         case mir.Callee.Value(x) {
             p := m.addr(fi, x, 3)
             code := m.rdPtr(p)
@@ -4463,7 +4605,7 @@ fn (m mut Machine&) callee(fi I64, c mir.Callee) I64, Ptr, I64 {
                 return -1, NullPtr, -1
             }
             if a.Extern: return -1, env, a.Code
-            i := try m.fnOf.Get(m.codeKeys[a.Code]) catch default -1
+            i := m.fnIndex(m.codeKeys[a.Code])
             if i < 0: m.refuse(WhyNoBody)
             return i, env, -1
         }
@@ -4482,7 +4624,7 @@ fn (m mut Machine&) callee(fi I64, c mir.Callee) I64, Ptr, I64 {
                 m.refuse(WhyNotModelled)
                 return -1, NullPtr, -1
             }
-            i := try m.fnOf.Get(m.codeKeys[m.allocOf(code.Id).Code]) catch default -1
+            i := m.fnIndex(m.codeKeys[m.allocOf(code.Id).Code])
             if i < 0: m.refuse(WhyNoBody)
             return i, NullPtr, -1
         }
@@ -4491,7 +4633,7 @@ fn (m mut Machine&) callee(fi I64, c mir.Callee) I64, Ptr, I64 {
 
 fn (m mut Machine&) calleeType(fi I64, c mir.Callee) types.TypeId {
     return match c {
-        case mir.Callee.Fn(_, ty), mir.Callee.Extern(_, ty), mir.Callee.Dispatch(_, _, ty): ty
+        case mir.Callee.Fn(_, ty), mir.Callee.Extern(_, ty), mir.Callee.Dispatch(_, _, ty), mir.Callee.Pointer(_, ty): ty
         case mir.Callee.Value(x): m.T.Repr(m.opType(fi, x))
     }
 }
@@ -4499,7 +4641,7 @@ fn (m mut Machine&) calleeType(fi I64, c mir.Callee) types.TypeId {
 # a call of callee c from frame fi: a frame pushed with its arguments, scopes and captures - or an extern run now, its
 # result stored. The new frame's index, -1 for an extern's call done, -2 stopped
 fn (m mut Machine&) enter(fi I64, c mir.Callee, args mir.Range, scopes mir.Range, ret I64, retArg I64) I64 {
-    f := m.fnOfFrame(fi)
+    f :~ m.fnOfFrame(fi)
     callee, env, ext := m.callee(fi, c)
     isExtern := ext >= 0
     if m.halted: return -2
@@ -4528,7 +4670,7 @@ fn (m mut Machine&) enter(fi I64, c mir.Callee, args mir.Range, scopes mir.Range
     }
     nf := m.restoreGen(ri, ret, retArg) if restored else m.pushFrame(callee, ret, retArg)
     if nf < 0: return -2
-    g := m.fns.At(callee)
+    g :~ m.fns.At(callee)
     dispatched := match c {
         case mir.Callee.Dispatch(_, _, _): true
         case _: false
@@ -4621,17 +4763,19 @@ fn (m mut Machine&) genOver(fi I64, callee I64, c mir.Callee, ret I64, retArg I6
 # struct likewise; a pointer C gave (an extern type's reference, X10, X22) as itself; null as a null pointer. A
 # variable argument (X21) is passed as its own type says, the call prepared as C's variadic one
 fn (m mut Machine&) callExtern(fi I64, e I64, ty types.TypeId, args mir.Range, dst Ptr, hasDst Bool) Bool {
-    f := m.fnOfFrame(fi)
-    name := try m.externs.Get(e) catch {
+    f :~ m.fnOfFrame(fi)
+    name :~ try m.externs.Get(e) catch {
         m.refuse(WhyNoBody)
         return false
     }
-    t := m.T
-    ps := t.Items(t.Params(ty))
+    t :~ m.T
+    ps :~ t.Items(t.Params(ty))
     res := t.Result(ty)
     # B19b: std/bench's runtime functions have no effect skipping would show - no benchmark build is evaluated, so
     # nothing is counted and the work runs once
-    if m.When == Mode.Compile and not typed.MathExtern(name, ps.Len()) and not name.StartsWith("__olang_bench_") {
+    # tile.AddDot: the runtime's AMX product is declined (1), so std/tile computes the same bits itself (B12c)
+    if m.When == Mode.Compile and not typed.MathExtern(name, ps.Len()) and not name.StartsWith("__olang_bench_") and
+        name != "__olang_tile_bf16" {
         m.refuse(WhyExtern)
         return false
     }
@@ -4766,7 +4910,7 @@ ForeignId I64 = slotMask
 
 # whether ty is a reference only C can give - to an extern type (X10): held, compared and passed back, never read
 fn (m mut Machine&) foreignRef(ty types.TypeId) Bool {
-    t := m.T
+    t :~ m.T
     r := t.Repr(ty)
     if t.KindOf(r) != types.Kind.Ref: return false
     x := t.Repr(t.Referent(r))
@@ -4817,7 +4961,7 @@ extern {
 }
 
 fn (m mut Machine&) runtimeFn(fi I64, name String&, args mir.Range, ty types.TypeId, dst Ptr, hasDst Bool) Bool {
-    f := m.fnOfFrame(fi)
+    f :~ m.fnOfFrame(fi)
     x := fn(i I64) mir.Operand { return f.Ops[I64(args.At) + i] }
     v I64 = 0
     match name {
@@ -4827,7 +4971,7 @@ fn (m mut Machine&) runtimeFn(fi I64, name String&, args mir.Range, ty types.Typ
             if i < 0 or i >= m.Args.Len() {
                 v = -1
             } else {
-                s := m.Args[i]
+                s :~ m.Args[i]
                 b := Array<U8>(s.Len())
                 for k in range s.Len(): b[k] = U8(s[k])
                 m.putBytes(fi, x(1), b, m.intArg(fi, x(2)))
@@ -4887,7 +5031,7 @@ fn (m mut Machine&) runtimeFn(fi I64, name String&, args mir.Range, ty types.Typ
         }
         case "__olang_test_running", "__olang_test_source" {
             # B19: the harness's names, as its runtime holding them - -1 where none is set
-            t := m.TestName if name == "__olang_test_running" else m.TestFile
+            t :~ m.TestName if name == "__olang_test_running" else m.TestFile
             v = -1
             if t != "" {
                 b := Array<U8>(t.Len())
@@ -4900,6 +5044,7 @@ fn (m mut Machine&) runtimeFn(fi I64, name String&, args mir.Range, ty types.Typ
         # B19b: no benchmark build is evaluated - nothing counted, no counter, the work run once
         case "__olang_bench_on", "__olang_bench_allocs_made", "__olang_bench_bytes_made" { v = 0 }
         case "__olang_bench_instructions" { v = -1 }
+        case "__olang_tile_bf16" { v = 1 }
         case "__olang_bench_keep" { }
         case "__olang_test_detach" { m.Detached = true }
         case "__olang_on_crash" {
@@ -5116,8 +5261,8 @@ fn (m mut Machine&) jump(fi I64, b mir.BlockId) {
 }
 
 fn (m mut Machine&) externCall(fi I64, c mir.Call, e I64, ty types.TypeId) {
-    name := try m.externs.Get(e) catch default ""
-    f := m.fnOfFrame(fi)
+    name :~ try m.externs.Get(e) catch default ""
+    f :~ m.fnOfFrame(fi)
     # __olang_run_on_stack(bytes, f): the call f() (X6, K1)
     if name == "__olang_run_on_stack" {
         callee := mir.Callee.Value(f.Ops[I64(c.Args.At) + 1])
@@ -5153,7 +5298,7 @@ fn (m mut Machine&) exit(fi I64, file I64, sp source.Span, kind mir.ExitKind, ms
         data, n := m.arrayView(p, m.opType(fi, msg))
         b := StringBuilder()
         for i in range n: b.PushChar(Char(U8(m.rd(Ptr(data.Id, data.Off + i), 1))))
-        text = b.ToString()
+        text ~ b.ToString()
     }
     m.stop(Stop.Exited(kind, file, sp, text))
 }
@@ -5293,7 +5438,7 @@ fn (m mut Machine&) waitsForTask(name String&) Bool {
     m.WaitTaskFile = -1
     if running >= 0 {
         tk := m.tasks[running]
-        st := m.cf[tk.Fn].Stmts
+        st :~ m.cf[tk.Fn].Stmts
         for i in range st.Len() {
             sw := st[i]
             if sw == mir.Stmt.Spawn and I64(sw.task) == tk.Task: m.WaitTaskFile, m.WaitTaskSp = m.cf[tk.Fn].File, sw.sp
@@ -5333,7 +5478,7 @@ fn (m mut Machine&) traced(fi I64, k I64, sp source.Span) {
     m.trace.Push(m.cf[k].File)
     m.trace.Push(I64(sp.Start))
     m.trace.Push(kind)
-    what := m.fns.At(m.fs[fi].Fn).RaiseText(sp) if kind == tRaised else ""
+    what :~ m.fns.At(m.fs[fi].Fn).RaiseText(sp) if kind == tRaised else ""
     if what.Len() > 0 {
         m.trace.Push(m.whats.Len())
         m.whats.Push(what)
@@ -5363,7 +5508,7 @@ fn (m mut Machine&) taskLayout(f mir.Fn&, k mir.Task, fi I64) Array<I64>, I64 {
 }
 
 fn (m mut Machine&) spawn(fi I64, j mir.ScopeId, ti I32) {
-    f := m.fnOfFrame(fi)
+    f :~ m.fnOfFrame(fi)
     k := f.Tasks[I64(ti)]
     js := m.ws[m.fs[fi].Scopes + I64(j)]
     if not m.live(js) {
@@ -5372,7 +5517,7 @@ fn (m mut Machine&) spawn(fi I64, j mir.ScopeId, ti I32) {
     }
     offs, total := m.taskLayout(f, k, fi)
     nt, nc, ns := I64(k.Targets.N), I64(k.Clauses.N), I64(k.Scopes.N)
-    buf := m.allocate(total + 8 * nt + 16 * nc + 8 * ns + 16 + 8 * nt, aValue, js)
+    buf := m.allocate(total + 8 * nt + 16 * nc + 8 * ns + 16 + 8 * nt + 8, aValue, js)
     if m.halted: return
     for i in range k.Args.N {
         x := f.Ops[I64(k.Args.At) + i]
@@ -5403,6 +5548,8 @@ fn (m mut Machine&) spawn(fi I64, j mir.ScopeId, ti I32) {
         if r != mir.ScopeRef.Frame: w = m.scopeOf(fi, r)
         m.wr(Ptr(buf.Id, at + 8 * i), 8, w)
     }
+    # P4a: where the clauses' handlers build their defaults (mir.Task.Default), 0 for the program's
+    m.wr(Ptr(buf.Id, at + 8 * nt), 8, m.scopeOf(fi, f.Refs[I64(k.Default.At)]) if k.Default.N > I32(0) else 0)
     slot := try m.freeTasks.Pop() catch default m.newTaskSlot()
     tk := task()
     tk.Fn, tk.Task, tk.Buf, tk.Next = m.fs[fi].Fn, I64(ti), buf.Id, -1
@@ -5451,20 +5598,20 @@ fn (m mut Machine&) wait(fi I64, j mir.ScopeId, ok mir.BlockId, code mir.LocalId
 fn (m mut Machine&) startTask(fi I64, slot I64) {
     m.tasks[slot].PayBase = m.payScopes.Len()
     tk := m.tasks[slot]
-    f := m.fns.At(tk.Fn)
+    f :~ m.fns.At(tk.Fn)
     k := f.Tasks[tk.Task]
     offs, total := m.taskLayout(f, k, fi)
     nt, nc, ns := I64(k.Targets.N), I64(k.Clauses.N), I64(k.Scopes.N)
     callee := -1
     env := NullPtr
     match k.Target {
-        case mir.Callee.Fn(key, _) { callee = try m.fnOf.Get(key) catch default -1 }
+        case mir.Callee.Fn(key, _) { callee = m.fnIndex(key) }
         case mir.Callee.Value(_) {
             vp := Ptr(tk.Buf, total + 8 * nt + 16 * nc + 8 * ns)
             code := m.rdPtr(vp)
             env = m.rdPtr(Ptr(vp.Id, vp.Off + 8))
             if code.Id != 0 and m.al[code.Id & slotMask].Kind == aCode and not m.al[code.Id & slotMask].Extern {
-                callee = try m.fnOf.Get(m.codeKeys[m.al[code.Id & slotMask].Code]) catch default -1
+                callee = m.fnIndex(m.codeKeys[m.al[code.Id & slotMask].Code])
             }
         }
         case _ { }
@@ -5481,7 +5628,7 @@ fn (m mut Machine&) startTask(fi I64, slot I64) {
     m.traceStack.Push(m.TraceDropped)
     m.trace.Clear()
     m.TraceDropped = 0
-    g := m.fns.At(callee)
+    g :~ m.fns.At(callee)
     for i in range k.Args.N {
         if i < g.Params.Len() {
             l := g.Params[i]
@@ -5530,7 +5677,7 @@ fn (m mut Machine&) loadCaptures(nf I64, g mir.Fn&, env Ptr, passed I64) {
 # a task's result stored into its targets (P1g): one result whole, several part by part
 fn (m mut Machine&) toTargets(fi I64, slot I64, x mir.Operand, xt types.TypeId) {
     tk := m.tasks[slot]
-    f := m.fns.At(tk.Fn)
+    f :~ m.fns.At(tk.Fn)
     k := f.Tasks[tk.Task]
     _, total := m.taskLayout(f, k, fi - 1)
     nt := I64(k.Targets.N)
@@ -5586,15 +5733,15 @@ fn (m mut Machine&) taskEnded(fr frame) {
     }
     slot := fr.RetArg
     tk := m.tasks[slot]
-    f := m.fns.At(tk.Fn)
+    f :~ m.fns.At(tk.Fn)
     k := f.Tasks[tk.Task]
     waiter := m.nFs - 1
     ty := match k.Target {
-        case mir.Callee.Fn(_, t), mir.Callee.Extern(_, t), mir.Callee.Dispatch(_, _, t): t
+        case mir.Callee.Fn(_, t), mir.Callee.Extern(_, t), mir.Callee.Dispatch(_, _, t), mir.Callee.Pointer(_, t): t
         case mir.Callee.Value(x): m.T.Repr(m.opType(waiter, x))
     }
     errs := m.T.Errors(ty)
-    xs := m.T.Items(errs)
+    xs :~ m.T.Items(errs)
     ki := (fr.Code >> 16) - 1
     word := fr.Code & 0xFFFF
     et := xs[ki] if ki >= 0 and ki < xs.Len() else types.DefaultErrT
@@ -5619,13 +5766,14 @@ fn (m mut Machine&) taskEnded(fr frame) {
             m.refuse(WhyNullCall)
             return
         }
-        hf := try m.fnOf.Get(m.codeKeys[m.al[code.Id & slotMask].Code]) catch {
+        hf := m.fnIndex(m.codeKeys[m.al[code.Id & slotMask].Code])
+        if hf < 0 {
             m.refuse(WhyNoBody)
             return
         }
         nf := m.pushFrame(hf, rClause, slot)
         if nf < 0: return
-        g := m.fns.At(hf)
+        g :~ m.fns.At(hf)
         passed I64 = 0
         for kv in g.Vars {
             match kv {
@@ -5633,7 +5781,9 @@ fn (m mut Machine&) taskEnded(fr frame) {
                 case _ { passed++ }
             }
         }
-        for v in range passed: m.ws[m.fs[nf].Vars + v] = m.program
+        nt := I64(k.Targets.N)
+        ds := m.rd(Ptr(tk.Buf, total + 8 * nt + 16 * I64(k.Clauses.N) + 8 * I64(k.Scopes.N) + 16 + 8 * nt), 8)
+        for v in range passed: m.ws[m.fs[nf].Vars + v] = ds if ds != 0 else m.program
         m.loadCaptures(nf, g, env, passed)
         return
     }
@@ -5651,7 +5801,7 @@ fn (m mut Machine&) taskEnded(fr frame) {
         return
     }
     # no clause: kept for the join, re-encoded under its list, where the join holding none from an earlier task
-    wf := m.fnOfFrame(waiter)
+    wf :~ m.fnOfFrame(waiter)
     match wf.Blocks[m.fs[waiter].Block].T {
         case mir.Term.Wait(_, j, _, _, _) {
             js := m.ws[m.fs[waiter].Scopes + I64(j)]
@@ -5685,7 +5835,7 @@ fn (m mut Machine&) payDrop(base I64) {
 # and goes on to the next look where not
 fn (m mut Machine&) overBudget() Bool {
     w := m.Watch
-    if w != null {
+    if w is not null {
         if not w() {
             m.StepBudget = m.Steps + WatchSteps
             return false
@@ -5718,7 +5868,7 @@ fn (m mut Machine&) loop(base I64) {
         end := m.cf[k].Start[b + 1]
         if i < end and m.cf[k].Fast[i * fastStride] != 0 {
             # a run of flat statements: no scope closes, no frame changes, nothing waits between them
-            fast := m.cf[k].Fast
+            fast :~ m.cf[k].Fast
             for {
                 m.flat(fi, k, i, fast[i * fastStride])
                 if m.halted: return
@@ -5751,11 +5901,12 @@ fn (m mut Machine&) Eval(k mir.FnKey, args Array<I64>&) Stop {
     m.TraceDropped = 0
     if m.Result.Id != 0 and m.al[m.Result.Id & slotMask].Kind != aFree: m.release(m.Result.Id & slotMask)
     m.Result, m.ResultTy = NullPtr, types.VoidT
-    fi := try m.fnOf.Get(k) catch {
+    fi := m.fnIndex(k)
+    if fi < 0 {
         m.refuse(WhyNoBody)
         return m.Stopped
     }
-    f := m.fns.At(fi)
+    f :~ m.fns.At(fi)
     # where a refusal is reported until a statement with a place of its own is reached: the function itself
     m.stopFile, m.stopSp = f.File, f.Sp
     base := m.nFs
@@ -5780,7 +5931,8 @@ fn (m mut Machine&) Eval(k mir.FnKey, args Array<I64>&) Stop {
 fn (m mut Machine&) EndProgram(k mir.FnKey) Stop {
     m.halted = false
     m.Stopped = Stop.None
-    fi := try m.fnOf.Get(k) catch { return Stop.None }
+    fi := m.fnIndex(k)
+    if fi < 0: return Stop.None
     base := m.nFs
     nf := m.pushFrame(fi, rRequest, 0)
     if nf < 0: return m.Stopped
@@ -6244,7 +6396,7 @@ fn (m mut Machine&) Layout(ty types.TypeId) String {
 }
 
 fn (m mut Machine&) layoutOf(ty types.TypeId, b mut StringBuilder&, seen mut Map<String&, Bool>&) {
-    t := m.T
+    t :~ m.T
     key := t.Canon(ty)
     b.Push(key)
     if key in seen {
@@ -6408,14 +6560,15 @@ fn (m Machine&) ScopeSlots() I64 { return m.scopes.Len() }
 fn (m mut Machine&) Why(k mir.FnKey) String, I64, source.Span {
     seen := Map<I64, Bool>()
     work Vec<I64>
-    start := try m.fnOf.Get(k) catch { return WhyNoBody, 0, source.Span(0, 0) }
+    start := m.fnIndex(k)
+    if start < 0: return WhyNoBody, 0, source.Span(0, 0)
     work.Push(start)
     seen.Put(start, true)
     for work.Len() > 0 {
         fi := try work.Pop() catch { break }
-        f := m.fns.At(fi)
+        f :~ m.fns.At(fi)
         for blockIx in range f.Blocks.Len() {
-            bb := f.Blocks.Ref(blockIx)
+            bb :~ f.Blocks.Ref(blockIx)
             for s in bb.Stmts {
                 why, sp := m.whyStmt(f, s)
                 if why != "": return why, f.File, sp
@@ -6460,11 +6613,13 @@ fn (m mut Machine&) whyTerm(f mir.Fn&, t mir.Term, seen mut Map<I64, Bool>&, wor
 fn (m mut Machine&) whyCall(target mir.Callee, sp source.Span, seen mut Map<I64, Bool>&, work mut Vec<I64>&) String, source.Span {
     match target {
         case mir.Callee.Extern(e, ty) {
-            name := try m.externs.Get(e) catch default ""
+            name :~ try m.externs.Get(e) catch default ""
             if name != "__olang_run_on_stack" and not typed.MathExtern(name, m.T.Items(m.T.Params(ty)).Len()) { return WhyExtern, sp }
         }
+        case mir.Callee.Pointer(_, _) { return WhyCFunc, sp }
         case mir.Callee.Fn(key, _) {
-            g := try m.fnOf.Get(key) catch { return WhyNoBody, sp }
+            g := m.fnIndex(key)
+            if g < 0: return WhyNoBody, sp
             if not (try seen.Get(g) catch default false) {
                 seen.Put(g, true)
                 work.Push(g)

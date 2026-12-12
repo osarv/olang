@@ -4,6 +4,7 @@
 # slot every turn reused; since item 17 it is built where the holder is kept, a new Vec each turn - read back after an
 # arena churn
 import "std/io"
+import "std/os"
 
 type holder struct(v Vec<I64>&) { v }
 
@@ -28,4 +29,5 @@ fn main() {
     s := 0
     for h in hs: s += h.v.Len() + h.v[h.v.Len() - 1]
     io.PutLn("vec lens and lasts " + $s + " (25)")!
+    if s != 25: os.Exit(1)
 }

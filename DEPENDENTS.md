@@ -85,6 +85,15 @@ odd-width paths (`tests/intsweep.olang`); `tools/precedence_migrate.olang` if pr
 E11b's join (`check.olang` `textPlus`/`opAst`, `String.Plus` in `std/prelude/text.olang`); the parser's `Adjacent` reading
 stays for `tools/textjoin_migrate.olang`, so a change to how `$` or a literal is read keeps it reading the old joins.
 
+## A lane dot instruction (E39's LaneDot, LaneDots)
+
+A shape the compiler gives a target's dot instruction: `check.olang` (`laneDotShape`, `laneBF16Shape`,
+`laneDotGroups`), `mir.olang`'s verifier (the operand types LaneDots takes), `emit.olang` (`laneDotsFn`, `pairDotsFn`),
+`eval.olang` (`laneDots`, `pairDots`: the same arithmetic, bit for bit), SPEC E39, `tests/lanes.olang`, and the checks
+scenario `listing` (`checks/fixtures/listing/vnni.olang`, `bf16dot.olang`, the instruction grepped from `explain -asm`).
+A feature turned off as IEEE-unsafe (`target.olang` `IeeeUnsafe`, B12c) that such a shape needs is carried beside the
+attributes (`Target.PairDot`), into the emitter (`olang.olang` `emitter`) and the build records' key (`records.olang`).
+
 ## A declaration form (D4-D19; type members D4a)
 
 A new top-level form - a case of `ast.Decl`, or a new spelling after `type`/`fn`: `parse.olang` (`typeDecl`,
@@ -126,6 +135,15 @@ change to one: SPEC B18's quoted text, the `checks` scenarios `memoryplaced` (it
 earlyfree fixtures that grep it. A gap row (O8f, B18a: `free.olang`'s `gap`, `unfollowed`, `libraryGaps`, counted in
 `Gaps`, which `olang.olang` turns into `msgs.MemoryGaps` under `-check`): SPEC O8f and B18a, docs/freeing.md's gap
 table, the `checks` scenario `freeing` (its `gaps.olang` greps the row; every earlyfree fixture must stay gap-free). A
+turn row (B18a: storage built outside a loop's turn that no place lets go of - `lower.olang`'s `liftedCopy`, `turnKept`,
+`keptResult` and `builtResult`, pushed to `LiftGaps`, which `olang.olang` prints and counts under `-check`) reads free's
+facts (`PreservedSite`, `ResBuilds`) and the scopes lowering builds in (`keptArgs`, a call's result scope): a change to where lowering builds an argument's copy
+or a call's value changes it, and docs/freeing.md section 4. A closure a call makes for a function value local kept on
+some turns (`lower.olang`'s handsPlan, handMake, handCall, handCopy, handOver; docs/freeing.md 2.4) is built in a region
+its handles name and released by `mir.Stmt.Drop` (emit's `__olang_region_drop`, the evaluator's `closeRegion`); it rests
+on `free.ClosureResult` and the callee's relations (`scope.olang`'s ResultOwn, KeptInResult) and on where the plan puts
+a lambda's environment and a by-value argument it captures - a change to any of them changes it, and `closureKept`
+names what it leaves (checks' freeing closurekept, kept's closuresKept). A
 part built in slots (a `Map` entry's text, an array's text element: `free.olang` SlotPlace, SlotParts) is released by
 `mir.Stmt.ReleaseSlot` and modelled by the evaluator's slot scope (`eval.olang`, each allocation a region of its own):
 a change to one changes the other. A part place's value (O8f: an array a struct holds by value that is no slot place -
@@ -134,7 +152,22 @@ a `Vec`'s buffer, a `Map`'s slots, a text field; `free.olang` PartPlace, PartSit
 `mir.Stmt.ReleasePart` (`__olang_region_release_part`, which finds it from the array's address through
 `__olang_chunk_of`); an owner's anchor in one is read as part of its parent (`__olang_region_home`, in `emit.olang`'s
 `anchorRegion`): the evaluator's part scopes (`eval.olang` `releaseHeld`, `regionHomeOf`) and the C-driven region test
-(`checks/fixtures/regions/drive.c`, its `part` mode) change with them. A slot release puts back only a slot - text in a
+(`checks/fixtures/regions/drive.c`, its `part` mode) change with them. Several anchors' regions are joined
+(`__olang_region_join`, folded in emit's `anchorRegion`; the evaluator's `regionJoin`, drive.c's `part` mode): a change
+to one is a change to all three. A value settled where it is built in a part
+region (`lower.settled`) is settled by the part's array (`free.PartLeaf`), whose `anchorRegion` climbs no home - a
+struct's would climb past the part region and close it; a change to that home rule (emit's `anchorRegion`, the
+evaluator's `settle`) changes which values settle by their array (checks' freeing secondval). A region's header names the home of the thread
+that made it (`%olang.region`'s last word, set by `__olang_region_make`; the header's size in `__olang_region_hdr_new`
+and its memset): `__olang_close_kids` gives a region another thread made back there, and `__olang_home_drain` (in
+`__olang_new_chunk`, `__olang_region_blk_new`, a retiring worker) takes it - condition 3's narrowing for joined tasks
+(`free.olang` ownBody, taskLets, joinTargets, handedAtWait) relies on it, and ownBody reads `effects.olang`'s facts as
+ownGoes does, so a fact added or renamed there changes both; its `globReach` (a join's tasks' globals) reads
+`effects.olang`'s `GlobalsOf`, which must list every global a body counts as ReadsGlobals, RefGlobals or WritesGlobals.
+A let-go releasing what a D9h view handed back names is kept from it only by D9h's own judgement: `typed.olang`'s
+`NothingAfter` (no view from a body running code after its return takes the value - a new kind of such code, beside
+deferred code and destructors, joins it) and `StillParams` (the parameters a local handed back may view, Settle's mask -
+check and lowering must pass the same one, or CtorViews and the scope pass disagree with the copies lowering makes). A slot release puts back only a slot - text in a
 region is left to it - in the runtime (`__olang_slot_release`, the chunk's owner read first) and the evaluator
 (`releaseHeld`'s `slotRegion`) alike. An element's let-go of a Vec it walks (O8f gap 17: `free.olang` VecWalks, PartsLet,
 VecFields - the prelude Vec's `data` and `n` by name, so renaming them changes these and `emit.olang`'s and `views.olang`'s
@@ -145,12 +178,36 @@ a Map's other parts and its live entries by partOf and entryCopy, as a Put build
 array - a change to how a Copy helper builds parts, or to how `Map.add` builds an entry, changes it. An element's
 owner fields (gap 22: `free.olang` ReleaseLeaves, the owner first) are released in that order by partReleases, and an
 owner's own let-go records the same leaves (`goParts`) that `lower.olang`'s ownerParts and leafPaths release; a copy
-made for an owner (free.OwnerSite) is split by ownerCopy, and a move into a copy's region (free.MovesLeaves) is
-lowering's movable - a change to one of each pair changes the other. The stores
+made for an owner (free.OwnerSite) is split by ownerCopy, a constructor's instance of several owner leaves copied where
+the call's value goes (free.olang viewCtor's parted, OwnersSite) by ownersCopy at the view call's site in `lower.olang`'s
+call - its owners kept for RSplit alone, freed through their parts - and a move into a copy's region (free.MovesLeaves) is
+lowering's movable - a change to one of each pair changes the other. A constructor's instance viewing a copy of a value
+local (D9h) is copied where it is kept - a return's (`free.olang` retCtorOf) as a let's (letCtorOf) - so the local is
+never lifted or moved where the instance goes (`scope.olang` viewedCopies, dropViewed) and its argument copy is left out
+(`lower.olang` keptCtor, keptView, which mirror the view call's own copy - inPlace, freshCtor); a constructor's instance
+made fresh some new way, or that copy made later than the call's return, changes all three (gap 17). The stores
 `occupy` makes are listed in `typed.Body.Rooms` (check.suppliedOccupy) and are no let-go in free.olang or lower.olang.
 A copy's text of a place built in slots is built in slots too (round 8: `lower.olang` copySlots in the Copy helper's
 `copyAt`), and `free.olang`'s `untracked` then keeps no slot place for a copy lowering makes - a new copy path in
-lowering that builds text elsewhere changes `untracked`'s `made` callers with it. A slot scope (`mir.Rvalue.Slots`) is
+lowering that builds text elsewhere changes `untracked`'s `made` callers with it. A view call's value read where it
+stands is lent in the free pass as lowering reads it (`free.olang` readOf and textOf set `readArg` as `lower.olang`'s
+readOut and text's readHere mark `reads`, so `call` names no copy): a new read-in-place site in lowering, or one given
+up, changes the free pass's lends with it (2.4, wt-checkfalse). Condition 6 per value (`free.olang`
+instRoots, instNames, instReaches; docs/freeing.md 2.5) reads `typed.LocalUses`'s escapes and calls (EscHard, EscOwn,
+RetRefs, the lends, references, gives, links and holds), `RefsKept.NoneKept`, `typed.LastCopies` (D9i's moves) and the
+same `effects.olang` facts ownGoes does, and mirrors `lower.viewCand` (a local written, assigned or stored into holds a
+copy, never a view read in place): a local made able to escape or be moved some new way without those records, or a
+view local lowering reads in place another way, changes it. Origins per path (`free.olang` refView, refsOf, pathsKnown,
+ownLeaves; 2.4, wt-origins) read `typed.LocalUses`'s WrOther, EscHard and LendAt for "nothing points a local's
+references anywhere no give told", and plainCtor reads a constructor body's statements (only field declarations, each
+holding a reference given a parameter): a new way to write through a local, or constructor bodies that build their
+fields some new way, changes them. A local holding its constructor's instance (free.madeLocal) is released at its
+block's end by `lower.olang`'s endMoved as a moved value is - unless lowering moved it at its last use (D9i: EndsMade
+lets movable move it, movedAway skips its release) - and relies on check.ownCopy copying such a struct wherever it is
+stored otherwise. A let-go's text (`goSp`) must cover the call or the place it
+lets go through - a let-go given no source text is judged to reach everything. The owner rule's slot places
+(free.decide, anchorPlace) rely on a key built through a slot scope over a region landing in that region and on
+`__olang_slot_release` leaving text in a region it did not make for one value. A slot scope (`mir.Rvalue.Slots`) is
 laid out by the runtime's `%olang.slotscope` and made in `emit.olang`'s `slotScope` (one over a slot scope builds into its
 tail); an allocation in a scope a local holds goes through `__olang_held_alloc` (`arrayStorage`, `textStorage`), whose
 slot path `__olang_slot_alloc` makes what `__olang_gen_buf` makes, to the byte: a change to the slot header, the class
@@ -204,6 +261,8 @@ cases `checks/cases/d17*.olang`.
 | `README.md`, `docs/install.md`, `makefile` (the bootstrap sets `OLANG_TIMES`) | where users are told of it |
 | `OLANG_AUTORACE`: `compiler/build.olang` (`racesSpawners`), `olang.olang` `help` ("environment:"), SPEC P7a, `checks/checks.olang` (`racetests`) | `olang test`'s race build of the tests that start a task, turned off by 0 |
 | `OLANG_CLANG` and the clangs looked for on PATH: `compiler/target.olang` (`FindClang`, `Clangs`), `makefile` (`SEED_CLANG`), `checks/checks.olang` (`findClang`, each C compile as `"$CLANG"`, the `sidebyside` wrapper set as `OLANG_CLANG`) | the checks compile C with the clang the compiler uses; a hardcoded `clang` fails where only `clang-NN` is installed |
+| `OLANG_EMULATOR` (B12a, B12f): `compiler/target.olang` (`Runner`, `wine`), `makefile` (`windows-test`, `windows-example`'s Wine), `docs/windows.md`, `docs/android.md` | what runs another machine's programs here: qemu-user, or Wine for Windows |
+| `ANDROID_NDK_HOME`, `ANDROID_NDK_ROOT` (B12e): `compiler/target.olang` (`NdkClang`), `olang.olang` `help` ("environment:"), `makefile` (`android-test`, `android-apk`), `docs/android.md` | the NDK an Android build uses |
 | `OLANG_SPINNER`: `compiler/spin.olang` (`Enabled`), `makefile` (`bootstrap`'s loop around clang), `checks/checks.olang` (the prompt's pty scenario sets it to 0; the `spinner` scenario drives it) | the busy indicator (B25) |
 
 The busy indicator's frames are `Frames` in `compiler/spin.olang`; `makefile`'s `bootstrap` loop repeats them (a shell cannot import them).
@@ -269,6 +328,19 @@ shows it; `tools/errorcase_rename.olang` is the migration for a renaming (reads 
 (`irHas`, `gsym`) and the C-driven region test; `seed/` (the runtime is in the seed: regenerate when the runtime or
 emit changes what a bootstrap needs, `make seed`); `docs/optsurvey.md` / `bench/` if it is a measured path.
 
+## A target (an operating system or an architecture, B12-B12g)
+
+| place | why |
+|---|---|
+| `compiler/target.olang` (`ResolveOn`, `windowsTriple`/`androidLevel`/`macosTriple`, `Runner`, `MacosSdk`, `MacosRenames`), `msgs.olang` (`TargetUnknown`, `TargetUnsupported`, `TargetNoEmulator`) and `compiler/goldens/diag.txt`, `drv.txt` | what `-target` accepts and says it builds for |
+| `compiler/build.olang` (`SystemLibs`, `Link`'s flags, `CFlags`, `exe`), `olang.olang` (the Config: `Static`, `WinInclude`; `emitter`'s `Os`) | how it is compiled and linked |
+| `compiler/runtime.olang` (`Ir`: `Bionic`, `Windows`, `Macos`, the facts rows) and `std/runtime/windows.ll`, `std/runtime/windows/pthread.h`, `std/runtime/macos.ll` | the runtime for its C library; a runtime.ll function calling something new of the C library needs its Windows form there |
+| `compiler/emit.olang` (`abiArch`, `jmpBuf`, `setjmpCall`, `stderrLoad`, the location strings' comdat) and `compiler/cabi.olang` | the C ABI and what generated code asks of C |
+| `compiler/bindgen.olang` (`llp64`, `plainCall`, `darwin`) | C's types as the target's headers give them |
+| std's `if TargetOs == ...` branches (prelude `print`/`input`, `io`, `os`, `time`, `chan`) | the C library's calls where it differs |
+| `makefile` (`cross`, `android-test`, `windows-test`, `macos-build` and their SKIP lists; `.github/workflows/macos.yml`), `tests/shared.olang` (the target constants test) | where it is tested |
+| SPEC B10a, B12, the target's own rule (B12e, B12f, B12g), `docs/settled.md`, `docs/android.md`/`docs/windows.md`/`docs/macos.md`, `README.md`, `compiler/README.md`, `docs/README.md`, `examples/` | where it is described |
+
 ## A file format
 
 | format | writer / reader | also |
@@ -277,11 +349,12 @@ emit changes what a bootstrap needs, `make seed`); `docs/optsurvey.md` / `bench/
 | `seed/*.ll.xz` | `make seed` (`compiler/tools/seed.olang`); read by `make bootstrap` | regenerate only when `compiler/` needs something the seed's compiler cannot build (QAQ); `seed/README.md` |
 | `olang.lock` | `compiler/fetch.olang` (M23b) | SPEC M23; `-update` |
 | `build/rec`, object names | `build.olang` (B3i hashes everything compiled against) | a new input to a module's key must be added to the hash |
+| `build/spill/PID-XXXXXX/N.ll`, an object's IR spilled as it is assembled | written by `emit.olang` (`Emitter.spilled`, where `Config.Spill`: build and test), linked into a module record (`olang.olang` `keepPart`), read by `build.olang` (`Unit.Text`), removed by `Config.Objects` (`Program.Unspill`) or an error in `Analyze` | a unit's IR is read through `Unit.Text`/`Unit.Len`, never `Unit.Ir` ("" for a spilled one); a new driver building objects sets `Config.Spill` only where `Config.Objects` reads them |
 | a whole-program fact code reads (B3i) | decided and read through `compiler/facts.olang`'s table only (`Decide` before any read, `Read` naming the reading module's file, from the checker or lowering) | its edit kind added to the checks scenario `incremental` and to `fuzz/editgen.olang`; `reuseall` (every run case under `OLANG_CHECKREUSE`) finds a read around the table |
 | a front record, `build/rec/NAME.KEY.f...` (B3i, W3a) | `compiler/records.olang` (`KeepFront`, `FrontRecords`), read and written by builds (`olang.olang`) and the language server's analysis (`session.olang`), its summaries `compiler/views.olang` (`SummaryText`, `readSummary`, `BodyKeys`) | a new summary of checking kept per body: its text written and read in one place, `OLANG_CHECKINCR` (the `incremental` and `reuseall` scenarios, the edit fuzzer) comparing it with one found afresh; a new input to checking a module's own bodies added to its key |
 | a scope record, `build/rec/NAME.KEY.s...` (B3i, W3b) | `compiler/records.olang` (`ScopeRecords`, `KeepScope`), its judgings `compiler/scope.olang` ("judgings kept in records": `RunRecord`, `ReadRuns`, `takeDisk`, the body names, `hiddenText`), plans `compiler/typed.olang` (`Plan.Text`, `Plan.Read`, `Nodes`) | a new input of a component's judging (something a judging reads of another body, the program, or a state a body's earlier judging leaves) logged (`Scoper.sum`, `readLog`) or written into the run, its state (`hiddenText`) or the whole-program words (`globalText`); a new part of a plan or summary written and read in one place; `OLANG_CHECKINCR` (the `incremental`, `reuseall` and `records` scenarios, the edit fuzzer) holding the pass with records to the pass without |
 | `testdata/fuzz/SLUG/` | `std/fuzz`, `std/prop` | saved failures, replayed by plain runs |
-| the cimport cache | `compiler/bindgen.olang` | key: import, clang, compiler, flags |
+| the cimport cache | `compiler/bindgen.olang` | key: import, clang, compiler, flags; a translation's text is read back by `compiler/load.olang` (`CTypeDecls`, `withoutCTypes`, `receiverWord`: X17's shared types): a new kind of declaration on a C type (X18a's accessors) is left out with the type |
 | a cache's cap (B3i's caps) | `compiler/build.olang` (`Holdings`, `Trim`, `Touch`, `Fresh`; `RunCacheCap`, `AnalysisCacheCap`, `ThinCacheCap`), `records.olang` (`TrimRecords`: `RecKeys`, `RecCap`), `load.olang` (`CImportCacheCap`), `fix.olang` (`FixCacheCap`), `cells.olang` (`CellsCacheCap`) | SPEC B3i's paragraph on caps lists every cache with its cap; a new cache olang keeps for itself gets a cap there and in its own rule; a file a cache reuses is marked used (`Touch`) where it is taken |
 | `OBJ.listing.yaml`, `build/listing/NAME/` | `compiler/build.olang` (clang's `-fsave-optimization-record`, the LTO plugin's `emit-asm`/`emit-llvm`/`opt-remarks-filename`) for explain -asm/-ir (B11d); read by `compiler/listing.olang` (remark YAML, `.loc`, `!dbg`) | LLVM's formats, not ours: a new LLVM is checked with the checks scenario `listing` (18, 19, 20 pass) |
 
@@ -304,9 +377,17 @@ group their programs and are by hand. Every top-level folder has a `README.md` (
 `SPEC.md`'s MCP tool list (B16), `editors/README.md` and `compiler/mcp.olang`'s tool list agree **[checked]**; the LSP's
 capabilities are described in SPEC B15 and `editors/README.md` by hand.
 
+## What source text may hold (L1: UTF-8 in comments and literals)
+
+`SPEC.md` L1, L13, L14, B11; `compiler/scan.olang` (`utf8`, `utf8Width`, `wideChar`, the L1/L13 diagnostics and their
+twins in `msgs.olang`); `compiler/diag.olang` `putExcerpt` (the caret counts characters, the headline column bytes);
+`compiler/fmt.olang` `width` (trailing comments aligned by characters); `compiler/session.olang` `Positions` (the
+language server's UTF-16 units or UTF-8 bytes); `tests/utf8text.olang`, `checks/cases/l1*`, `l13utf8char`. The editors'
+syntax files take any byte inside a comment or a literal and need no change.
+
 ## The editors
 
-`editors/nvim/syntax/olang.vim` (keywords and types), `ftplugin/olang.lua` (indent 4, comments `#`),
+`editors/nvim/syntax/olang.vim` (keywords and types), `ftplugin/olang.lua` (indent 4, comments `#`), `indent/olang.lua` with `lua/olang/indent.lua` (the indent rule),
 `lua/olang/init.lua` (format and LSP commands), `compiler/olang.vim` (makeprg `olang compile %` and errorformat: the diagnostic row
 format `path:line:col: error[RULE]: message` of B11), `ftdetect/olang.lua`, `editors/README.md`, `editors/nvim/README.md`.
 A change to the diagnostic row format, a mode name used there, or a keyword touches all of them. `make release` packs

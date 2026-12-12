@@ -108,25 +108,25 @@
 === olang compile -target bogus-cpu main.olang
 | stdout:
 | olang: error[B12]: unknown target 'bogus-cpu'
-| olang: help: write native, x86-64, x86-64-v2, x86-64-v3, x86-64-v4, a CPU clang knows ('clang --print-supported-cpus'), or a triple x86_64-linux-gnu or aarch64-linux-gnu, ':CPU' after it if wanted
+| olang: help: write native, x86-64, x86-64-v2, x86-64-v3, x86-64-v4, a CPU clang knows ('clang --print-supported-cpus'), or a triple x86_64-linux-gnu, aarch64-linux-gnu, x86_64-windows or aarch64-linux-android (an API level after it if wanted, as aarch64-linux-android35), ':CPU' after it if wanted
 | stderr:
 | status 1
 === olang compile -target riscv64-linux-gnu main.olang
 | stdout:
 | olang: error[B12]: olang does not build for 'riscv64-linux-gnu'
-| olang: note: it builds for x86_64 and aarch64 Linux with the GNU C library
+| olang: note: it builds for x86_64 and aarch64 Linux with the GNU C library, aarch64 Android (aarch64-linux-android), x86_64 Windows (x86_64-windows) and macOS on Apple silicon (aarch64-macos)
 | stderr:
 | status 1
 === olang compile -target x86_64-apple-darwin main.olang
 | stdout:
 | olang: error[B12]: olang does not build for 'x86_64-apple-darwin'
-| olang: note: it builds for x86_64 and aarch64 Linux with the GNU C library
+| olang: note: it builds for x86_64 and aarch64 Linux with the GNU C library, aarch64 Android (aarch64-linux-android), x86_64 Windows (x86_64-windows) and macOS on Apple silicon (aarch64-macos)
 | stderr:
 | status 1
 === olang compile -target x86_64-linux-gnu:a:b main.olang
 | stdout:
 | olang: error[B12]: unknown target 'x86_64-linux-gnu:a:b'
-| olang: help: write native, x86-64, x86-64-v2, x86-64-v3, x86-64-v4, a CPU clang knows ('clang --print-supported-cpus'), or a triple x86_64-linux-gnu or aarch64-linux-gnu, ':CPU' after it if wanted
+| olang: help: write native, x86-64, x86-64-v2, x86-64-v3, x86-64-v4, a CPU clang knows ('clang --print-supported-cpus'), or a triple x86_64-linux-gnu, aarch64-linux-gnu, x86_64-windows or aarch64-linux-android (an API level after it if wanted, as aarch64-linux-android35), ':CPU' after it if wanted
 | stderr:
 | status 1
 === olang compile -target aarch64-linux-gnu:native main.olang
@@ -296,6 +296,7 @@
 |   OLANG_TIMES=1      says each phase of a build as it ends, with its time and the compiler's memory (B3m)
 |   OLANG_SPINNER=0    no busy indicator on the terminal while a build waits (B25)
 |   OLANG_CLANG=PATH   names the clang a build uses (B12d)
+|   ANDROID_NDK_HOME=DIR  names the Android NDK -target aarch64-linux-android builds with (B12e)
 |   OLANG_OBJECTS=DIR  a directory of objects builds share (B3j)
 |   OLANG_CELLS=interpret  the prompt's and notebooks' cells interpreted, not compiled (B22)
 |   OLANG_AUTORACE=0   test builds no race-detector build of the tests that start a task (P7a)
@@ -319,6 +320,7 @@
 |   -library           builds a shared library libNAME.so of the export fns, and its C header NAME.h (X14)
 |   -memory            reports the places that keep what they let go of until their scope closes, and why, and the storage built where a view of it is kept (B18)
 |   -checked           builds checked as test and -debug do (redundant with them): an index, a division or a shift the program wrote stops it with FILE:LINE:COLUMN (E16g)
+|   -free MODE         early (the default) or late: late reclaims storage only as its scope closes, no let-go freeing early - an oracle for early freeing, whose output must match (B18b)
 | stderr:
 | status 0
 === olang help file
@@ -340,6 +342,7 @@
 |   -continue          with a notebook: goes on past a cell that failed, running the cells after it (B24)
 |   -checked           builds checked as test and -debug do (redundant with them): an index, a division or a shift the program wrote stops it with FILE:LINE:COLUMN (E16g)
 |   -runs COUNT        with -bench: runs the program N times, the later runs' output discarded, and gives the run time as the median with its spread (B19b)
+|   -free MODE         early (the default) or late: late reclaims storage only as its scope closes, no let-go freeing early - an oracle for early freeing, whose output must match (B18b)
 | stderr:
 | status 0
 === olang help compile
@@ -378,6 +381,7 @@
 |   -fuzztime SECONDS  with -fuzz: stops fuzzing after SECONDS (B19)
 |   -bench             measures what runs: with test, the benchmarks the tests run (std/bench) - time, allocations and bytes per call - and each file's build and run time; in scripting mode, its build and run time, user and system time and peak memory (B19b)
 |   -checked           builds checked as test and -debug do (redundant with them): an index, a division or a shift the program wrote stops it with FILE:LINE:COLUMN (E16g)
+|   -free MODE         early (the default) or late: late reclaims storage only as its scope closes, no let-go freeing early - an oracle for early freeing, whose output must match (B18b)
 | stderr:
 | status 0
 === olang help run
@@ -400,6 +404,7 @@
 |   -continue          with a notebook: goes on past a cell that failed, running the cells after it (B24)
 |   -checked           builds checked as test and -debug do (redundant with them): an index, a division or a shift the program wrote stops it with FILE:LINE:COLUMN (E16g)
 |   -runs COUNT        with -bench: runs the program N times, the later runs' output discarded, and gives the run time as the median with its spread (B19b)
+|   -free MODE         early (the default) or late: late reclaims storage only as its scope closes, no let-go freeing early - an oracle for early freeing, whose output must match (B18b)
 | stderr:
 | status 0
 === olang help format
@@ -503,6 +508,7 @@
 | option    ::= "-output" PATH | "-debug" | "-quick" | "-checked" | "-race" | "-sanitize" | "-target" NAME
 |             | "-define" NAME "=" VALUE | "-update" | "-check" | "-html" DIR | "-library" | "-memory"
 |             | "-fuzz" NAME | "-fuzztime" SECONDS | "-caps" | "-asm" | "-ir" | "-bench" | "-runs" COUNT | "-install" | "-continue"
+|             | "-free" ( "early" | "late" )
 | ```
 | 
 | A word ending in `.olang` in the mode's place is a file to run, and one ending in `.ipynb` a notebook to run (B24); any
@@ -527,6 +533,7 @@
 | | `-html DIR` | doc | B14 |
 | | `-library` | build | §11 X14 |
 | | `-memory` | scripting mode, build, test, run | B18 |
+| | `-free early`, `-free late` | scripting mode, build, test, run | B18b |
 | | `-fuzz NAME`, `-fuzztime SECONDS` | test | B19 |
 | | `-bench` | scripting mode, test, run | B19b |
 | | `-runs COUNT` | scripting mode, run | B19b |

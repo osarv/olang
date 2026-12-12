@@ -192,10 +192,10 @@ olang: note: native is this machine's CPU
 olang: help: name the other architecture's CPU after ':', or none for its default
 === b12unknown.olang
 olang: error[B12]: unknown target 'pentium9000'
-olang: help: write native, x86-64, x86-64-v2, x86-64-v3, x86-64-v4, a CPU clang knows ('clang --print-supported-cpus'), or a triple x86_64-linux-gnu or aarch64-linux-gnu, ':CPU' after it if wanted
+olang: help: write native, x86-64, x86-64-v2, x86-64-v3, x86-64-v4, a CPU clang knows ('clang --print-supported-cpus'), or a triple x86_64-linux-gnu, aarch64-linux-gnu, x86_64-windows or aarch64-linux-android (an API level after it if wanted, as aarch64-linux-android35), ':CPU' after it if wanted
 === b12unsupported.olang
 olang: error[B12]: olang does not build for 'riscv64-linux-gnu'
-olang: note: it builds for x86_64 and aarch64 Linux with the GNU C library
+olang: note: it builds for x86_64 and aarch64 Linux with the GNU C library, aarch64 Android (aarch64-linux-android), x86_64 Windows (x86_64-windows) and macOS on Apple silicon (aarch64-macos)
 === b4droppedbranch.olang
 b4droppedbranch.olang: error[B4]: no main function - a program starts at 'fn main() { }'
 compilation failed with 1 error
@@ -550,7 +550,7 @@ compilation failed with 1 error
 callrecvreadonly.olang:12:38: error[T25c]: a read-only reference cannot become writable
    12 | fn peek(c Counter&) I32 { return run(c) }
       |                                      ^
-callrecvreadonly.olang:12:38: note: what is reached read-only stays so - a read-only parameter, and a local copied from one (x := r copies the reference, not what it names)
+callrecvreadonly.olang:12:38: note: what is reached read-only stays so - a read-only parameter, and a local copied from one (x :~ r links what r names)
 callrecvreadonly.olang:12:38: help: pass a writable reference, change a copy of your own ('r.Copy()'), or, where a 'mut' parameter asks for it, make that parameter read-only
 compilation failed with 1 error
 === cascadee14.olang
@@ -1414,9 +1414,9 @@ definiteffect.olang:11:5: note: its constructor does not run on zeros while comp
 definiteffect.olang:13:12: note: read here before it is assigned on every path - assign it on each path before this read
    13 |     return e.v
       |            ^
-definiteffect.olang:8:12: note: here
+definiteffect.olang:8:5: note: here
     8 |     Made = Made + 1
-      |            ^~~~
+      |     ^~~~~~~~~~~~~~~
 compilation failed with 1 error
 === definitfield.olang
 definitfield.olang:7:5: error[D13d]: the field 'n' is not assigned on every path through the constructor
@@ -1424,7 +1424,7 @@ definitfield.olang:7:5: error[D13d]: the field 'n' is not assigned on every path
       |     ^
 definitfield.olang:7:5: note: N& has no zero value
 definitfield.olang:8:5: note: when this condition is false nothing assigns it - this 'if' has no 'else'
-    8 |     if c: n = N(1)
+    8 |     if c: n ~ N(1)
       |     ^~~~~~~~~~~~~~
 definitfield.olang:7:5: help: assign it on each path, or give it a value, or write 'N?&'
 compilation failed with 1 error
@@ -1500,7 +1500,7 @@ definitloop.olang:8:12: error[D13d]: 'x' is read here before it is assigned on e
       |            ^
 definitloop.olang:8:12: note: N& has no zero value
 definitloop.olang:7:5: note: this loop may run no times - assigning in its body does not count
-    7 |     for i in range 3: x = N(i)
+    7 |     for i in range 3: x ~ N(i)
       |     ^~~~~~~~~~~~~~~~~~~~~~~~~~
 definitloop.olang:8:12: help: assign it on each path before this read, or give it a value, or write 'N?&'
 compilation failed with 1 error
@@ -1528,16 +1528,36 @@ e10bhashshape.olang:11:14: help: declare 'Hash() I64', agreeing with '=='
 compilation failed with 1 error
 === e10cnevernull.olang
 e10cnevernull.olang:5:10: error[T2c]: 'p' is a P&, never null, so this is always false
-    5 |     if p == null: return 0
+    5 |     if p is null: return 0
       |          ^~
 e10cnevernull.olang:4:13: note: the type is written here - write '?&' for '&' where it may be null
     4 | fn first(p P&) I32 {
       |             ^
 compilation failed with 1 error
+=== e10cnulleq.olang
+e10cnulleq.olang:7:13: error[E10c]: the null test is written 'is null'
+    7 |     assert n == null
+      |             ^~~~
+e10cnulleq.olang:7:13: note: '==' and '!=' compare contents, and null has none
+e10cnulleq.olang:7:13: help: write 'x is null'
+compilation failed with 1 error
 === e10cnullvalue.olang
 e10cnullvalue.olang:5:14: error[E10c]: only a reference, a function value or an error value can be null, and this is I64
-    5 |     assert x != null
+    5 |     assert x is not null
       |              ^~
+compilation failed with 1 error
+=== e10deqany.olang
+e10deqany.olang:16:14: error[E10d]: '==' compares contents, and two any Named& have none in common
+   16 |     assert x == y
+      |              ^~
+e10deqany.olang:16:14: help: write 'is' to ask whether they name one object
+compilation failed with 1 error
+=== e10disvalues.olang
+e10disvalues.olang:6:14: error[E10d]: 'is' asks whether two references name one object, and this is I64
+    6 |     assert a is not b
+      |              ^~~~~~
+e10disvalues.olang:6:14: note: a value has no storage of its own to be the same as
+e10disvalues.olang:6:14: help: write '==' to compare contents
 compilation failed with 1 error
 === e11bjoinvalue.olang
 e11bjoinvalue.olang:7:10: error[E11b]: '+' joins text, and this is I32
@@ -1572,6 +1592,11 @@ e12textforlength.olang:4:20: error[E12, D14]: expected I64, found String
       |                    ^~~~~~~~~~~~~~~~
 e12textforlength.olang:4:20: note: Array<T>(n) makes n zeroed elements
 e12textforlength.olang:4:20: help: to read the text's bytes, write 't.Bytes()'; its characters, 'c Array<Char> = t'
+compilation failed with 1 error
+=== e12valuekeepstype.olang
+e12valuekeepstype.olang:7:14: error[E12]: expected Txt&, found Array<U8>
+    7 |     x Txt& = b
+      |              ^
 compilation failed with 1 error
 === e13bfieldnotfn.olang
 e13bfieldnotfn.olang:6:10: error[E13b]: I32 is not a function, and declares no Call
@@ -1694,6 +1719,27 @@ e16hknownindex.olang:11:33: error[E16h]: index 'Lanes' is 8, outside the array's
       |                                 ^~~~~
 e16hknownindex.olang:11:33: note: its value is known while compiling
 e16hknownindex.olang:11:33: help: index within 0 to 7, or write '.Get(i)' to have it checked where it runs
+compilation failed with 1 error
+=== e16hlocaldivisor.olang
+e16hlocaldivisor.olang:11:36: error[E16h]: '(step - 2)' is zero, so this division is undefined
+   11 |     return total / width + total / (step - 2)
+      |                                    ^~~~~~~~~~
+e16hlocaldivisor.olang:11:36: note: the divisor is known while compiling
+e16hlocaldivisor.olang:11:36: help: divide by a value that is not zero, or test it first
+compilation failed with 1 error
+=== e16hlocalindex.olang
+e16hlocalindex.olang:9:25: error[E16h]: index 'n + 4' is 4, outside the array's 3 elements
+    9 |     return a[n + 2] + a[n + 4]
+      |                         ^~~~~
+e16hlocalindex.olang:9:25: note: its value is known while compiling
+e16hlocalindex.olang:9:25: help: index within 0 to 2, or write '.Get(i)' to have it checked where it runs
+compilation failed with 1 error
+=== e16hlocalshift.olang
+e16hlocalshift.olang:8:11: error[E16h]: shifting U32 by 'bits', which is 40, is outside its width of 32 bits
+    8 |     y <<= bits
+      |           ^~~~
+e16hlocalshift.olang:8:11: note: the amount is known while compiling
+e16hlocalshift.olang:8:11: help: shift by 0 to 31, or convert the value to a wider type first
 compilation failed with 1 error
 === e16hrangeindex.olang
 e16hrangeindex.olang:17:32: error[E16h]: index 'i + 1' reaches 8 in this loop, outside the array's 8 elements
@@ -1877,7 +1923,7 @@ e28condlocallent.olang:22:32: help: call on the place itself, 'if c { f(a) } els
 e28condlocallent.olang:22:32: error[T25c]: a read-only reference cannot become writable
    22 |     bumpPt((x if k > 0 else y).P)
       |                                ^
-e28condlocallent.olang:22:32: note: what is reached read-only stays so - a read-only parameter, and a local copied from one (x := r copies the reference, not what it names)
+e28condlocallent.olang:22:32: note: what is reached read-only stays so - a read-only parameter, and a local copied from one (x :~ r links what r names)
 e28condlocallent.olang:22:32: help: pass a writable reference, change a copy of your own ('r.Copy()'), or, where a 'mut' parameter asks for it, make that parameter read-only
 e28condlocallent.olang:22:32: error[E31b]: this call writes a copy of x[i]
    22 |     bumpPt((x if k > 0 else y).P)
@@ -2057,7 +2103,7 @@ e31bviewalias.olang:18:8: error[E31b]: this call writes a copy of x[i]
       |        ^
 e31bviewalias.olang:18:8: note: x[i] gives a copy, and the call can reach the collection another way
 e31bviewalias.olang:12:5: note: the callee is no view of the element because of this statement
-   12 |     w := v
+   12 |     w :~ v
       |     ^
 e31bviewalias.olang:18:8: help: call it in place, 'x.RefMut(i)' (a Vec), or copy out and back: 't := x[i]', the call on 't', 'x[i] = t'; or hold the elements by reference
 compilation failed with 1 error
@@ -2122,6 +2168,11 @@ e31bviewmut.olang:11:24: note: the callee is no view of the element because of t
 e31bviewmut.olang:15:6: help: call it in place, 'x.RefMut(i)' (a Vec), or copy out and back: 't := x[i]', the call on 't', 'x[i] = t'; or hold the elements by reference
 compilation failed with 1 error
 === e31bviewnesteddeep.olang
+e31bviewnesteddeep.olang:8:22: error[S4e]: 'm' is linked to a new value: the caller still sees what it passed
+    8 | fn reset(m mut M&) { m ~ M(m.d, 0) }
+      |                      ^~~~~~~~~~~~~
+e31bviewnesteddeep.olang:8:22: note: 'm' is a reference parameter, and '~' links the callee's own copy of it (S4f) - to storage built here, which the caller never sees
+e31bviewnesteddeep.olang:8:22: help: write through the reference - 'm = ...' or 'm.f = ...' - return the new value, or build a scratch value in a local, 't := ...'
 e31bviewnesteddeep.olang:27:11: error[E31b]: this call writes a copy of x[i]
    27 |     step(s[1])
       |           ^
@@ -2130,7 +2181,7 @@ e31bviewnesteddeep.olang:23:5: note: the callee is no view of the element becaus
    23 |     c.b.Fill(4)
       |     ^~~~~~~~~~~
 e31bviewnesteddeep.olang:27:11: help: call it in place, 'x.RefMut(i)' (a Vec), or copy out and back: 't := x[i]', the call on 't', 'x[i] = t'; or hold the elements by reference
-compilation failed with 1 error
+compilation failed with 2 errors
 === e31bviewnestedwrite.olang
 e31bviewnestedwrite.olang:27:11: error[E31b]: this call writes a copy of x[i]
    27 |     step(s[1])
@@ -2157,7 +2208,7 @@ e31bviewrepoint.olang:15:8: error[E31b]: this call writes a copy of x[i]
       |        ^
 e31bviewrepoint.olang:15:8: note: x[i] gives a copy, and the call can reach the collection another way
 e31bviewrepoint.olang:11:18: note: the callee is no view of the element because of this statement
-   11 | fn f(v mut V&) { v.d = Array<I64>(3) }
+   11 | fn f(v mut V&) { v.d ~ Array<I64>(3) }
       |                  ^~~~~~~~~~~~~~~~~~~
 e31bviewrepoint.olang:15:8: help: call it in place, 'x.RefMut(i)' (a Vec), or copy out and back: 't := x[i]', the call on 't', 'x[i] = t'; or hold the elements by reference
 compilation failed with 1 error
@@ -2622,6 +2673,51 @@ externfnvalue.olang:9:12: error[X13]: a C function is given a function by the na
       |            ^~~
 externfnvalue.olang:9:12: help: declare one with 'export fn' and pass it by name
 compilation failed with 1 error
+=== fieldscopeattach.olang
+fieldscopeattach.olang:26:12: error[O17]: this value's references live where its own storage does not
+   26 |     p.link(h.n)
+      |            ^~~
+fieldscopeattach.olang:26:12: note: the callee can store through it
+fieldscopeattach.olang:26:12: help: declare it a reference ('x T& = ...')
+fieldscopeattach.olang:26:7: error[O10c]: the callee needs one argument's scope to outlive another's
+   26 |     p.link(h.n)
+      |       ^~~~
+fieldscopeattach.olang:26:7: note: nothing here shows it
+fieldscopeattach.olang:16:38: note: the callee requires it because of this statement
+   16 | fn (p mut Pass&) link(x mut Node&) { p.C.next ~ x }
+      |                                      ^
+fieldscopeattach.olang:26:7: help: pass them from one scope
+compilation failed with 2 errors
+=== fieldscoperepointshort.olang
+fieldscoperepointshort.olang:30:15: error[O17]: this value's references live where its own storage does not
+   30 |     p.repoint(h.n)
+      |               ^~~
+fieldscoperepointshort.olang:30:15: note: the callee can store through it
+fieldscoperepointshort.olang:30:15: help: declare it a reference ('x T& = ...')
+fieldscoperepointshort.olang:30:7: error[O10c]: the callee needs one argument's scope to outlive another's
+   30 |     p.repoint(h.n)
+      |       ^~~~~~~
+fieldscoperepointshort.olang:30:7: note: nothing here shows it
+fieldscoperepointshort.olang:15:41: note: the callee requires it because of this statement
+   15 | fn (p mut Pass&) repoint(n mut Node&) { p.C ~ n }
+      |                                         ^
+fieldscoperepointshort.olang:30:7: help: pass them from one scope
+compilation failed with 2 errors
+=== fieldscopestash.olang
+fieldscopestash.olang:32:14: error[O17]: this value's references live where its own storage does not
+   32 |     keep(ps, h.n)
+      |              ^~~
+fieldscopestash.olang:32:14: note: the callee can store through it
+fieldscopestash.olang:32:14: help: declare it a reference ('x T& = ...')
+fieldscopestash.olang:32:5: error[O10c]: the callee needs one argument's scope to outlive another's
+   32 |     keep(ps, h.n)
+      |     ^~~~
+fieldscopestash.olang:32:5: note: nothing here shows it
+fieldscopestash.olang:15:46: note: the callee requires it because of this statement
+   15 | fn keep(ps mut Vec<Pass>&, root mut Node&) { ps.Push(Pass(root)) }
+      |                                              ^~
+fieldscopestash.olang:32:5: help: pass them from one scope
+compilation failed with 2 errors
 === forinclausebreak.olang
 forinclausebreak.olang:15:36: error[S9e]: a loop's catch clause has no loop to break or continue
    15 |         for _ in try t { } catch { break }
@@ -2657,6 +2753,31 @@ compilation failed with 1 error
 forintrynothing.olang:5:5: error[S9e]: nothing this loop calls by itself can fail - drop the 'try'
     5 |     for _ in try a { }
       |     ^~~
+compilation failed with 1 error
+=== freshparamrepointcall.olang
+freshparamrepointcall.olang:7:4: error[D19a]: 'make' makes a N its module declares and takes none
+    7 | fn make(v I64) N { return N(v) }
+      |    ^~~~
+freshparamrepointcall.olang:7:4: help: declare it as the type's builder, 'fn N.make(...)', and call it 'N.make(...)'
+freshparamrepointcall.olang:10:5: error[S4e]: 'n' is linked to a new value: the caller still sees what it passed
+   10 |     n ~ make(n.v + 1)
+      |     ^~~~~~~~~~~~~~~~~
+freshparamrepointcall.olang:10:5: note: 'n' is a reference parameter, and '~' links the callee's own copy of it (S4f) - to storage built here, which the caller never sees
+freshparamrepointcall.olang:10:5: help: write through the reference - 'n = ...' or 'n.f = ...' - return the new value, or build a scratch value in a local, 't := ...'
+compilation failed with 2 errors
+=== freshparamrepointpush.olang
+freshparamrepointpush.olang:9:5: error[S4e]: 's' is linked to a new value: the caller still sees what it passed
+    9 |     s ~ S("new", Vec<I64>())
+      |     ^~~~~~~~~~~~~~~~~~~~~~~~
+freshparamrepointpush.olang:9:5: note: 's' is a reference parameter, and '~' links the callee's own copy of it (S4f) - to storage built here, which the caller never sees
+freshparamrepointpush.olang:9:5: help: write through the reference - 's = ...' or 's.f = ...' - return the new value, or build a scratch value in a local, 't := ...'
+compilation failed with 1 error
+=== freshparamrepointread.olang
+freshparamrepointread.olang:10:16: error[S4e]: 's' is linked to a new value: the caller still sees what it passed
+   10 |     if not ok: s ~ S("fallback", Vec<I64>())
+      |                ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+freshparamrepointread.olang:10:16: note: 's' is a reference parameter, and '~' links the callee's own copy of it (S4f) - to storage built here, which the caller never sees
+freshparamrepointread.olang:10:16: help: write through the reference - 's = ...' or 's.f = ...' - return the new value, or build a scratch value in a local, 't := ...'
 compilation failed with 1 error
 === functypename.olang
 functypename.olang:4:6: error[D2]: 'Circle' is already a type's name in this module
@@ -3147,11 +3268,21 @@ inttoowideu64.olang:4:13: error[T6]: '99999999999999999999999' does not fit U64
     4 |     z U64 = 99999999999999999999999
       |             ^~~~~~~~~~~~~~~~~~~~~~~
 compilation failed with 1 error
+=== isname.olang
+isname.olang:4:5: error[L9a]: 'is' is a keyword, not a name
+    4 |     is := 3
+      |     ^~
+isname.olang:4:5: note: a field named by one is reached only after '.', never by the name alone
+isname.olang:5:12: error[L9a]: 'is' is a keyword, not a name
+    5 |     assert is + 1 == 4
+      |            ^~
+isname.olang:5:12: note: a field named by one is reached only after '.', never by the name alone
+compilation failed with 2 errors
 === isnulls.olang
-isnulls.olang:4:17: error[E10c]: 'null == null' tests nothing
-    4 |     assert null == null
+isnulls.olang:4:17: error[E10c]: 'null is null' tests nothing
+    4 |     assert null is null
       |                 ^~
-isnulls.olang:4:17: note: '== null' compares a reference, a function value or an error value with null
+isnulls.olang:4:17: note: 'is null' tests a reference, a function value or an error value with null
 compilation failed with 1 error
 === itnotmut.olang
 itnotmut.olang:7:14: error[S9a]: C& cannot be walked
@@ -3263,6 +3394,11 @@ keywordlocal.olang:5:5: error[L9a]: 'keeps' is a keyword, not a name
       |     ^~~~~
 keywordlocal.olang:5:5: note: a field named by one is reached only after '.', never by the name alone
 compilation failed with 2 errors
+=== l10ahexnodigits.olang
+l10ahexnodigits.olang:4:10: error[L10a]: '0x' needs hexadecimal digits
+    4 |     x := 0x
+      |          ^~
+compilation failed with 1 error
 === l10bdouble.olang
 l10bdouble.olang:4:11: error[L10b]: '_' in a number must stand between two digits
     4 |     x := 1__000
@@ -3272,6 +3408,19 @@ compilation failed with 1 error
 l10bprefix.olang:4:15: error[L10b]: '_' in a number must stand between two digits
     4 |     x U64 = 0x_FF
       |               ^
+compilation failed with 1 error
+=== l10cbinarybaddigit.olang
+l10cbinarybaddigit.olang:5:13: error[L10c]: '2' is not a binary digit
+    5 |     x := 0b12
+      |             ^
+l10cbinarybaddigit.olang:5:13: error: expected end of line, found '2'
+    5 |     x := 0b12
+      |             ^
+compilation failed with 2 errors
+=== l10cbinarynodigits.olang
+l10cbinarynodigits.olang:4:10: error[L10c]: '0b' needs binary digits
+    4 |     x := 0b
+      |          ^~
 compilation failed with 1 error
 === l12bfloatbig.olang
 l12bfloatbig.olang:4:10: error[L12b]: '1e400' is beyond F64's range
@@ -3290,6 +3439,12 @@ compilation failed with 2 errors
 l13newline.olang:7:10: error[L13]: character literal not closed on its line
     7 |     a := 'q
       |          ^~
+compilation failed with 1 error
+=== l13utf8char.olang
+l13utf8char.olang:5:10: error[L13]: a character literal holds one byte, and this character is several in UTF-8
+    5 |     c := '√•'
+      |          ^~~
+l13utf8char.olang:5:10: help: write the text in ""
 compilation failed with 1 error
 === l13widechar.olang
 l13widechar.olang:4:11: error[L13, L15]: a character literal holds one byte, and \u{...} there is below 80
@@ -3407,10 +3562,28 @@ l18semicolon.olang:7:36: error[L18]: olang has no ';'
 l18semicolon.olang:7:36: note: a statement ends where its line does
 l18semicolon.olang:7:36: help: put the next statement on a line of its own
 compilation failed with 1 error
+=== l1badutf8comment.olang
+l1badutf8comment.olang:4:11: error[L1]: invalid UTF-8 - olang source is UTF-8 text
+    4 |     # bad ¿Ø here
+      |           ^
+l1badutf8comment.olang:4:11: help: save the file as UTF-8 - a byte that is no text is written \xHH in a literal
+compilation failed with 1 error
+=== l1badutf8str.olang
+l1badutf8str.olang:4:12: error[L1]: invalid UTF-8 - olang source is UTF-8 text
+    4 |     s := "a√b"
+      |            ^
+l1badutf8str.olang:4:12: help: save the file as UTF-8 - a byte that is no text is written \xHH in a literal
+compilation failed with 1 error
 === l1junkline.olang
 l1junkline.olang:8:1: error[L16]: unexpected character ''
     8 | ?
       | ^
+compilation failed with 1 error
+=== l1nonasciiname.olang
+l1nonasciiname.olang:5:6: error[L1]: non-ASCII character outside a comment or literal - names and code are ASCII
+    5 |     p√• := 1
+      |      ^
+l1nonasciiname.olang:5:6: help: a name is ASCII letters, digits and '_' - non-ASCII text goes in a comment or a literal
 compilation failed with 1 error
 === l1nul.olang
 l1nul.olang:4:1: error[L1]: NUL byte in the source - is this a text file?
@@ -3457,6 +3630,18 @@ lambdaselfcapture.olang:6:5: error[D16c]: this lambda captures 'fib' and is assi
 lambdaselfcapture.olang:6:5: note: the capture is a copy made as the lambda is, so it holds the earlier value of 'fib', never this lambda
 lambdaselfcapture.olang:6:5: help: for a recursive function write a top-level 'fn fib(...)' and pass it what it would capture, or capture a reference holding the function ('h mut Holder& = Holder(...)'; 'h.f = fn ... h.f(...) ...')
 compilation failed with 1 error
+=== lambdaselfname.olang
+lambdaselfname.olang:4:51: error[M22]: 'fib' names the local being declared
+    4 |     fib := fn(n I64) I64 { return n if n < 2 else fib(n - 1) + fib(n - 2) }
+      |                                                   ^~~
+lambdaselfname.olang:4:51: note: a lambda's body cannot see the local it initializes
+lambdaselfname.olang:4:51: help: a lambda cannot call itself by its own name; declare a top-level fn, or call it through a holder reference (see lambdaselfholder)
+lambdaselfname.olang:4:64: error[M22]: 'fib' names the local being declared
+    4 |     fib := fn(n I64) I64 { return n if n < 2 else fib(n - 1) + fib(n - 2) }
+      |                                                                ^~~
+lambdaselfname.olang:4:64: note: a lambda's body cannot see the local it initializes
+lambdaselfname.olang:4:64: help: a lambda cannot call itself by its own name; declare a top-level fn, or call it through a holder reference (see lambdaselfholder)
+compilation failed with 2 errors
 === lanecompare.olang
 lanecompare.olang:6:10: error[E39]: '<' does not compare arrays - lane by lane it is 'a.LanesLess(b)', an Array<Bool>
     6 |     if a < b { }
@@ -3540,7 +3725,7 @@ compilation failed with 2 errors
 lanethroughatro.olang:7:5: error[T25c]: a read-only reference cannot become writable
     7 |     w[0] += 2
       |     ^~~~~~~~~
-lanethroughatro.olang:7:5: note: what is reached read-only stays so - a read-only parameter, and a local copied from one (x := r copies the reference, not what it names)
+lanethroughatro.olang:7:5: note: what is reached read-only stays so - a read-only parameter, and a local copied from one (x :~ r links what r names)
 lanethroughatro.olang:7:5: help: pass a writable reference, change a copy of your own ('r.Copy()'), or, where a 'mut' parameter asks for it, make that parameter read-only
 compilation failed with 1 error
 === lenshape.olang
@@ -3572,6 +3757,69 @@ localtypename.olang:8:5: help: choose another
 compilation failed with 1 error
 === longflag.olang
 olang: error[B1]: unknown option '-x' - 'olang help' lists the options of build
+=== lostloopwrite.olang
+lostloopwrite.olang:6:9: error[S9g]: the write to 'x' is lost: nothing reads 'x' after it
+    6 |         x = x * 10
+      |         ^~~~~~~~~~
+lostloopwrite.olang:6:9: note: 'x' is a copy of the element's value (S9a), and nothing reads it again this turn
+lostloopwrite.olang:6:9: help: write the element where it is - 'for i, x in a: a[i] = ...' or 'a[i].f = ...' - or store the value somewhere read later
+compilation failed with 1 error
+=== lostloopwritecopy.olang
+lostloopwritecopy.olang:10:9: error[S9g]: the write to 'p' is lost: nothing reads 'p' after it
+   10 |         p.x = 7
+      |         ^~~~~~~
+lostloopwritecopy.olang:10:9: note: 'p' is a copy of the element's value (S9a), and nothing reads it again this turn
+lostloopwritecopy.olang:10:9: help: write the element where it is - 'for i, p in a: a[i] = ...' or 'a[i].f = ...' - or store the value somewhere read later
+compilation failed with 1 error
+=== lostloopwriteindex.olang
+lostloopwriteindex.olang:7:9: error[S9g]: the write to 'i' is lost: nothing reads 'i' after it
+    7 |         i = 0
+      |         ^~~~~
+lostloopwriteindex.olang:7:9: note: 'i' holds a copy of the turn's count (S9a), and nothing reads it again this turn
+lostloopwriteindex.olang:7:9: help: keep a count of your own in a local declared before the loop
+compilation failed with 1 error
+=== lostloopwriterepoint.olang
+lostloopwriterepoint.olang:11:9: error[S9g]: the write to 'p' is lost: nothing reads 'p' after it
+   11 |         p ~ b
+      |         ^~~~~
+lostloopwriterepoint.olang:11:9: note: 'p' is the reference the element holds, and '~' links the name (S4f), never writing the element
+lostloopwriterepoint.olang:11:9: help: write the element where it is - 'for i, p in a: a[i] = ...' or 'a[i].f = ...' - or store the value somewhere read later
+compilation failed with 1 error
+=== lostloopwriteviewmut.olang
+lostloopwriteviewmut.olang:11:9: error[S9g]: the write to 'p' is lost: nothing reads 'p' after it
+   11 |         p.x = 7
+      |         ^~~~~~~
+lostloopwriteviewmut.olang:11:9: note: 'p' is a copy of the element's value (S9a), and nothing reads it again this turn
+lostloopwriteviewmut.olang:11:9: help: write the element where it is - 'for i, p in a: a[i] = ...' or 'a[i].f = ...' - or store the value somewhere read later
+compilation failed with 1 error
+=== lostparamwrite.olang
+lostparamwrite.olang:14:5: error[S4e]: 'out' is linked to a new value: the caller still sees what it passed
+   14 |     out ~ Box.Make(3)
+      |     ^~~~~~~~~~~~~~~~~
+lostparamwrite.olang:14:5: note: 'out' is a reference parameter, and '~' links the callee's own copy of it (S4f) - to storage built here, which the caller never sees
+lostparamwrite.olang:14:5: help: write through the reference - 'out = ...' or 'out.f = ...' - return the new value, or build a scratch value in a local, 't := ...'
+compilation failed with 1 error
+=== lostparamwritenested.olang
+lostparamwritenested.olang:10:5: error[S4e]: 'p' is linked to a new value: the caller still sees what it passed
+   10 |     p ~ P()
+      |     ^~~~~~~
+lostparamwritenested.olang:10:5: note: 'p' is a reference parameter, and '~' links the callee's own copy of it (S4f) - to storage built here, which the caller never sees
+lostparamwritenested.olang:10:5: help: write through the reference - 'p = ...' or 'p.f = ...' - return the new value, or build a scratch value in a local, 't := ...'
+compilation failed with 1 error
+=== lostparamwriterepoint.olang
+lostparamwriterepoint.olang:8:5: error[S4e]: 'p' is linked to a new value: the caller still sees what it passed
+    8 |     p ~ P()
+      |     ^~~~~~~
+lostparamwriterepoint.olang:8:5: note: 'p' is a reference parameter, and '~' links the callee's own copy of it (S4f) - to storage built here, which the caller never sees
+lostparamwriterepoint.olang:8:5: help: write through the reference - 'p = ...' or 'p.f = ...' - return the new value, or build a scratch value in a local, 't := ...'
+compilation failed with 1 error
+=== lostparamwritevalue.olang
+lostparamwritevalue.olang:7:5: error[S4e]: the write to 'p' is lost: nothing reads 'p' after it
+    7 |     p.A = 5
+      |     ^~~~~~~
+lostparamwritevalue.olang:7:5: note: 'p' is the callee's own copy (D9), and nothing reads it again
+lostparamwritevalue.olang:7:5: help: return the new value, or take a 'mut' reference to change the caller's
+compilation failed with 1 error
 === m10stdimport.olang
 m10stdimport.olang:5:10: error[M10]: 'filepath' is no import here - std has it: 'import "std/filepath"'
     5 |     m := filepath.Base("a/b")
@@ -3757,6 +4005,28 @@ m19g16forin.olang:7:26: note: 'v' may grow here, in 'Push' - take the view or th
     7 |     for x in v.View(): v.Push(x)
       |                          ^~~~
 compilation failed with 1 error
+=== m19gcapture.olang
+m19gcapture.olang:14:19: error[M19g]: 'd' holds a view of 'v' taken before 'v' may have grown
+   14 |     try io.PutLn($d[0])
+      |                   ^
+m19gcapture.olang:13:5: note: 'v' may grow here, in a call through a function value - take the view or the reference after it, or copy the elements first ('v.ToArray()')
+   13 |     f()
+      |     ^
+m19gcapture.olang:10:31: note: a call through a function value may grow it here
+   10 |         for i in range 100: r.Push(i)
+      |                               ^~~~
+compilation failed with 1 error
+=== m19gcapturegiven.olang
+m19gcapturegiven.olang:15:19: error[M19g]: 'd' holds a view of 'v' taken before 'v' may have grown
+   15 |     try io.PutLn($d[0][0])
+      |                   ^
+m19gcapturegiven.olang:14:5: note: 'v' may grow here, in 'callIt' - take the view or the reference after it, or copy the elements first ('v.ToArray()')
+   14 |     callIt(f)
+      |     ^~~~~~
+m19gcapturegiven.olang:11:31: note: 'callIt' may grow it here
+   11 |         for i in range 100: r.Push(Vec<I64>[i])
+      |                               ^~~~
+compilation failed with 1 error
 === m19gelemroute.olang
 m19gelemroute.olang:13:5: error[M19g]: 'r' holds a view of 'vs[...]' taken before 'vs[...]' may have grown
    13 |     r.n = 77
@@ -3823,6 +4093,11 @@ m19grefloop.olang:15:12: error[M19g]: 'r' holds a view of 'v' taken before 'v' m
 m19grefloop.olang:12:28: note: 'v' may grow here, in 'Push' - take the view or the reference after it, or copy the elements first ('v.ToArray()')
    12 |     for i in range 5000: v.Push(blk(i, $i))
       |                            ^~~~
+compilation failed with 1 error
+=== m19nominalsibling.olang
+m19nominalsibling.olang:10:19: error[T6b]: Feet does not flow into Meters - convert it, as Meters(x)
+   10 |     assert m.AddM(f) == 5
+      |                   ^
 compilation failed with 1 error
 === m21twiceexact.olang
 m21twiceexact.olang:8:18: error[M21]: 'Describe' is declared twice for Box<I64> - declare one per instance
@@ -3925,6 +4200,11 @@ m9builderold.olang:12:15: error[M9]: module std/time declares no 'DateOf' - did 
    12 |     d := time.DateOf(0)
       |               ^~~~~~
 compilation failed with 2 errors
+=== m9missingtype.olang
+m9missingtype.olang:6:10: error[M9]: module std/time declares no 'Instant'
+    6 | fn ms(t0 time.Instant) I64 { return 0 }
+      |          ^~~~~~~~~~~~
+compilation failed with 1 error
 === m9preludename.olang
 m9preludename.olang:6:8: error[M9]: module std/io declares no 'Println'
     6 |     io.Println("x")
@@ -4021,7 +4301,7 @@ compilation failed with 1 error
 o14returnglobal.olang:8:26: error[T25c]: a read-only reference cannot become writable
     8 |     x mut Array<Char>& = Show()
       |                          ^~~~~~
-o14returnglobal.olang:8:26: note: what is reached read-only stays so - a read-only parameter, and a local copied from one (x := r copies the reference, not what it names)
+o14returnglobal.olang:8:26: note: what is reached read-only stays so - a read-only parameter, and a local copied from one (x :~ r links what r names)
 o14returnglobal.olang:8:26: help: pass a writable reference, change a copy of your own ('r.Copy()'), or, where a 'mut' parameter asks for it, make that parameter read-only
 compilation failed with 1 error
 === o15dropcycle.olang
@@ -4045,7 +4325,7 @@ o15registeredref.olang:30:9: error[O15, O16]: 'g' may be ended after 'l', which 
 o15registeredref.olang:30:9: note: it holds a value where its call landed, ended as that scope closes, so its destructors could read 'l' already ended
 o15registeredref.olang:30:9: help: declare it by value, 'g Grip = ...', and its block ends it first
 o15registeredref.olang:31:11: error[T25b]: this writes through a read-only reference
-   31 |         g.held = l
+   31 |         g.held ~ l
       |           ^~~~
 o15registeredref.olang:31:11: note: a read-only reference is one with no 'mut' in its type
 o15registeredref.olang:30:9: note: 'g' is declared read-only here - declare it 'g mut Grip&' to write through it
@@ -4066,6 +4346,13 @@ o17aparamref.olang:38:10: error[O17a, T13b]: 'v' is not held by reference
 o17aparamref.olang:38:10: note: it holds references to the caller's storage while its own storage is this call's
 o17aparamref.olang:38:10: help: use 'v' itself, or take its value where it is mentioned last, declaring its type ('w T = v')
 compilation failed with 1 error
+=== o17ccapture.olang
+o17ccapture.olang:24:34: error[O17]: this value's references live where its own storage does not
+   24 | fn outer(v V, k mut Sink&) { put(v, k) }
+      |                                  ^
+o17ccapture.olang:24:34: note: the callee can store through it
+o17ccapture.olang:24:34: help: declare it a reference ('x T& = ...')
+compilation failed with 1 error
 === o17cholderkept.olang
 o17cholderkept.olang:19:21: error[O17]: this value's references live where its own storage does not
    19 | fn outer(v V) { put(v) }
@@ -4073,25 +4360,103 @@ o17cholderkept.olang:19:21: error[O17]: this value's references live where its o
 o17cholderkept.olang:19:21: note: the callee can store through it
 o17cholderkept.olang:19:21: help: declare it a reference ('x T& = ...')
 compilation failed with 1 error
+=== o17nullstore.olang
+o17nullstore.olang:15:34: error[O17]: this value's references live where its own storage does not
+   15 | fn outer(v V, k mut Sink&) { put(v, k) }
+      |                                  ^
+o17nullstore.olang:15:34: note: the callee can store through it
+o17nullstore.olang:15:34: help: declare it a reference ('x T& = ...')
+compilation failed with 1 error
 === o17permute6.olang
 o17permute6.olang:27:14: error[T25c]: this lambda cannot be a function value
-   27 |     each(ns, fn(x RecN) { if x.nd != null { x.nd!.next = N2(5) } })
-      |              ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   27 |     each(ns, fn(x RecN) { if x.nd is not null { x.nd!.next ~ N2(5) } })
+      |              ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 o17permute6.olang:27:14: note: it writes through or keeps its by-value parameter 'x', and a caller of a function value may pass a read-only copy
 o17permute6.olang:27:14: help: work on one of its own, made from its parts
 compilation failed with 1 error
 === o17permute6b.olang
 o17permute6b.olang:31:12: error[T25c]: this lambda cannot be a function value
-   31 |     run(h, fn(x RecN) { if x.nd != null { x.nd!.next = N2(5) } })
-      |            ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   31 |     run(h, fn(x RecN) { if x.nd is not null { x.nd!.next ~ N2(5) } })
+      |            ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 o17permute6b.olang:31:12: note: it writes through or keeps its by-value parameter 'x', and a caller of a function value may pass a read-only copy
 o17permute6b.olang:31:12: help: work on one of its own, made from its parts
 compilation failed with 1 error
 === o20storedrefoutlived.olang
-o20storedrefoutlived.olang:19:9: error[O20]: the container outlives what this refers to
-   19 |     b.n = r
-      |         ^
-o20storedrefoutlived.olang:19:9: help: build it where the container lives, or keep a copy ('$x', 'x.Copy()')
+o20storedrefoutlived.olang:19:5: error[O20]: the container outlives what this refers to
+   19 |     b.n ~ r
+      |     ^~~
+o20storedrefoutlived.olang:19:5: help: build it where the container lives, or keep a copy ('$x', 'x.Copy()')
+compilation failed with 1 error
+=== o25gheldkeeps.olang
+o25gheldkeeps.olang:13:8: error[T22b]: 'keepFirst' keeps 'bs' in 'keep'
+   13 |     fs.Push(keepFirst)
+      |        ^~~~
+o25gheldkeeps.olang:13:8: note: the function type of this store says nothing of that
+$ROOT/std/prelude/vec.olang:68:24: note: in the standard library's code, here
+   68 |     v.data[v.n].occupy(x)
+      |                        ^
+o25gheldkeeps.olang:13:8: note: the functions given here followed into it (T22c)
+   13 |     fs.Push(keepFirst)
+      |        ^~~~
+o25gheldkeeps.olang:13:8: note: instantiated here, with T = fn&(mut Vec<mut N&>&, mut Vec<mut N&>&)
+   13 |     fs.Push(keepFirst)
+      |        ^~~~
+o25gheldkeeps.olang:13:8: help: write 'keeps bs in keep' after its signature
+compilation failed with 1 error
+=== o25gheldkeepsdirect.olang
+o25gheldkeepsdirect.olang:11:8: error[T22b]: 'keepFirst' keeps 'bs' in 'keep'
+   11 |     fs.Push(keepFirst)
+      |        ^~~~
+o25gheldkeepsdirect.olang:11:8: note: the function type of this store says nothing of that
+$ROOT/std/prelude/vec.olang:68:24: note: in the standard library's code, here
+   68 |     v.data[v.n].occupy(x)
+      |                        ^
+o25gheldkeepsdirect.olang:11:8: note: the functions given here followed into it (T22c)
+   11 |     fs.Push(keepFirst)
+      |        ^~~~
+o25gheldkeepsdirect.olang:11:8: note: instantiated here, with T = fn&(mut Vec<mut N&>&, mut Vec<mut N&>&)
+   11 |     fs.Push(keepFirst)
+      |        ^~~~
+o25gheldkeepsdirect.olang:11:8: help: write 'keeps bs in keep' after its signature
+compilation failed with 1 error
+=== o25gheldlambda.olang
+o25gheldlambda.olang:13:10: error[T22b]: this lambda keeps 'bs' in what it captured
+   13 |     h.on = fn(bs mut Vec<mut N&>&) {
+      |          ^
+o25gheldlambda.olang:13:10: note: the function type of this store says nothing of that
+o25gheldlambda.olang:13:10: help: write 'keeps bs' after its signature
+compilation failed with 1 error
+=== o25gheldnested.olang
+o25gheldnested.olang:12:8: error[T22b]: 'moveIn' keeps 'n' in 'vs'
+   12 |     fs.Push(moveIn)
+      |        ^~~~
+o25gheldnested.olang:12:8: note: the function type of this store says nothing of that
+$ROOT/std/prelude/vec.olang:68:24: note: in the standard library's code, here
+   68 |     v.data[v.n].occupy(x)
+      |                        ^
+o25gheldnested.olang:12:8: note: the functions given here followed into it (T22c)
+   12 |     fs.Push(moveIn)
+      |        ^~~~
+o25gheldnested.olang:12:8: note: instantiated here, with T = fn&(mut Vec<mut Vec<mut N&>&>&, mut N&)
+   12 |     fs.Push(moveIn)
+      |        ^~~~
+o25gheldnested.olang:12:8: help: write 'keeps n in vs' after its signature
+compilation failed with 1 error
+=== o25gheldthrough.olang
+o25gheldthrough.olang:13:8: error[T22b]: 'link' keeps 'other' in 'bs'
+   13 |     fs.Push(link)
+      |        ^~~~
+o25gheldthrough.olang:13:8: note: the function type of this store says nothing of that
+$ROOT/std/prelude/vec.olang:68:24: note: in the standard library's code, here
+   68 |     v.data[v.n].occupy(x)
+      |                        ^
+o25gheldthrough.olang:13:8: note: the functions given here followed into it (T22c)
+   13 |     fs.Push(link)
+      |        ^~~~
+o25gheldthrough.olang:13:8: note: instantiated here, with T = fn&(mut Vec<mut N&>&, mut N&)
+   13 |     fs.Push(link)
+      |        ^~~~
+o25gheldthrough.olang:13:8: help: write 'keeps other in bs' after its signature
 compilation failed with 1 error
 === oparity.olang
 oparity.olang:9:15: error[E31]: V's Plus takes 2 parameters besides its receiver
@@ -4153,6 +4518,16 @@ overridesig.olang:11:12: error[M19e]: Twice does not have the signature of the d
       |            ^~~~~
 overridesig.olang:11:12: help: match it, or choose another name
 compilation failed with 1 error
+=== p1ainnerjoinonly.olang
+p1ainnerjoinonly.olang:6:5: error[P1a]: this join spawns nothing, so it waits for nothing
+    6 |     join {
+      |     ^~~~~~
+compilation failed with 1 error
+=== p1ajoinwaitsfornothing.olang
+p1ajoinwaitsfornothing.olang:4:5: error[P1a]: this join spawns nothing, so it waits for nothing
+    4 |     join {
+      |     ^~~~~~
+compilation failed with 1 error
 === p1gresultref.olang
 p1gresultref.olang:13:38: error[P1g]: a spawn target has exactly the call's type Array<I64>, found Array<I64>&
    13 |         for t in range 2: spawn parts[t] = part(t * 4, t * 4 + 4)
@@ -4163,6 +4538,11 @@ compilation failed with 1 error
 p1gtargetsfields.olang:20:13: error[P1g]: these targets live in different scopes, and the results are built in one
    20 |             spawn h.n, k.n = two(i + 5)
       |             ^~~~~
+compilation failed with 1 error
+=== p1spawnoutsidejoin.olang
+p1spawnoutsidejoin.olang:6:5: error[P1]: 'spawn' is written inside a 'join' block, which waits for the task
+    6 |     spawn f()
+      |     ^~~~~~~~~
 compilation failed with 1 error
 === p2forincopy.olang
 p2forincopy.olang:16:44: error[P2]: this argument's storage closes before the join does
@@ -4456,7 +4836,7 @@ r11clausevalue.olang:20:30: help: write '} default 0' after the block
 compilation failed with 2 errors
 === r11defaultscope.olang
 r11defaultscope.olang:22:49: error[R11, O25]: a reference default must live where the call's result does
-   22 |         m := try Node.make(n - 5) catch default d
+   22 |         m :~ try Node.make(n - 5) catch default d
       |                                                 ^
 r11defaultscope.olang:22:49: help: make it null, or build it there
 compilation failed with 1 error
@@ -4913,6 +5293,13 @@ roglobaltext.olang:15:14: error[S6]: V cannot be written - only a local, a param
    15 |     c.strcpy(V, "ab")
       |              ^
 compilation failed with 3 errors
+=== rowsinplacelent.olang
+rowsinplacelent.olang:11:15: error[T7c]: a reference to Array<Array<I64>> cannot name rows held in place
+   11 |     g := Grid(m)
+      |               ^
+rowsinplacelent.olang:11:15: note: each row here is an array of a known length laid out in place; each of the reference's rows is a length and a pointer to storage elsewhere
+rowsinplacelent.olang:11:15: help: declare a reference local, 'rows Array<Array<I64>>& = m', which takes the rows' length, or pass it to a function, an instance per length (G29)
+compilation failed with 1 error
 === rv3roat.olang
 rv3roat.olang:5:7: error[E31b]: this call writes a copy of x[i]
     5 |     ls[0].Push(9)
@@ -4957,6 +5344,7 @@ rv3roslice.olang:19:11: note: a copy of a place reached read-only writes nothing
 rv3roslice.olang:17:5: note: 'x' copies a place reached read-only, so it is read-only
    17 |     x := G
       |     ^
+rv3roslice.olang:19:11: help: reach the place writably - a 'mut' reference, a local - and write through it there; a walk of a collection reached writably gives writable copies
 compilation failed with 1 error
 === rv3strreceiver.olang
 rv3strreceiver.olang:11:10: error[E11c, T25c]: Str only reads its receiver
@@ -4964,6 +5352,16 @@ rv3strreceiver.olang:11:10: error[E11c, T25c]: Str only reads its receiver
       |          ^~~
 rv3strreceiver.olang:11:10: note: '$' renders read-only values too
 rv3strreceiver.olang:11:10: help: pass on what it holds read-only
+compilation failed with 1 error
+=== s11breakinfn.olang
+s11breakinfn.olang:5:5: error[S11]: 'break' acts on the innermost loop, and there is none here
+    5 |     break
+      |     ^~~~~
+compilation failed with 1 error
+=== s11breakinjoin.olang
+s11breakinjoin.olang:8:9: error[S11]: 'break' acts on the innermost loop, and there is none here
+    8 |         break
+      |         ^~~~~
 compilation failed with 1 error
 === s12bexhaustive.olang
 s12bexhaustive.olang:8:18: error[S13a]: case A of S is not covered - add it, or 'case _ { }'
@@ -5432,6 +5830,18 @@ s3joinnextline.olang:6:9: error[L18]: a line cannot begin with '+'
 s3joinnextline.olang:6:9: note: the line before ended its statement
 s3joinnextline.olang:6:9: help: end that line with '+', or put the expression in parentheses
 compilation failed with 1 error
+=== s4flinkvalue.olang
+s4flinkvalue.olang:6:7: error[S4f]: '~' links a reference, and 'x' holds a value (I64)
+    6 |     x ~ y
+      |       ^
+s4flinkvalue.olang:6:7: help: write '=' to store into 'x'
+compilation failed with 1 error
+=== s4fwritenull.olang
+s4fwritenull.olang:12:5: error[S4f]: '=' writes what 'r' names, and it is a Pt?&, which may be null
+   12 |     r = Pt(3, 4)
+      |     ^
+s4fwritenull.olang:12:5: help: test it first ('if x is not null'), write 'r!', or link it with '~'
+compilation failed with 1 error
 === s5atnosetat.olang
 s5atnosetat.olang:15:6: error[E31b]: this call writes a copy of x[i]
    15 |     r[0].Add()
@@ -5541,6 +5951,11 @@ s8bother.olang:7:15: error[M22]: unknown function or type 'onlyOnSmallBuilds'
       |               ^~~~~~~~~~~~~~~~~
 compilation failed with 1 error
 === s8dassignclause.olang
+s8dassignclause.olang:14:30: error[S4e]: the write to 'e' is lost: nothing reads 'e' after it
+   14 |         x := try g() catch { e = Shape.Circle(12345) } default 0
+      |                              ^~~~~~~~~~~~~~~~~~~~~~~
+s8dassignclause.olang:14:30: note: 'e' is the callee's own copy (D9), and nothing reads it again
+s8dassignclause.olang:14:30: help: return the new value, or take a 'mut' reference to change the caller's
 s8dassignclause.olang:15:18: error[S8d]: Shape is an enum, and its payload's 'p' is read through a case
    15 |         return e.p.v + x
       |                  ^
@@ -5550,8 +5965,8 @@ s8dassignclause.olang:22:16: error[T2c]: 'q' is a N?&, which may be null
    22 |         return q.v
       |                ^
 s8dassignclause.olang:22:16: note: a test narrowed it, and an assignment since has ended that
-s8dassignclause.olang:22:16: help: read through it where a test says it is not ('if x != null'), or write 'q!'
-compilation failed with 2 errors
+s8dassignclause.olang:22:16: help: read through it where a test says it is not ('if x is not null'), or write 'q!'
+compilation failed with 3 errors
 === s8dassigned.olang
 s8dassigned.olang:9:22: error[S8d]: Shape is an enum, and its payload's 'r' is read through a case
     9 |         assert t + s.r == 4
@@ -5565,7 +5980,12 @@ s8ddefercase.olang:10:44: error[S8d]: Shape is an enum, and its payload's 'r' is
       |                                            ^
 s8ddefercase.olang:10:44: note: a test narrowed it, and an assignment since has ended that
 s8ddefercase.olang:10:44: help: read it where a test narrows it to the case, 'if e == Case { e.r }'
-compilation failed with 1 error
+s8ddefercase.olang:11:9: error[S4e]: the write to 'e' is lost: nothing reads 'e' after it
+   11 |         e = Shape.Sq(2.0)
+      |         ^~~~~~~~~~~~~~~~~
+s8ddefercase.olang:11:9: note: 'e' is the callee's own copy (D9), and nothing reads it again
+s8ddefercase.olang:11:9: help: return the new value, or take a 'mut' reference to change the caller's
+compilation failed with 2 errors
 === s8dnarrowlentfield.olang
 s8dnarrowlentfield.olang:11:24: error[S8d]: a narrowed payload field is read, never written or lent writably
    11 |     if e == Shape.Box: e.c.Grow()
@@ -5599,7 +6019,7 @@ s8dpathassigned.olang:7:12: error[T2c]: 'h.next.next' is a N?&, which may be nul
     7 |     return h.next.next.v
       |            ^~~~~~~~~~~
 s8dpathassigned.olang:7:12: note: a test narrowed it, and an assignment since has ended that
-s8dpathassigned.olang:7:12: help: read through it where a test says it is not ('if x != null'), or write 'h.next.next!'
+s8dpathassigned.olang:7:12: help: read through it where a test says it is not ('if x is not null'), or write 'h.next.next!'
 compilation failed with 1 error
 === s8dpathcase.olang
 s8dpathcase.olang:9:16: error[S8d]: Shape is an enum, and its payload's 'r' is read through a case
@@ -5609,16 +6029,16 @@ s8dpathcase.olang:9:16: note: a test narrowed it, and a call since may have chan
 s8dpathcase.olang:9:16: help: read it where a test narrows it to the case, 'if e == Case { e.r }'
 compilation failed with 1 error
 === s8dpathcondcall.olang
-s8dpathcondcall.olang:6:44: error[T2c]: 'h.next' is a N?&, which may be null
-    6 |     if h.next != null and ready(h): return h.next.v
-      |                                            ^~~~~~
-s8dpathcondcall.olang:6:44: help: read through it where a test says it is not ('if x != null'), or write 'h.next!'
+s8dpathcondcall.olang:6:48: error[T2c]: 'h.next' is a N?&, which may be null
+    6 |     if h.next is not null and ready(h): return h.next.v
+      |                                                ^~~~~~
+s8dpathcondcall.olang:6:48: help: read through it where a test says it is not ('if x is not null'), or write 'h.next!'
 compilation failed with 1 error
 === s8dpathglobal.olang
 s8dpathglobal.olang:7:12: error[T2c]: 'g.next' is a N?&, which may be null
     7 |     return g.next.v
       |            ^~~~~~
-s8dpathglobal.olang:7:12: help: read through it where a test says it is not ('if x != null'), or write 'g.next!'
+s8dpathglobal.olang:7:12: help: read through it where a test says it is not ('if x is not null'), or write 'g.next!'
 compilation failed with 1 error
 === s8dpathloop.olang
 s8dpathloop.olang:9:18: error[S8d]: 'h.next' is narrowed by a test before the loop around this read
@@ -5640,12 +6060,17 @@ s8dwidecond.olang:4:56: error[S8d]: Shape is an enum, and its payload's 'r' is r
 s8dwidecond.olang:4:56: help: read it where a test narrows it to the case, 'if e == Case { e.r }'
 compilation failed with 1 error
 === s8dwidekill.olang
+s8dwidekill.olang:6:5: error[S4e]: the write to 's' is lost: nothing reads 's' after it
+    6 |     s = Shape.Dot
+      |     ^~~~~~~~~~~~~
+s8dwidekill.olang:6:5: note: 's' is the callee's own copy (D9), and nothing reads it again
+s8dwidekill.olang:6:5: help: return the new value, or take a 'mut' reference to change the caller's
 s8dwidekill.olang:7:14: error[S8d]: Shape is an enum, and its payload's 'r' is read through a case
     7 |     return s.r
       |              ^
 s8dwidekill.olang:7:14: note: a test narrowed it, and an assignment since has ended that
 s8dwidekill.olang:7:14: help: read it where a test narrows it to the case, 'if e == Case { e.r }'
-compilation failed with 1 error
+compilation failed with 2 errors
 === s8dwideor.olang
 s8dwideor.olang:4:53: error[S8d]: Shape is an enum, and its payload's 'r' is read through a case
     4 | fn wide(s Shape) Bool { return s == Shape.Ring or s.r > 2 }
@@ -5657,14 +6082,33 @@ s8edefernull.olang:10:46: error[T2c]: 'p' is a Node?&, which may be null
    10 |         defer: io.PutLn("deferred reads " + $p.V)!
       |                                              ^
 s8edefernull.olang:10:46: note: a test narrowed it, and an assignment since has ended that
-s8edefernull.olang:10:46: help: read through it where a test says it is not ('if x != null'), or write 'p!'
+s8edefernull.olang:10:46: help: read through it where a test says it is not ('if x is not null'), or write 'p!'
 compilation failed with 1 error
 === s8eerrdefernull.olang
 s8eerrdefernull.olang:10:45: error[T2c]: 'p' is a Node?&, which may be null
    10 |     errdefer: io.PutLn("errdefer reads " + $p.V)!
       |                                             ^
 s8eerrdefernull.olang:10:45: note: a test narrowed it, and an assignment since has ended that
-s8eerrdefernull.olang:10:45: help: read through it where a test says it is not ('if x != null'), or write 'p!'
+s8eerrdefernull.olang:10:45: help: read through it where a test says it is not ('if x is not null'), or write 'p!'
+compilation failed with 1 error
+=== s9auniquewalk.olang
+s9auniquewalk.olang:12:17: error[T25c]: a read-only reference cannot become writable
+   12 |     for t in w: t.Use()
+      |                 ^
+s9auniquewalk.olang:12:17: note: what is reached read-only stays so - a read-only parameter, and a local copied from one (x :~ r links what r names)
+s9auniquewalk.olang:12:5: note: 't' is a unique element's value, borrowed read-only (S9a) - change the element where it is, 'for i, t in a: a[i].M()'
+   12 |     for t in w: t.Use()
+      |     ^~~~~~~~~~~~~~~~~~~
+s9auniquewalk.olang:12:17: help: pass a writable reference, change a copy of your own ('r.Copy()'), or, where a 'mut' parameter asks for it, make that parameter read-only
+compilation failed with 1 error
+=== s9auniquewalkfield.olang
+s9auniquewalkfield.olang:12:19: error[T25b]: this writes through a read-only reference
+   12 |     for t in w: t.uses = 3
+      |                   ^~~~
+s9auniquewalkfield.olang:12:19: note: a read-only reference is one with no 'mut' in its type
+s9auniquewalkfield.olang:12:5: note: 't' is a unique element's value, borrowed read-only (S9a) - change the element where it is, 'for i, t in a: a[i].M()'
+   12 |     for t in w: t.uses = 3
+      |     ^~~~~~~~~~~~~~~~~~~~~~
 compilation failed with 1 error
 === satadd01outside.olang
 satadd01outside.olang:5:12: error[M19]: I16 has no method 'satAdd'
@@ -5709,7 +6153,7 @@ compilation failed with 1 error
 sliceimmutableglobal.olang:10:10: error[T25c]: a read-only reference cannot become writable
    10 |     poke(G[0:2], 9)
       |          ^~~~~~
-sliceimmutableglobal.olang:10:10: note: what is reached read-only stays so - a read-only parameter, and a local copied from one (x := r copies the reference, not what it names)
+sliceimmutableglobal.olang:10:10: note: what is reached read-only stays so - a read-only parameter, and a local copied from one (x :~ r links what r names)
 sliceimmutableglobal.olang:10:10: help: pass a writable reference, change a copy of your own ('r.Copy()'), or, where a 'mut' parameter asks for it, make that parameter read-only
 sliceimmutableglobal.olang:12:6: error[T25b]: this writes through a read-only reference
    12 |     s[0] = 9
@@ -6035,8 +6479,8 @@ t13bvecat.olang:7:16: error[T13b, G18]: Get needs a copy, and File is unique
     7 |     f := try v.Get(0) catch VecError { return }
       |                ^~~
 t13bvecat.olang:7:16: note: its values are never copied
-$ROOT/std/prelude/vec.olang:123:12: note: Get needs a copy here
-  123 |     return v.data[i]
+$ROOT/std/prelude/vec.olang:124:12: note: Get needs a copy here
+  124 |     return v.data[i]
       |            ^~~~~~~~~
 t13bvecat.olang:7:16: help: call Get with a reference ('File&') or with a type that copies
 compilation failed with 1 error
@@ -6432,7 +6876,7 @@ compilation failed with 1 error
 t21callmaybenull.olang:8:12: error[T2c]: 'b.on' is a fn?&(n I64) I64, which may be null
     8 |     assert b.on(1) == 1
       |            ^~~~
-t21callmaybenull.olang:8:12: help: read through it where a test says it is not ('if x != null'), or write 'b.on!'
+t21callmaybenull.olang:8:12: help: read through it where a test says it is not ('if x is not null'), or write 'b.on!'
 compilation failed with 1 error
 === t21cborrowsboth.olang
 t21cborrowsboth.olang:4:23: error[T21c]: 'noborrow' and 'borrows' say opposite things
@@ -6550,7 +6994,7 @@ t21dnottrailing.olang:6:24: help: give 'k' a default, or move it before the defa
 compilation failed with 1 error
 === t21isnullnever.olang
 t21isnullnever.olang:5:19: error[T2c]: 'f' is a fn&(x I64) I64, never null, so this is always false
-    5 |     assert not (f == null)
+    5 |     assert not (f is null)
       |                   ^~
 t21isnullnever.olang:4:9: note: the type is written here - write '?&' for '&' where it may be null
     4 |     f fn&(x I64) I64 = fn(x): return x
@@ -6747,7 +7191,7 @@ compilation failed with 1 error
 t25bfield.olang:4:36: error[T25c]: a read-only reference cannot become writable
     4 | type Box struct(p P&) { q mut P& = p }
       |                                    ^
-t25bfield.olang:4:36: note: what is reached read-only stays so - a read-only parameter, and a local copied from one (x := r copies the reference, not what it names)
+t25bfield.olang:4:36: note: what is reached read-only stays so - a read-only parameter, and a local copied from one (x :~ r links what r names)
 t25bfield.olang:4:36: help: pass a writable reference, change a copy of your own ('r.Copy()'), or, where a 'mut' parameter asks for it, make that parameter read-only
 compilation failed with 1 error
 === t25bglobal.olang
@@ -6760,7 +7204,7 @@ compilation failed with 1 error
 t25biface.olang:8:27: error[T25c]: a read-only reference cannot become writable
     8 | fn feed<W Writer>(w W&) { w.Put(1) }
       |                           ^
-t25biface.olang:8:27: note: what is reached read-only stays so - a read-only parameter, and a local copied from one (x := r copies the reference, not what it names)
+t25biface.olang:8:27: note: what is reached read-only stays so - a read-only parameter, and a local copied from one (x :~ r links what r names)
 t25biface.olang:12:5: note: instantiated here, with W = Box
    12 |     feed(b)
       |     ^~~~
@@ -6770,7 +7214,7 @@ compilation failed with 1 error
 t25blocalmutinit.olang:5:16: error[T25c]: a read-only reference cannot become writable
     5 |     w mut P& = p
       |                ^
-t25blocalmutinit.olang:5:16: note: what is reached read-only stays so - a read-only parameter, and a local copied from one (x := r copies the reference, not what it names)
+t25blocalmutinit.olang:5:16: note: what is reached read-only stays so - a read-only parameter, and a local copied from one (x :~ r links what r names)
 t25blocalmutinit.olang:5:16: help: pass a writable reference, change a copy of your own ('r.Copy()'), or, where a 'mut' parameter asks for it, make that parameter read-only
 compilation failed with 1 error
 === t25blocalreadonly.olang
@@ -6791,14 +7235,14 @@ compilation failed with 1 error
 t25bpass.olang:5:22: error[T25c]: a read-only reference cannot become writable
     5 | fn pass(p P&) { poke(p) }
       |                      ^
-t25bpass.olang:5:22: note: what is reached read-only stays so - a read-only parameter, and a local copied from one (x := r copies the reference, not what it names)
+t25bpass.olang:5:22: note: what is reached read-only stays so - a read-only parameter, and a local copied from one (x :~ r links what r names)
 t25bpass.olang:5:22: help: pass a writable reference, change a copy of your own ('r.Copy()'), or, where a 'mut' parameter asks for it, make that parameter read-only
 compilation failed with 1 error
 === t25bstore.olang
 t25bstore.olang:4:44: error[T25c]: a read-only reference cannot become writable
-    4 | fn link(a mut Array<mut P&>&, b P&) { a[0] = b }
+    4 | fn link(a mut Array<mut P&>&, b P&) { a[0] ~ b }
       |                                            ^
-t25bstore.olang:4:44: note: what is reached read-only stays so - a read-only parameter, and a local copied from one (x := r copies the reference, not what it names)
+t25bstore.olang:4:44: note: what is reached read-only stays so - a read-only parameter, and a local copied from one (x :~ r links what r names)
 t25bstore.olang:4:44: help: pass a writable reference, change a copy of your own ('r.Copy()'), or, where a 'mut' parameter asks for it, make that parameter read-only
 compilation failed with 1 error
 === t25bvalue.olang
@@ -6813,7 +7257,7 @@ compilation failed with 2 errors
 t25castomut.olang:12:10: error[T25c]: a read-only reference cannot become writable
    12 |     bump((Box.R(q) as Box.R)!)
       |          ^~~~~~~~~~~~~~~~~~~~
-t25castomut.olang:12:10: note: what is reached read-only stays so - a read-only parameter, and a local copied from one (x := r copies the reference, not what it names)
+t25castomut.olang:12:10: note: what is reached read-only stays so - a read-only parameter, and a local copied from one (x :~ r links what r names)
 t25castomut.olang:12:10: help: pass a writable reference, change a copy of your own ('r.Copy()'), or, where a 'mut' parameter asks for it, make that parameter read-only
 compilation failed with 1 error
 === t25caswrite.olang
@@ -6842,7 +7286,7 @@ compilation failed with 2 errors
 t25ccopiedref.olang:5:5: error[T25c]: a read-only reference cannot become writable
     5 |     s.Sort(fn(a I64, b I64) Bool { return a < b })
       |     ^
-t25ccopiedref.olang:5:5: note: what is reached read-only stays so - a read-only parameter, and a local copied from one (x := r copies the reference, not what it names)
+t25ccopiedref.olang:5:5: note: what is reached read-only stays so - a read-only parameter, and a local copied from one (x :~ r links what r names)
 t25ccopiedref.olang:5:5: help: pass a writable reference, change a copy of your own ('r.Copy()'), or, where a 'mut' parameter asks for it, make that parameter read-only
 compilation failed with 1 error
 === t25ccopyarg.olang
@@ -6870,6 +7314,7 @@ t25ccopyfield.olang:11:8: note: a copy of a place reached read-only writes nothi
 t25ccopyfield.olang:10:5: note: 'x' copies a place reached read-only, so it is read-only
    10 |     x := GB
       |     ^
+t25ccopyfield.olang:11:8: help: reach the place writably - a 'mut' reference, a local - and write through it there; a walk of a collection reached writably gives writable copies
 compilation failed with 1 error
 === t25ccopyfill.olang
 t25ccopyfill.olang:9:24: error[T25c]: a copy of a read-only Box cannot be stored where it can be written
@@ -6885,6 +7330,7 @@ t25ccopyforin.olang:11:21: note: a copy of a place reached read-only writes noth
 t25ccopyforin.olang:11:5: note: 'b' copies a place reached read-only, so it is read-only
    11 |     for b in GA: b.P[0] = 1
       |     ^~~~~~~~~~~~~~~~~~~~~~~
+t25ccopyforin.olang:11:21: help: reach the place writably - a 'mut' reference, a local - and write through it there; a walk of a collection reached writably gives writable copies
 compilation failed with 1 error
 === t25ccopyfuncvalue.olang
 t25ccopyfuncvalue.olang:9:10: error[T25c]: this lambda cannot be a function value
@@ -6922,6 +7368,7 @@ t25ccopymatch.olang:16:31: note: a copy of a place reached read-only writes noth
 t25ccopymatch.olang:16:23: note: 'b' copies a place reached read-only, so it is read-only
    16 |         case Opt.Some(b) { b.P[0] = 1 }
       |                       ^
+t25ccopymatch.olang:16:31: help: reach the place writably - a 'mut' reference, a local - and write through it there; a walk of a collection reached writably gives writable copies
 compilation failed with 1 error
 === t25ccopyparam.olang
 t25ccopyparam.olang:9:13: error[T25c]: this copies a read-only Box, and a written type declares a writable one
@@ -6959,10 +7406,20 @@ t25ccopystore.olang:10:10: help: store one of its own, made from its parts
 compilation failed with 1 error
 === t25cforinwrites.olang
 t25cforinwrites.olang:19:5: error[T25c]: a read-only reference cannot become writable
-   19 |     for x in hs[0].ring: t += x
-      |     ^~~~~~~~~~~~~~~~~~~~~~~~~~~
-t25cforinwrites.olang:19:5: note: what is reached read-only stays so - a read-only parameter, and a local copied from one (x := r copies the reference, not what it names)
+   19 |     for x in hs.At(0).ring: t += x
+      |     ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+t25cforinwrites.olang:19:5: note: what is reached read-only stays so - a read-only parameter, and a local copied from one (x :~ r links what r names)
 t25cforinwrites.olang:19:5: help: pass a writable reference, change a copy of your own ('r.Copy()'), or, where a 'mut' parameter asks for it, make that parameter read-only
+compilation failed with 1 error
+=== t25cmapwalk.olang
+t25cmapwalk.olang:11:26: error[T25c]: this writes through a reference a read-only copy holds
+   11 |     for e in m: e.Value.d[0] = 1
+      |                          ^
+t25cmapwalk.olang:11:26: note: a copy of a place reached read-only writes nothing it shares
+t25cmapwalk.olang:11:5: note: 'e' copies a place reached read-only, so it is read-only
+   11 |     for e in m: e.Value.d[0] = 1
+      |     ^~~~~~~~~~~~~~~~~~~~~~~~~~~~
+t25cmapwalk.olang:11:26: help: reach the place writably - a 'mut' reference, a local - and write through it there; a walk of a collection reached writably gives writable copies
 compilation failed with 1 error
 === t25crefkept.olang
 t25crefkept.olang:12:12: error[T25c]: 'put' keeps what its parameter 'x' reaches where it can be written
@@ -7002,14 +7459,14 @@ compilation failed with 1 error
 t29aconvglobal.olang:7:11: error[T25c]: a read-only reference cannot become writable
     7 |   w(Bytes(G))
       |           ^
-t29aconvglobal.olang:7:11: note: what is reached read-only stays so - a read-only parameter, and a local copied from one (x := r copies the reference, not what it names)
+t29aconvglobal.olang:7:11: note: what is reached read-only stays so - a read-only parameter, and a local copied from one (x :~ r links what r names)
 t29aconvglobal.olang:7:11: help: pass a writable reference, change a copy of your own ('r.Copy()'), or, where a 'mut' parameter asks for it, make that parameter read-only
 compilation failed with 1 error
 === t29aconvreadonly.olang
 t29aconvreadonly.olang:6:11: error[T25c]: a read-only reference cannot become writable
     6 |   w(Bytes(b))
       |           ^
-t29aconvreadonly.olang:6:11: note: what is reached read-only stays so - a read-only parameter, and a local copied from one (x := r copies the reference, not what it names)
+t29aconvreadonly.olang:6:11: note: what is reached read-only stays so - a read-only parameter, and a local copied from one (x :~ r links what r names)
 t29aconvreadonly.olang:6:11: help: pass a writable reference, change a copy of your own ('r.Copy()'), or, where a 'mut' parameter asks for it, make that parameter read-only
 compilation failed with 1 error
 === t29cbuilderfortext.olang
@@ -7108,7 +7565,7 @@ t29overstruct.olang:5:8: help: hold it in a struct's field instead
 compilation failed with 1 error
 === t2carrayisnull.olang
 t2carrayisnull.olang:3:41: error[T2c]: an array written '&' is never null
-    3 | fn empty(a Array<I64>&) Bool { return a == null }
+    3 | fn empty(a Array<I64>&) Bool { return a is null }
       |                                         ^~
 t2carrayisnull.olang:3:41: help: test whether it is empty: write 'a.Len() == 0', or '?&' where it may be null
 compilation failed with 1 error
@@ -7122,13 +7579,13 @@ compilation failed with 1 error
 t2carraynullable.olang:3:35: error[T2c]: 's' is a String?&, which may be null
     3 | fn count(s String?&) I64 { return s.Len() }
       |                                   ^
-t2carraynullable.olang:3:35: help: read through it where a test says it is not ('if x != null'), or write 's!'
+t2carraynullable.olang:3:35: help: read through it where a test says it is not ('if x is not null'), or write 's!'
 compilation failed with 1 error
 === t2cbreakloop.olang
 t2cbreakloop.olang:12:12: error[T2c]: 'p' is a N?&, which may be null
    12 |     return p.v
       |            ^
-t2cbreakloop.olang:12:12: help: read through it where a test says it is not ('if x != null'), or write 'p!'
+t2cbreakloop.olang:12:12: help: read through it where a test says it is not ('if x is not null'), or write 'p!'
 compilation failed with 1 error
 === t2cdefaultnull.olang
 t2cdefaultnull.olang:4:13: error[T2c]: N& is never null - a reference that may be is written N?&
@@ -7140,7 +7597,22 @@ t2cfieldnarrow.olang:9:12: error[T2c]: 'h.next' is a N?&, which may be null
     9 |     return h.next.v + t
       |            ^~~~~~
 t2cfieldnarrow.olang:9:12: note: a test narrowed it, and a call since may have changed it - a field path narrows only up to the next call
-t2cfieldnarrow.olang:9:12: help: read through it where a test says it is not ('if x != null'), or write 'h.next!'
+t2cfieldnarrow.olang:9:12: help: read through it where a test says it is not ('if x is not null'), or write 'h.next!'
+compilation failed with 1 error
+=== t2cgenericnozero.olang
+t2cgenericnozero.olang:11:26: error[T2c]: Box& is never null, so it has no zero value
+   11 |     Data mut Array<T>& = Array<T>(n)
+      |                          ^~~~~~~~~~~
+t2cgenericnozero.olang:14:16: note: instantiated here, with T = WithRef
+   14 |     c := Cell2<WithRef>(4)
+      |                ^~~~~~~
+t2cgenericnozero.olang:14:16: note: instantiated here, with T = WithRef
+   14 |     c := Cell2<WithRef>(4)
+      |                ^~~~~~~
+t2cgenericnozero.olang:7:26: note: the type is written here - write '?&' for '&' where it may be null
+    7 | type WithRef struct(b Box&) {
+      |                          ^
+t2cgenericnozero.olang:11:26: help: give it a value, or write Box?&
 compilation failed with 1 error
 === t2cmapkey.olang
 t2cmapkey.olang:5:14: error[T2c]: String?& may be null, so it meets no trait
@@ -7153,18 +7625,18 @@ compilation failed with 1 error
 t2cmaybenull.olang:5:34: error[T2c]: 'm' is a N?&, which may be null, and N& never is
     5 | fn give(m N?&) I64 { return take(m) }
       |                                  ^
-t2cmaybenull.olang:5:34: help: test it first ('if x != null'), or write 'm!'
+t2cmaybenull.olang:5:34: help: test it first ('if x is not null'), or write 'm!'
 compilation failed with 1 error
 === t2cnarrowkill.olang
 t2cnarrowkill.olang:8:12: error[T2c]: 'p' is a N?&, which may be null
     8 |     return p.v
       |            ^
 t2cnarrowkill.olang:8:12: note: a test narrowed it, and an assignment since has ended that
-t2cnarrowkill.olang:8:12: help: read through it where a test says it is not ('if x != null'), or write 'p!'
+t2cnarrowkill.olang:8:12: help: read through it where a test says it is not ('if x is not null'), or write 'p!'
 compilation failed with 1 error
 === t2cnevernull.olang
 t2cnevernull.olang:5:10: error[T2c]: 'n' is a N&, never null, so this is always false
-    5 |     if n == null: return 0
+    5 |     if n is null: return 0
       |          ^~
 t2cnevernull.olang:4:11: note: the type is written here - write '?&' for '&' where it may be null
     4 | fn get(n N&) I64 {
@@ -7194,7 +7666,7 @@ compilation failed with 1 error
 t2creadmaybenull.olang:4:28: error[T2c]: 'm' is a N?&, which may be null
     4 | fn get(m N?&) I64 { return m.v }
       |                            ^
-t2creadmaybenull.olang:4:28: help: read through it where a test says it is not ('if x != null'), or write 'm!'
+t2creadmaybenull.olang:4:28: help: read through it where a test says it is not ('if x is not null'), or write 'm!'
 compilation failed with 1 error
 === t2dany.olang
 t2dany.olang:8:7: error[T2d]: a weak reference names a struct or an enum, and any Shape is an any
@@ -7230,7 +7702,7 @@ t2dfntype.olang:7:18: help: write 'Node?&' here
 compilation failed with 1 error
 === t2dfresh.olang
 t2dfresh.olang:11:14: error[T2d]: a new Node stored only into a weak place would read null at once
-   11 |     n.prev = Node(0)
+   11 |     n.prev ~ Node(0)
       |              ^~~~~~~
 t2dfresh.olang:11:14: note: nothing owning holds it
 t2dfresh.olang:11:14: help: store it into an owning place first, then here
@@ -7264,7 +7736,7 @@ t2dnotnull.olang:6:10: help: write 'weak mut Node?&'
 compilation failed with 1 error
 === t2dparam.olang
 t2dparam.olang:8:12: error[T2d]: 'weak' is written only where a value is stored
-    8 | fn first(n weak Node?&) I64 { return 0 if n == null else n.v }
+    8 | fn first(n weak Node?&) I64 { return 0 if n is null else n.v }
       |            ^~~~
 t2dparam.olang:8:12: note: a field, a payload, an element or a type argument a type stores, or a global - never a local, a parameter, a result or a function type's
 t2dparam.olang:8:12: help: write 'Node?&' here
@@ -7360,6 +7832,13 @@ compilation failed with 1 error
 t30sep.olang:3:28: error: expected '}', found 'Perim'
     3 | type Sh trait { Area() I32 Perim() I32 }
       |                            ^~~~~
+compilation failed with 1 error
+=== t30traitastype.olang
+t30traitastype.olang:6:8: error[T30, T32]: Shape& is a trait, not a type
+    6 | fn f(s Shape&) { }
+      |        ^~~~~
+t30traitastype.olang:6:8: note: a trait is a constraint on a type variable
+t30traitastype.olang:6:8: help: a value of any type meeting it is an 'any Shape&'
 compilation failed with 1 error
 === t31aclosedgenericbare.olang
 t31aclosedgenericbare.olang:5:23: error[G7]: type arguments for aBox: expected 1, found 0
@@ -7657,13 +8136,22 @@ tdnovalue.olang:8:32: error[R11]: this call returns no value, so there is nothin
     8 | fn novalue() { x := try none() catch default 1 }
       |                                ^~~~~
 compilation failed with 1 error
+=== tileshape.olang
+tileshape.olang:13:1: error[K2]: this global's initializer aborts the program, evaluated while compiling
+   13 | G := product(24)
+      | ^
+tileshape.olang:13:1: note: an error reaches '!', which ends the program
+tileshape.olang:9:5: note: here
+    9 |     tile.AddDot(c, cols, 16, cols, Array<BF16>(16 * 32), 32, 32, Array<BF16>(32 * cols))!
+      |     ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+compilation failed with 1 error
 === timevirtualbuild.olang
 timevirtualbuild.olang:6:10: error[S18c]: this assertion is false: time.Virtual runs only in a test build ('olang test') - a program's clock is the real one
     6 |     time.Virtual(fn() { time.Sleep(time.Duration.Seconds(1)) })
       |          ^~~~~~~
 timevirtualbuild.olang:6:10: note: it was evaluated while compiling
-$ROOT/std/time.olang:145:12: note: in the standard library's code, here
-  145 |     assert TestBuild, "time.Virtual runs only in a test build ('olang test') - a program's clock is the real one"
+$ROOT/std/time.olang:146:12: note: in the standard library's code, here
+  146 |     assert TestBuild, "time.Virtual runs only in a test build ('olang test') - a program's clock is the real one"
       |            ^~~~~~~~~
 timevirtualbuild.olang:6:10: note: instantiated here, with E = nothing
     6 |     time.Virtual(fn() { time.Sleep(time.Duration.Seconds(1)) })
@@ -8029,9 +8517,9 @@ vec94lambdakeeps.olang:14:12: note: 'l.toks' may grow here, in 'Push' - take the
 compilation failed with 1 error
 === vec95globalkeeps.olang
 vec95globalkeeps.olang:12:7: error[T25c]: a read-only reference cannot become writable
-   12 |     G = l.toks.View()
+   12 |     G ~ l.toks.View()
       |       ^
-vec95globalkeeps.olang:12:7: note: what is reached read-only stays so - a read-only parameter, and a local copied from one (x := r copies the reference, not what it names)
+vec95globalkeeps.olang:12:7: note: what is reached read-only stays so - a read-only parameter, and a local copied from one (x :~ r links what r names)
 vec95globalkeeps.olang:12:7: help: pass a writable reference, change a copy of your own ('r.Copy()'), or, where a 'mut' parameter asks for it, make that parameter read-only
 compilation failed with 1 error
 === vec96taskkeeps.olang
@@ -8116,6 +8604,58 @@ x12type.olang:3:17: error[X12]: Vec<I64> cannot come from C
       |                 ^
 x12type.olang:3:17: note: an export fn's parameter is a number, a Bool, an extern type's reference, a plain-data struct or a reference to one, or an array by reference
 compilation failed with 1 error
+=== x13aerrors.olang
+x13aerrors.olang:6:14: error[X13a]: 'extern fn?&(x I32) I32 ? Bad' is no C function pointer
+    6 |     p extern fn?&(x I32) I32 ? Bad = null
+      |              ^~~~~~~~~~~~~~~~~~~~~
+x13aerrors.olang:6:14: note: C calls through one with parameters an export fn takes but arrays, a result C has a counterpart for or none, and no errors or promises
+x13aerrors.olang:6:14: help: write its parameters and result as an export fn's (X12), with no array, no '?' and no promise
+compilation failed with 1 error
+=== x13alambda.olang
+x13alambda.olang:5:31: error[X13a]: a C function pointer ('extern fn&(x I32) I32') is made of an export fn, named
+    5 |     f extern fn&(x I32) I32 = fn(x I32) I32 { return k * x }
+      |                               ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+x13alambda.olang:5:31: note: C calls it by an export fn's C entry, which a lambda, a function value or an ordinary function does not have
+x13alambda.olang:5:31: help: declare the function with 'export fn' and name it here, or give 'null' where the type is 'extern fn?&'
+compilation failed with 1 error
+=== x13anotexport.olang
+x13anotexport.olang:11:13: error[X13a]: a C function pointer ('extern fn?&(x I32) I32') is made of an export fn, named
+   11 |     h.twice ~ doubled
+      |             ^
+x13anotexport.olang:11:13: note: C calls it by an export fn's C entry, which a lambda, a function value or an ordinary function does not have
+x13anotexport.olang:11:13: help: declare the function with 'export fn' and name it here, or give 'null' where the type is 'extern fn?&'
+compilation failed with 1 error
+=== x13anull.olang
+x13anull.olang:7:5: error[T2c]: 'p' is a extern fn?&(x I32) I32, which may be null
+    7 |     p(3)
+      |     ^
+x13anull.olang:7:5: help: read through it where a test says it is not ('if x is not null'), or write 'p!'
+compilation failed with 1 error
+=== x13aread.olang
+x13aread.olang:6:24: error[E12]: expected fn&(x I32) I32, found extern fn&(x I32) I32
+    6 |     f fn&(x I32) I32 = x13a_get()
+      |                        ^~~~~~~~~~
+compilation failed with 1 error
+=== x13ashape.olang
+x13ashape.olang:4:16: error[X13a]: 'extern fn?&(xs Array<I32>&) I64' is no C function pointer
+    4 |     sum extern fn?&(xs Array<I32>&) I64 = null
+      |                ^~~~~~~~~~~~~~~~~~~~~~~~
+x13ashape.olang:4:16: note: C calls through one with parameters an export fn takes but arrays, a result C has a counterpart for or none, and no errors or promises
+x13ashape.olang:4:16: help: write its parameters and result as an export fn's (X12), with no array, no '?' and no promise
+compilation failed with 1 error
+=== x13atask.olang
+x13atask.olang:8:15: error[X13a]: a task is never a call through a C function pointer
+    8 |         spawn p!(3)
+      |               ^~~~~
+x13atask.olang:8:15: help: call it from a function the task calls
+compilation failed with 1 error
+=== x13avalue.olang
+x13avalue.olang:7:32: error[X13a]: a C function pointer ('extern fn?&(x I32) I32') is made of an export fn, named
+    7 |     p extern fn?&(x I32) I32 = g
+      |                                ^
+x13avalue.olang:7:32: note: C calls it by an export fn's C entry, which a lambda, a function value or an ordinary function does not have
+x13avalue.olang:7:32: help: declare the function with 'export fn' and name it here, or give 'null' where the type is 'extern fn?&'
+compilation failed with 1 error
 === x13lambda.olang
 x13lambda.olang:9:21: error[X13]: a C function is given a function by the name of an export fn
     9 |     qsort(xs, 3, 4, fn(a Box&, b Box&) I32 { return a.v - b.v })
@@ -8145,6 +8685,25 @@ compilation failed with 1 error
 x17nosource.olang:3:10: error[X17]: no C file at olang_no_such_source_here.c
     3 | import k "olang_no_such_source_here.c"
       |          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+compilation failed with 1 error
+=== x18anotc.olang
+x18anotc.olang:11:16: error[M19]: Attr has no method 'flags'
+   11 |     Println($a.flags())
+      |                ^~~~~
+compilation failed with 1 error
+=== x18aunionfield.olang
+x18aunionfield.olang:8:8: error[X18a]: gpio_v2_line_attribute's 'debounce_period_us' is a member of a C union, not a field
+    8 |     at.debounce_period_us = 5000
+      |        ^~~~~~~~~~~~~~~~~~
+x18aunionfield.olang:8:8: note: a union's members share its bytes, so none is a place of its own: each is copied out and in (T36)
+x18aunionfield.olang:8:8: help: read it with 'debounce_period_us()', write it with 'set_debounce_period_us(v)'
+compilation failed with 1 error
+=== x18aunionread.olang
+x18aunionread.olang:8:13: error[X18a]: gpio_v2_line_attribute's 'flags' is a member of a C union, not a field
+    8 |     f := at.flags
+      |             ^~~~~
+x18aunionread.olang:8:13: note: a union's members share its bytes, so none is a place of its own: each is copied out and in (T36)
+x18aunionread.olang:8:13: help: read it with 'flags()', write it with 'set_flags(v)'
 compilation failed with 1 error
 === x19macro.olang
 x19macro.olang:5:24: error[X19]: the C import has no olang form of 'stdout'

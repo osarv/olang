@@ -1,0 +1,35 @@
+import "std/io"
+
+# a global given a new Pair each turn, its peers a call's new Vec (`Pair("me" + $i, addresses(3))`): the call's value
+# has a region of its own, a kid of the Pair's, so it goes with the Pair's old value (before, a kid of the program's
+# scope: every turn's Vec kept, 50 MB); and a for-in over a call's new Vec (`for a in addresses(n)`) views storage no
+# text names, so a Vec<String> growth elsewhere (`addrs.Push`) still frees its old buffer
+N I64 = 100000
+
+type Pair struct(me String, peers Vec<String>) {
+    me
+    peers
+}
+
+G mut Pair = Pair("", Vec<String>())
+
+fn addresses(n I64) Vec<String> {
+    out := Vec<String>()
+    for i in range n: out.Push("a" + $i)
+    return out
+}
+
+fn welcome(n I64) I64 {
+    addrs := Vec<String>()
+    for a in addresses(n): addrs.Push("[" + a + "]")
+    return addrs.Len()
+}
+
+fn main() {
+    t := 0
+    for i in range N {
+        G = Pair("me" + $i, addresses(3))
+        t += welcome(i % 7)
+    }
+    io.PutLn($t + " " + $G.me)!
+}

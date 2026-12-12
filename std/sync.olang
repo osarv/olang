@@ -36,7 +36,7 @@ type mutexState<T> struct(value T) {
 # calls f with the guarded value, the lock held for the whole call: f may read and change the value, and every other
 # With waits until f returns
 fn (m mut Mutex<T>&) With(f fn&(v mut T&)) {
-    s := m.s
+    s :~ m.s
     pthread.pthread_mutex_lock(s.lock)
     f(s.v)
     pthread.pthread_mutex_unlock(s.lock)
@@ -45,7 +45,7 @@ fn (m mut Mutex<T>&) With(f fn&(v mut T&)) {
 # the guarded value replaced by f of it, the lock held for the whole call - for a value With cannot hand out by
 # reference, a number say (there are no references to numbers, T24): "m.Update(fn(n) { return n + 1 })"
 fn (m mut Mutex<T>&) Update(f fn&(v T) T) {
-    s := m.s
+    s :~ m.s
     pthread.pthread_mutex_lock(s.lock)
     s.v = f(s.v)
     pthread.pthread_mutex_unlock(s.lock)
@@ -53,7 +53,7 @@ fn (m mut Mutex<T>&) Update(f fn&(v T) T) {
 
 # a copy of the guarded value, read under the lock
 fn (m mut Mutex<T>&) Get() T {
-    s := m.s
+    s :~ m.s
     pthread.pthread_mutex_lock(s.lock)
     v := s.v
     pthread.pthread_mutex_unlock(s.lock)
@@ -62,7 +62,7 @@ fn (m mut Mutex<T>&) Get() T {
 
 # the guarded value replaced by x, under the lock
 fn (m mut Mutex<T>&) Set(x T) {
-    s := m.s
+    s :~ m.s
     pthread.pthread_mutex_lock(s.lock)
     s.v = x
     pthread.pthread_mutex_unlock(s.lock)
@@ -84,7 +84,7 @@ type rwlockState<T> struct(value T) {
 
 # calls f with the guarded value, read-only, the lock held for reading: other readers may run beside it, a writer waits
 fn (l mut RWLock<T>&) Read(f fn&(v T&)) {
-    s := l.s
+    s :~ l.s
     pthread.pthread_rwlock_rdlock(s.lock)
     f(s.v)
     pthread.pthread_rwlock_unlock(s.lock)
@@ -92,7 +92,7 @@ fn (l mut RWLock<T>&) Read(f fn&(v T&)) {
 
 # calls f with the guarded value, writable, the lock held for writing: nothing else holds it meanwhile
 fn (l mut RWLock<T>&) Write(f fn&(v mut T&)) {
-    s := l.s
+    s :~ l.s
     pthread.pthread_rwlock_wrlock(s.lock)
     f(s.v)
     pthread.pthread_rwlock_unlock(s.lock)
@@ -100,7 +100,7 @@ fn (l mut RWLock<T>&) Write(f fn&(v mut T&)) {
 
 # the guarded value replaced by f of it, the lock held for writing
 fn (l mut RWLock<T>&) Update(f fn&(v T) T) {
-    s := l.s
+    s :~ l.s
     pthread.pthread_rwlock_wrlock(s.lock)
     s.v = f(s.v)
     pthread.pthread_rwlock_unlock(s.lock)
@@ -108,7 +108,7 @@ fn (l mut RWLock<T>&) Update(f fn&(v T) T) {
 
 # a copy of the guarded value, read under the lock held for reading
 fn (l mut RWLock<T>&) Get() T {
-    s := l.s
+    s :~ l.s
     pthread.pthread_rwlock_rdlock(s.lock)
     v := s.v
     pthread.pthread_rwlock_unlock(s.lock)
@@ -130,7 +130,7 @@ type onceState struct() {
 }
 
 fn (o mut Once&) Do(f fn&()) {
-    s := o.s
+    s :~ o.s
     if s.done.AtomicLoad() == 1: return
     pthread.pthread_mutex_lock(s.lock)
     if s.done.AtomicLoad() == 0 {
@@ -206,6 +206,53 @@ test "a Mutex guards a collection, and a copy of it is the same lock" {
 
 type Box struct() {
     n I64 = 0
+}
+
+# M19d: a buffer is lengthened where it lies only by the thread whose storage it is; the others copy it, and none reads
+# what another thread may be rewriting - a join folding a finished task's storage while a sibling still grows (-race)
+fn pushMany(m mut Mutex<Vec<I64>>&, from I64) {
+    for i in range 3000 { m.With(fn(l mut Vec<I64>&) { l.Push(from + i) }) }
+}
+
+fn fillOwn(v mut Vec<I64>&, from I64) {
+    for i in range 3000 { v.Push(from + i) }
+}
+
+fn ownVec(n I64, seen mut Box&) {
+    w := Vec<I64>()
+    for i in range n { w.Push(i) }
+    seen.n.AtomicAdd(w.Len() + w[n - 1])
+}
+
+test "a Vec grows from tasks under a Mutex, from tasks it was lent to and in a task's own storage, join after join" {
+    m mut Mutex<Vec<I64>>& = Mutex(Vec<I64>())
+    seen mut Box& = Box()
+    for round in range 4 {
+        a := Vec<I64>()
+        b := Vec<I64>()
+        for i in range 100 {
+            a.Push(i)
+            b.Push(i)
+        }
+        join {
+            spawn pushMany(m, 0)
+            spawn pushMany(m, 100000)
+            spawn fillOwn(a, 1000)
+            spawn fillOwn(b, 2000)
+            spawn ownVec(50000, seen)
+        }
+        a.Push(round)
+        assert a.Len() == 3101 and b.Len() == 3100
+        assert a[99] == 99 and a[100] == 1000 and a[3099] == 3999 and b[3099] == 4999
+    }
+    total mut Box& = Box()
+    m.With(fn(l mut Vec<I64>&) {
+        for x in l { total.n += x }
+        total.n += l.Len() * 1000000000
+    })
+    # four rounds of two tasks each pushing 0..2999 offset by 0 or 100000
+    assert total.n == 24000 * 1000000000 + 4 * (2 * 4498500 + 3000 * 100000)
+    assert seen.n == 4 * (50000 + 49999)
 }
 
 fn readMany(l mut RWLock<counter>&, seen mut Box&) {

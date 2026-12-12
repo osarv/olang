@@ -4,6 +4,7 @@
 # refused while it was one slot every turn reused; since item 17 it is built where the walk is kept, one each turn - read
 # back after a churn
 import "std/io"
+import "std/os"
 
 type walk struct(v Vec<String&>&, i I64 = 0) { v, i }
 
@@ -36,4 +37,5 @@ fn main() {
     s := 0
     for w in ws: s += w.v.Len()
     io.PutLn("sum " + $s + " (15)")!
+    if s != 15: os.Exit(1)
 }

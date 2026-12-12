@@ -44,6 +44,16 @@
 | ok - a false assert after what leaves a function is not reached
 | ok - a true assert is decided wherever it is
 | ok - the evaluator agrees
+=== test tests/assign.olang
+| status 0
+| ok - '~' and ':~' link, 'is' tests one object, at run time and while compiling
+| ok - a link through a field and an element, and a reference unlinked with null
+| ok - '=' through a reference writes what it names, '==' compares contents, ':=' copies - at run time and while compiling
+| ok - '==' through references that may be null: a null equals only a null
+| ok - a write through a reference ends the old value once, and the new one where its holder lets go
+| ok - a write through a reference into a list, read back after an arena churn
+| ok - ':~' of a new value declares a reference to it, held in the block - at run time and while compiling
+| ok - ':~' of a new value with a destructor ends it once, as its block closes
 === test tests/axes.olang
 | status 0
 | ok - Matrix.Slice: rows, columns and the rest
@@ -80,6 +90,9 @@
 | ok - sorted: ten thousand numbers
 | ok - counts: a thousand words into a map
 | ok - the sum of a million numbers, by lanes
+=== test tests/bf16int.olang
+| status 0
+| ok - BF16 to I32, I16, U8 and I64 across a vectorized loop truncate toward zero
 === test tests/builders.olang
 | status 0
 | ok - Color.Gray: makes three equal channels
@@ -95,6 +108,26 @@
 | ok - reflection walks a type's builders
 | ok - the prelude's builders: T.Parse, F64.FromBits, String.FromC
 | ok - the evaluator bakes and decides what the run time computes
+=== test tests/canon.olang
+| status 0
+| ok - an anonymous struct's members, nested once, are the struct's own, where C has them
+| ok - the members around an anonymous union are the struct's own, its bytes C's
+| ok - a struct with anonymous members is as big as C's
+| ok - linux/gpio.h's line attribute has its id and padding
+| ok - an anonymous union's members are read and written by copy, where C has them
+| ok - a union member narrower than its words keeps the bytes around it
+| ok - a named union's members, through a struct's field
+| ok - linux/gpio.h's line attribute takes a debounce period and gives it back
+| ok - the evaluator's union members agree with the run time's
+=== test tests/cfnptr.olang
+| status 0
+| ok - a fresh struct's C function pointers are null, and the struct is laid out as C's
+| ok - C calls the export fns a struct of function pointers holds, and leaves a null one uncalled
+| ok - the program calls the functions C gives back, in a struct and alone
+| ok - a table reached through a pointer to a pointer, as JNI's is, is read out and called through
+=== test tests/cfnptrmod.olang
+| status 0
+| ok - a call through another module's C function pointer, from several call sites
 === test tests/cimport.olang
 | status 0
 | ok - a header's integer, float and text macros are constants
@@ -110,6 +143,15 @@
 | ok - comptime gives constant data
 | ok - comptime for unrolls
 | ok - the evaluator agrees
+=== test tests/condimport.olang
+| status 0
+| ok - M13, B9c: a generic function's instance through an import a decided condition adds
+=== test tests/condimportcycle.olang
+| status 0
+| ok - M13, B9c: a chain through a decided import, inside an import cycle
+=== test tests/condimportx.olang
+| status 0
+| ok - M13, B9c: the decided import is part of the module
 === test tests/condnull.olang
 | status 0
 | ok - all: the null branch arrives as null, the other branch as the array, through every kind of callee
@@ -124,6 +166,20 @@
 | ok - while compiling, as at run time
 | ok - parallel: copies each value of a parallel declaration and assignment
 | ok - captured: copies what a captured value owns, by its Copy
+| ok - a declared Copy copying its own type copies part by part
+=== test tests/cshare.olang
+| status 0
+| ok - a struct two C modules translate alike is one type
+| ok - an opaque C type two C modules declare is one type
+=== test tests/cycleorder.olang
+| status 0
+| ok - M13: a chain through a re-export, its cyclic partner declared first
+=== test tests/cyclepartner.olang
+| status 0
+| ok - M13: a generic function's instance through a cyclic partner's re-export
+=== test tests/cyclepick.olang
+| status 0
+| ok - M13: the re-exported generic
 === test tests/defaultbinds.olang
 | status 0
 | ok - a default left off gives its variable a type
@@ -175,6 +231,9 @@
 | ok - deferPush: hands its by-value parameter on from deferred code, once
 | ok - Viewed: is ended where the storage a view of it is kept in lives
 | ok - seenBy: reads a join block's holder while its task runs, ended after the wait
+=== test tests/elemfields.olang
+| status 0
+| ok - an instance stored into an element is bound where the element's references are
 === test tests/embed.olang
 | status 0
 | ok - E38: embed gives the file's bytes, baked and decided while compiling, read at run time
@@ -230,6 +289,11 @@
 === test tests/factsfailing.olang
 | status 0
 | ok - Checked: a failing way still builds its text, and the error carries it
+=== test tests/feedpart.olang
+| status 0
+| ok - D9i: a local given parts after its copy from a global is stored back with them
+=== test tests/feedpartsave.olang
+| status 0
 === test tests/fieldnarrow.olang
 | status 0
 | ok - a field path narrows by a null test, at depth one and two, and in a call's arguments
@@ -238,6 +302,9 @@
 === test tests/filtered.olang
 | status 0
 | ok - a filtered comprehension's result is an array of its own
+=== test tests/fixedrows.olang
+| status 0
+| ok - rows of a known length stored where rows of a run-time length are held are copied in
 === test tests/fndefaults.olang
 | status 0
 | ok - a call through a value leaves a default off, names it, or gives it
@@ -266,6 +333,7 @@
 | ok - a lambda handing back its argument is a value
 | ok - a result handed back through a value lands where its argument lives
 | ok - text made in a loop, picked through a value and read in the turn
+| ok - a lambda passed as a value builds through a captured helper's field where its referent lives
 | ok - a value of a type whose result is built is unchanged
 === test tests/follow.olang
 | status 0
@@ -277,6 +345,12 @@
 | ok - a twin building where the followed function needs it
 | ok - an adapter keeping what it is handed, followed
 | ok - a global baked and an assert decided through a twin
+=== test tests/freshref.olang
+| status 0
+| ok - a conditional's chosen arm given to a reference
+| ok - a try's call given to a reference
+| ok - a text stored in a field, its region's own
+| ok - a call's result and a try's with a default stored in a field, its region's own
 === test tests/genenums.olang
 | status 0
 | ok - G6b: generic enums - built, matched, compared, rendered - baked, decided while compiling and run
@@ -311,6 +385,11 @@
 | status 0
 | ok - a mutable global starts at the value its initializer gives, and is written as any
 | ok - the evaluator computes the initializer as the run time would
+=== test tests/globalview.olang
+| status 0
+| ok - Font.Sum: a method's local reads a mutable global receiver's array in place
+| ok - Font.SumStamped: a local whose block may write the global is its copy
+| ok - localSum: the same methods on a local receiver
 === test tests/handover.olang
 | status 0
 | ok - inner: hands a view over where the caller only reads it, and copies it where the caller keeps it
@@ -320,13 +399,64 @@
 | ok - cutWith: copies the view an adapter's Call hands back
 | ok - skipSpaces: hands a tail call's view back, and copies one of new text
 | ok - joinedFired: copies a view where a closure an argument holds may write what it views before it is read
+| ok - Take: keeps the copy of a field the body clears before handing it back
 === test tests/handoverglobal.olang
 | status 0
 | ok - mid: a view of a mutable global's storage is copied where a call may write the global before it is read
 | ok - mid: a view of what an immutable global's writable reference names is copied where a call may write it
+=== test tests/heldexact.olang
+| status 0
+| ok - O25g: a writable reference read out of a vector lives where the vector does
 === test tests/heldfields.olang
 | status 0
 | ok - ByBuilder: ends a field a builder's, a fallible call's or a catch default's value made, once, wherever it is held
+=== test tests/imgdec_jpeg.olang
+| status 0
+| ok - jpeg 444b
+| ok - jpeg 444p
+| ok - jpeg 422b
+| ok - jpeg 422p
+| ok - jpeg 420b
+| ok - jpeg 420p
+| ok - jpeg grayb
+| ok - jpeg grayp
+| ok - jpeg 420rst
+| ok - jpeg 420prst
+| ok - jpeg 444opt
+| ok - jpeg 422q20
+| ok - files that are no JPEG, cut, or in a format not read
+| ok - corrupt entropy data does not crash
+=== test tests/imgdec_png.olang
+| status 0
+| ok - png c0d1
+| ok - png c0d2
+| ok - png c0d2i
+| ok - png c0d4
+| ok - png c0d8
+| ok - png c0d8i
+| ok - png c0d16
+| ok - png c2d8
+| ok - png c2d8i
+| ok - png c2d16
+| ok - png c3d1
+| ok - png c3d1i
+| ok - png c3d2
+| ok - png c3d4
+| ok - png c3d4i
+| ok - png c3d8
+| ok - png c3d8i
+| ok - png c4d8
+| ok - png c4d8i
+| ok - png c4d16
+| ok - png c4d16i
+| ok - png c6d8
+| ok - png c6d8i
+| ok - png c6d16
+| ok - png c6d16i
+| ok - damaged files are refused
+| ok - a file that is no PNG, and a cut one
+| ok - a cut file
+| ok - imgdecode picks the decoder by the first bytes
 === test tests/immut.olang
 | status 0
 | ok - an immut value is read, held and replaced whole, never changed
@@ -371,7 +501,18 @@
 | ok - reassigned: keeps the local's storage, which a later assignment writes
 | ok - rows: moves a whole local into what outlives its turn
 | ok - texts: builds text where the result keeps it
+| ok - secondValues: lets go of a local's old value and copies its new one into an element
+| ok - labeledValues: copies a struct holding a Vec of text into an element each turn and reads elements where they stand
+| ok - twoOwners: copies a constructor's instance of two Maps into an element each turn
+| ok - copyReads: reads elements where they stand beside their replacement, and views a by-value argument's copy
+| ok - heldRefs: gives a struct held in place, holding a reference beside its owners, a new instance each turn
+| ok - textsAgain: gives text locals existing text each turn, an element a function's instance, and a Vec references it built
+| ok - copiesAndDefers: builds into a local's own copy of an element holding a reference in the copy's block, beside a defer
 | ok - caseLocals: gives locals an enum case holding a parameter's reference
+| ok - closuresKept: keeps the closure a call made on the turns a function value local takes it, past its turn
+| ok - keptArgs: gives a constructor whose instance is copied a value local's copy and a call's value each turn
+| ok - taskCaptures: keeps tasks' clause defaults made by handlers capturing a Vec of text, past their turn
+| ok - taskDefaults: keeps tasks' clause defaults, built where their results would be, past their turn
 === test tests/keptfacts.olang
 | status 0
 | ok - lent: a local kept by nothing is the frame's, and reads back what was written
@@ -404,6 +545,7 @@
 | ok - E39: Sum<A> works every lane in A - byte products into I32, I8 past its range, BF16 and F16 into F32
 | ok - E39: Sum<A> of byte products at odd depths, every pairing of signedness, agrees with the loop written by hand
 | ok - E39: Sum<A>(n), the grouped total, agrees with the loop written by hand - vpdpbusd's groups of four bytes
+| ok - E39: x += (a * b).Sum<F32>(2) over BF16 is the pair dot - vdpbf16ps's rounding, the same everywhere
 === test tests/literals.olang
 | status 0
 | ok - literals make the type before their bracket
@@ -413,6 +555,37 @@
 | ok - array patterns write the matched value's type
 | ok - a comprehension made into another collection is walked by its FromIter
 | ok - Strict.FromIter: takes a comprehension through the array its elements make
+=== test tests/litmut.olang
+| status 0
+| ok - E19: a Vec and a Map literal of elements holding writable references
+=== test tests/loopref.olang
+| status 0
+| ok - a ViewMut walk's index form writes each struct element, reaching the Vec
+| ok - a mut parameter's elements written by index
+| ok - a walk of an array value names copies
+| ok - numbers are values: the index form writes them
+| ok - a struct holding an array is written by index
+| ok - assigning the copy read later is kept
+| ok - the baked global agrees
+| ok - the index form over a writable walk of rows in place writes them
+| ok - a ViewMut walk's index form writes a Vec's rows
+| ok - rows walked read-only are copies
+| ok - the baked rows global agrees
+=== test tests/loopvals.olang
+| status 0
+| ok - a struct element is a copy over a ViewMut: the index form writes the slot
+| ok - a reference element is the reference: a write through it reaches the referent
+| ok - a write through a held reference to the very slot: the name is the snapshot, the slot changes
+| ok - rows are copies: the index form writes them
+| ok - the baked global agrees
+| ok - an element holding text, written through its own reference: the name keeps what the slot held
+| ok - the self-slot snapshot, baked, agrees
+| ok - a walk's name and a binding holding a reference beside their own storage are copies
+| ok - a struct built from a walk's name, kept or dropped each turn, holds its own copy of the text
+=== test tests/mapmut.olang
+| status 0
+| ok - S9c: a map of values holding writable references, walked read-only and writably
+| ok - S9c: a plain map walks Iter as before
 === test tests/match.olang
 | status 0
 | ok - a value match's clauses give their values after ':', a value running on over lines
@@ -435,6 +608,12 @@
 | ok - constructors and methods take arguments by name
 | ok - a generic's, a reference's and an any's parameters by name
 | ok - arguments are evaluated in the order written
+=== test tests/nestref.olang
+| status 0
+| ok - a reference local names rows held in place
+| ok - a read-only reference, one taken from another and a slice
+| ok - passed on to functions, an instance per length
+| ok - rows of a run-time length keep their own
 === test tests/nll.olang
 | status 0
 | ok - click: walks the parents to the button
@@ -458,6 +637,12 @@
 | ok - Header: reflection gives each field's bits
 | ok - Pub: json writes and reads a packed struct by its fields
 | ok - Header: an array field stored whole, and its copy's lanes
+=== test tests/paramdefaults.olang
+| status 0
+| ok - a default reads the parameters before it
+| ok - an argument a default reads is evaluated once, in order
+| ok - a receiver and a reference parameter read by a default
+| ok - a constructor's default reads the parameters before it
 === test tests/place.olang
 | status 0
 | ok - Place.Here is where it is written
@@ -482,6 +667,10 @@
 === test tests/proven.olang
 | status 0
 | ok - what is not proven stays legal, and runs as written
+=== test tests/pty.olang
+| status 0
+| ok - a pseudo-terminal's slave side writes what its master side reads, the terminal's line ends made CR LF
+| ok - forkpty starts a child on a new terminal, whose output the parent reads
 === test tests/raised.olang
 | status 0
 | ok - an error raised by name is caught by its name and is one error wherever it is raised
@@ -493,7 +682,7 @@
 === test tests/reads.olang
 | status 0
 | ok - walk: reads elements in place where a call shares the statement, and gives the copies' values
-| ok - grow: keeps a copy of an element a later argument changes before the read is used
+| ok - grow: lends the element where a later argument changes it, as an array's a[i] is lent: the change is seen (E31b)
 | ok - kidsOf: reads an element's array in place through a view a local holds
 | ok - copies made in a loop turn are each the element's
 | ok - moved: hands a local to a constructor at its last use, and copies it where it is used again
@@ -1133,6 +1322,7 @@
 | ok - G30: what follows a decided if that leaves is not checked in that instance
 | ok - marker types and match T choose per instantiation
 | ok - G29: an instance's lengths are constants, read as any value
+| ok - G29: an array made from a run-time length taken by value
 | ok - T7d: inline fields whose lengths the compile-time evaluator computes
 | ok - T7d: fixed storage is a value, laid out in place
 | ok - E12, E16a: fixed storage is lent; a slice views part of an array
@@ -1275,6 +1465,8 @@
 | ok - E31b: a mutating call through x[i] is made on the element in place, as the evaluator makes it
 | ok - S4c, E31: a parallel assignment of elements stores through SetAt
 | ok - S1b: a one-line body for every block of statements
+| ok - S4e: writes through a mut reference reach the caller, a repoint read after is kept
+| ok - S4e: a reference parameter repointed at existing storage is a cursor
 | ok - two tasks run concurrently and are joined before the block ends
 | ok - several tasks may be handed the same instance
 | ok - the same instance may be shared read-only by several tasks
@@ -1362,6 +1554,11 @@
 | status 0
 | ok - a text local from a literal starts from the literal every turn, and is written as any array
 | ok - a value text local from a conditional or a match of existing text is a copy
+=== test tests/tile.olang
+| status 0
+| ok - tile.AddDot is tdpbf16ps's arithmetic, bit for bit, here and while compiling
+| ok - tile.AddDot refuses a shape it does not take, and adds nothing for an empty one
+| ok - B10a: TargetHasTileDot, only beside AVX-512
 === test tests/topassert.olang
 | status 0
 | ok - a file whose top-level asserts hold builds and runs
@@ -1384,6 +1581,10 @@
 | status 0
 | ok - unreachable gives way to the values beside it
 | ok - the evaluator agrees
+=== test tests/utf8text.olang
+| status 0
+| ok - a UTF-8 literal is its bytes: Len counts them, equality and joins compare them
+| ok - text renders as its bytes
 === test tests/valueparts.olang
 | status 0
 | ok - a part store copies its value in
@@ -1392,9 +1593,16 @@
 | ok - a whole copy is its own
 | ok - a comprehension's elements are its own
 | ok - a by-value parameter owns its parts
+| ok - a by-value parameter given an element owns its parts
+| ok - a store into an element's part read through At is its own copy
 | ok - a part stored through a parameter outlives the call
 | ok - a clone of an array is its own, its elements' parts too
 | ok - a walk of a Vec reads elements in place only where nothing can write them
+| ok - a walk's name and a match binding grown leave the element and the payload as they were
+| ok - a value stored into a part of x[i] in a loop lives where the collection does
+| ok - a struct of texts pushed with a joined text built in the call
+| ok - a fill whose item holds a reference to text it makes keeps that text where the fill goes
+| ok - x[i] of a Vec is the element in place: lent where a reference is wanted, copied where a value is
 === test tests/variadic.olang
 | status 0
 | ok - D8g: a variadic parameter takes any number of arguments, or an array passed on
@@ -1402,6 +1610,10 @@
 | ok - D8g, T22: a function fits a function type taking the array, or the arguments
 | ok - D8g: arguments evaluated in the order written
 | ok - D8g: a trait's variadic method, through a constraint and an any
+=== test tests/viewdtor.olang
+| status 0
+| ok - a viewed value made by a builder taking an outer reference is destructed as its own function returns
+| ok - a view handed back keeps what it views until the view goes
 === test tests/viewplace.olang
 | status 0
 | ok - firsts: keeps the first character of each turn's text
@@ -1421,6 +1633,10 @@
 | ok - an LRU cache's evicted entry reads null through a weak place outside it
 | ok - an LRU cache whose Map grows: an entry evicted reads null, the newest its entry
 | ok - a node popped from a Vec reads null through a weak place, and its node again once pushed back
+=== test tests/winspawn.olang
+| status 0
+| ok - a console program started from a program with no console runs and its output comes back
+| ok - the Windows runtime starts a console program from a GUI program with CREATE_NO_WINDOW
 === test tests/worker.olang
 | status 0
 | ok - Classify accepts values inside the range
@@ -1488,10 +1704,19 @@
 | ok - Token.After: a deadline fires on the virtual clock
 | ok - a busy task stops when the token is cancelled
 | ok - a deferred Cancel lets a join block's tasks stop, on an error too
+=== test std/chacha.olang
+| status 0
+| ok - Block: RFC 8439 2.3.2's block
+| ok - XorStream: RFC 8439 2.4.2's encryption, and decryption back
+| ok - Mac: RFC 8439 2.5.2's tag
+| ok - Seal: RFC 8439 2.8.2's AEAD; any change, or another key, fails to open
+| ok - HChaCha: draft-irtf-cfrg-xchacha's HChaCha20 vector
+| ok - XSeal: XChaCha20-Poly1305 round trip against a reference, and forgery
 === test std/chan.olang
 | status 0
 | ok - the ring buffer wraps
 | ok - a wait with a token returns what is there, and gives up when the deadline passes
+| ok - RecvUntil: a wait blocks until its deadline, without waking on a timer
 | ok - a closed channel gives what it holds, then fails with CLOSED
 | ok - a channel's capacity is an I64
 | ok - Ready.Select: times out on time.After, on the virtual clock in no time
@@ -1499,6 +1724,9 @@
 | ok - a bounded channel carries values between two tasks
 | ok - Chan: a channel needs nothing but its constructor, on storage used before
 | ok - Cancel wakes a task blocked in a wait
+| ok - RecvUntil: a blocked wait wakes for a Cancel, once, at once
+| ok - RecvUntil: a blocked wait wakes for a Send
+| ok - SendUntil: a send blocked on a full channel wakes for a Recv, a Cancel or its deadline
 | ok - P4: a task cancelled in RecvUntil fails into its join, or takes its own default
 | ok - a channel carries any element type
 | ok - a channel of capacity 0 is a rendezvous
@@ -1519,11 +1747,18 @@
 | ok - Rows read while compiling as at run time
 | ok - Decode: records read as structs by their header's names, written back by Encode
 | ok - Error: an error carries where the text went wrong
+=== test std/curve25519.olang
+| status 0
+| ok - an element times its inverse is one; Pack reduces fully
 === test std/deque.olang
 | status 0
 | ok - a Deque is pushed and popped at both ends
 | ok - a Deque used as a ring wraps and grows in order
 | ok - a Deque of text
+=== test std/ed25519.olang
+| status 0
+| ok - Sign: RFC 8032 7.1's tests 1, 2, 3 and SHA(abc); a changed message, signature or key does not verify
+| ok - Verify: S at or above L, a key not on the curve and a short signature are refused
 === test std/ffi.olang
 | status 0
 | ok - Has finds the C library's functions, and the math library's
@@ -1547,6 +1782,15 @@
 | ok - Flags.Read: a struct's parameters are flags, its key enums their help and short names
 | ok - the help text lists every flag
 | ok - Error: an error names the flag and what it was given
+=== test std/flate.olang
+| status 0
+| ok - round trips at every level
+| ok - round trips through zlib and gzip
+| ok - levels order the sizes, and compressible data gets small
+| ok - stored and empty streams
+| ok - zlib's and gzip's own output (made by Python) is read
+| ok - Adler-32
+| ok - malformed streams fail with their error
 === test std/frame.olang
 | status 0
 | ok - Read: reads CSV records into columns; Csv and Json write them back
@@ -1574,6 +1818,23 @@
 | ok - curl's exit status names the Error
 | ok - what cannot be sent as given is refused before anything runs
 | ok - requests against a local server
+=== test std/http1.olang
+| status 0
+| ok - a request read from bytes, and written back
+| ok - a response read from bytes: by length, chunked, to the close, and none
+| ok - chunked coding: encoded, decoded, and its edge cases
+| ok - malformed heads are refused, long ones too
+| ok - redirects make the next request
+| ok - the server on loopback answers the client
+=== test std/https.olang
+| status 0
+| ok - plain http goes through http1, https dials TLS, other schemes are refused
+=== test std/image.olang
+| status 0
+| ok - the formats are told by their first bytes
+=== test std/imgdecode.olang
+| status 0
+| ok - the format decides the decoder
 === test std/io.olang
 | status 0
 | ok - Write reports a failure from the underlying syscall
@@ -1605,6 +1866,8 @@
 | ok - Reader.All: gives everything left, and the empty text at the end
 | ok - Reader.Available: gives what a read brought, keeps a split character whole, and mixes with Line
 | ok - Reader: reports a read that fails
+=== test std/jpeg.olang
+| status 0
 === test std/json.olang
 | status 0
 | ok - every kind of value, and asking for its parts
@@ -1689,6 +1952,8 @@
 | ok - the compile-time evaluator sorts by fields
 === test std/os.olang
 | status 1
+| ok - SetEnv sets what Env reads, and a program started later sees it
+| ok - Executable names this test program, absolute
 | ok - Run gives a command's exit status
 | ok - ReadFile reads what a command wrote
 | ok - ReadFile reads to the end, whatever the size says
@@ -1719,10 +1984,12 @@
 | ok - what Exec gives back lives where it is put
 | ok - RemoveAll removes a tree, depth first, and never follows a link
 | ok - MkTemp makes a new directory only its user can enter, and names it
+| ok - ExecStatus runs a program on the null device and gives its status, making no file
 | FAIL - Exec without capture leaves the program this one's output and error
 | ok - RunOnStack runs a recursion deeper than a thread's own stack holds, and waits for it
 | ok - a return inside RunOnStack closes the scopes f had open
 | ok - the test before ended with f's scopes closed
+| ok - Process.WaitUntil: blocks until the program ends, the token is cancelled or the deadline passes
 | ok - RunOnStack from tasks builds into the program's scope through each task's own part of it
 === test std/pair.olang
 | status 0
@@ -1738,6 +2005,8 @@
 | ok - data that does not fit is an error
 | ok - Save writes the SVG file
 | ok - the viewer is chosen from the system's facts
+=== test std/png.olang
+| status 0
 === test std/pool.olang
 | status 0
 | ok - Pool.Add: values are added, read and changed through handles
@@ -1777,11 +2046,22 @@
 | ok - a Set holds each value once
 | ok - Set algebra
 | ok - a Set of text
+=== test std/sha1.olang
+| status 0
+| ok - the FIPS 180-4 test vectors
+| ok - the WebSocket handshake accept key (RFC 6455 1.3)
+| ok - Hmac: RFC 2202's test vectors, the data whole or in pieces
+| ok - a Hasher fed in pieces gives the digest of the whole
 === test std/sha256.olang
 | status 0
 | ok - the FIPS 180-4 test vectors
 | ok - Hmac: RFC 4231's test vectors, the data whole or in pieces
 | ok - a Hasher fed in pieces gives the digest of the whole
+=== test std/sha512.olang
+| status 0
+| ok - the FIPS 180-4 test vectors
+| ok - a Hasher fed in pieces gives the digest of the whole
+| ok - Hmac: RFC 4231's test vectors, the data whole or in pieces
 === test std/stats.olang
 | status 0
 | ok - Sum, Mean, Variance and StdDev
@@ -1790,13 +2070,19 @@
 | ok - Min, Max and Histogram
 | ok - Bins: counts the values in bins of equal width from the least to the greatest
 | ok - the statistics computed while compiling equal the run time's
+=== test std/subtle.olang
+| status 0
+| ok - Equal and IsZero
 === test std/sync.olang
 | status 0
 | ok - a Mutex keeps every task's increments
 | ok - With hands the guarded struct over by reference
 | ok - a Mutex guards a collection, and a copy of it is the same lock
+| ok - a Vec grows from tasks under a Mutex, from tasks it was lent to and in a task's own storage, join after join
 | ok - an RWLock lets readers share it and a writer have it alone
 | ok - Once runs its callback once, whoever asks first
+=== test std/tile.olang
+| status 0
 === test std/time.olang
 | status 0
 | ok - the monotonic clock never goes back, and measures what passes
@@ -1807,14 +2093,49 @@
 | ok - dates are written as RFC 3339 and read back
 | ok - Parse refuses what is not a date
 | ok - Error: Syntax carries the offset where the text stopped being a date
+| ok - the local offset follows the TZ environment, daylight saving time included
 === test std/tls.olang
 | status 0
 | ok - a session to a server whose certificate is trusted and names the host carries bytes both ways
 | ok - a session to a port nothing listens at fails with the TCP error
+| ok - a handshake with a server that never answers ends after HandshakeMs
+=== test std/url.olang
+| status 0
+| ok - Url.Parse: a URL's parts, and written back as they came
+| ok - Url.Parse: malformed URLs are refused, naming the text
+| ok - percent-encoding: paths and query components
+| ok - query strings to and from name/value pairs
+| ok - Url.Resolve: RFC 3986 5.4: the normal and abnormal examples
 === test std/utf8.olang
 | status 0
 | ok - code points are written and read back
 | ok - what is not UTF-8 is refused, and walked as replacement characters
+=== test std/uuid.olang
+| status 0
+| ok - parse and format round trip, with a known vector
+| ok - parsing is strict
+| ok - version 4 is random with its version and variant bits
+| ok - version 7 sorts by time
+=== test std/wav.olang
+| status 0
+| ok - 16-bit PCM and 32-bit float round trip
+| ok - clipping, and a mono mixdown
+| ok - 8, 24 and 32-bit integers, 64-bit float, with a chunk skipped
+| ok - WAVE_FORMAT_EXTENSIBLE holding PCM and float
+| ok - a file made by Python's wave module
+| ok - a data chunk longer than the file gives the whole frames there are
+| ok - malformed and unsupported inputs
+| ok - files round trip
+=== test std/x25519.olang
+| status 0
+| ok - X25519: RFC 7748 5.2's vectors and its iterated one (1000 times)
+| ok - Public: RFC 7748 6.1: Alice and Bob reach the same secret
+| ok - Shared: an all-zero public key (small order) is refused
+=== test std/zip.olang
+| status 0
+| ok - an archive made by Python's zipfile is read
+| ok - write then read, deflated and stored entries
+| ok - damaged archives fail with their error
 === test std/zmtp.olang
 | status 0
 | ok - Socket: a DEALER and a ROUTER exchange messages of several frames, short and long
@@ -1831,6 +2152,9 @@
 | ok - Chunks cuts an array into consecutive pieces, the last holding what is left
 | ok - a size computed while running is a ChunkSize, refused below one
 | ok - Argsort: the order that sorts, stable; running sums; even spacing; ranges by a step
+| ok - Join of owned and borrowed texts, from a literal, a Vec and through parameters
+| ok - Permutations gives each arrangement once, in lexicographic order, leaving the array sorted
+| ok - Permutations evaluated while compiling as at run time
 | ok - tasks each write their own piece of an array, read back after the join
 === test std/prelude/tests/columns.olang
 | status 0
@@ -1941,6 +2265,7 @@
 | ok - Float Parse names what was wrong
 | ok - Bool.Parse reads true and false exactly
 | ok - the F8 types parse as the float they round
+| ok - FindByte finds the first occurrence at any position, evaluated while compiling as at run time
 === test std/prelude/tests/vec.olang
 | status 0
 | ok - Vec: Push, indexing, Insert, TakeAt, RemoveAt, SwapTake, SwapRemove, Sort, Pop, Truncate, a copy - while compiling and at run time
@@ -2243,6 +2568,12 @@
 | Array<I64>[10, 20, 30]
 === run condvaluesame.olang
 | status 0
+=== run condviewloop.olang
+| status 0
+| flat
+=== run constrelit.olang
+| status 0
+| 27
 === run ctorlambdafield.olang
 | status 0
 | 7
@@ -2276,6 +2607,8 @@
 | status 0
 | 42
 === run d16dcomposeshort.olang
+| status 0
+=== run d16dfieldscope.olang
 | status 0
 === run d16dlambdaown.olang
 | status 0
@@ -2348,7 +2681,11 @@
 | status 0
 === run d9hheldwrite.olang
 | status 0
+=== run d9hstillret.olang
+| status 0
 === run d9htryview.olang
+| status 0
+=== run d9hwalkctorfree.olang
 | status 0
 === run deeparray.olang
 | status 0
@@ -2459,6 +2796,9 @@
 === run e35bangrun.olang
 | status 0
 | half of 8 is 4
+=== run elemcopyflat.olang
+| status 0
+| flat
 === run enumcomma.olang
 | status 0
 === run errcomma.olang
@@ -2470,6 +2810,30 @@
 === run externruntime2.olang
 | status 0
 === run fieldcomma.olang
+| status 0
+=== run fieldscopectx.olang
+| status 0
+=== run fieldscopedtor.olang
+| status 0
+=== run fieldscopeelem.olang
+| status 0
+=== run fieldscopeflat.olang
+| status 0
+| flat
+=== run fieldscopegeneric.olang
+| status 0
+=== run fieldscopelambda.olang
+| status 0
+=== run fieldscopelookup.olang
+| status 0
+=== run fieldscopepart.olang
+| status 0
+=== run fieldscopepin.olang
+| status 0
+| flat
+=== run fieldscoperepoint.olang
+| status 0
+=== run fieldscopereturn.olang
 | status 0
 === run g10drun.olang
 | status 0
@@ -2496,12 +2860,13 @@
 === run globalvaluecopy.olang
 | status 0
 | 1-title-built-at-run-time
-=== run isname.olang
-| status 0
 === run joinflat.olang
 | status 0
 === run joinwritesafter.olang
 | status 0
+=== run keepsfree.olang
+| status 0
+| 8 1
 === run keywordfield.olang
 | status 0
 | returns 10 keeps 6 pure true any 5
@@ -2517,6 +2882,10 @@
 | 6
 === run l18cgroupok.olang
 | status 0
+=== run l1utf8run.olang
+| status 0
+| hej på dig
+| räksmörgås 13
 === run l9afields.olang
 | status 0
 === run l9aowntake.olang
@@ -2529,6 +2898,9 @@
 | status 0
 === run m19g20allowed.olang
 | status 0
+=== run m19gcaptureread.olang
+| status 0
+| 3 2
 === run m19gfnpure.olang
 | status 0
 === run m19grefok.olang
@@ -2676,6 +3048,9 @@
 === run o17ownturnstruct.olang
 | status 0
 | recs 12345 (12345) arrays 30 (30)
+=== run o17ownturntext.olang
+| status 0
+| [1-11][2-22][3-33][4-44][5-55]
 === run o17ownturnvec.olang
 | status 0
 | vec lens and lasts 25 (25)
@@ -2916,6 +3291,9 @@
 | status 0
 === run o4bvalueparamgeneric.olang
 | status 0
+=== run o8dcondconst.olang
+| status 0
+| 10
 === run o8dfeed.olang
 | status 0
 | 6555 n33 87 29
@@ -2924,6 +3302,11 @@
 === run o8dglobal.olang
 | status 0
 | 3007 450 126 1378
+=== run o8dhandlecall.olang
+| status 0
+=== run o8dhandlegiven.olang
+| status 0
+| 15.5
 === run o8dmapkeyfree.olang
 | status 0
 === run o8dmapkeyfreesan.olang
@@ -2948,8 +3331,20 @@
 | status 0
 === run o8etree.olang
 | status 0
+=== run o8fbufview.olang
+| status 0
+=== run o8fmovedcopy.olang
+| status 0
 === run opfallible.olang
 | status 0
+=== run ownerfieldsjoin.olang
+| status 0
+| 807 50 50
+=== run ownerfieldsjoin2.olang
+| status 0
+| 553820
+| 30275092893
+| flat
 === run p1gtargetscope.olang
 | status 0
 === run p1gtargetsnarrow.olang
@@ -3272,6 +3667,12 @@
 === run s3busy.olang
 | status 0
 | 1 5 1
+=== run s4fdefinefresh.olang
+| status 0
+=== run s4flinkfresh.olang
+| status 0
+=== run s4fwritethrough.olang
+| status 0
 === run s5atbuilds.olang
 | status 0
 === run s5callresultfield.olang
@@ -3767,6 +4168,8 @@
 | status 0
 === run typeargsassign.olang
 | status 0
+=== run uniquepushlate.olang
+| status 0
 === run vec03copy.olang
 | status 0
 | 2
@@ -3856,6 +4259,9 @@
 | 20/190
 === run x10handles.olang
 | status 0
+=== run x13acookie.olang
+| status 0
+| written 13
 === run x13qsort.olang
 | status 0
 === run x17header.olang

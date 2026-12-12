@@ -153,16 +153,6 @@ lowerdump: build/compiler_tools_lowerdump
 	build/compiler_tools_lowerdump $(LOWER_CASES) > build/lowerdump.cases.txt
 	grep '^== total' build/lowerdump.txt build/lowerdump.cases.txt
 
-# M9's acceptance, measured: each program of the corpus and std's tests built by the self-hosted pipeline (load, names,
-# check, the scope pass, lower, emit - compiler/tools/emitdump.olang), compiled by clang with the port's runtime, run,
-# and compared test by test with stage 0's run as compiler/goldens/run.txt stores it (compiler/tools/emitdiff.olang; the
-# rows in build/emitdiff.txt, not in verify until it is required)
-build/compiler_tools_emitdump: $(OLANG) $(wildcard compiler/*.olang) compiler/tools/emitdump.olang
-	$(OLANG) build compiler/tools/emitdump.olang
-emitdiff: build/compiler_tools_emitdump build/compiler_tools_emitdiff
-	build/compiler_tools_emitdiff -v > build/emitdiff.txt
-	grep '^== total' build/emitdiff.txt
-
 # B3e, in the suite: the evaluator held to the built programs - each file of tests of the corpus and std run by
 # "OLANG_EVALUATE=1 olang test" (interp@FILE), the checks' run cases by "OLANG_EVALUATE=1 olang FILE" in four parts (interp@casesK), each
 # compared with the built run compiler/goldens/run.txt stores (compiler/tools/evaldiff.olang, which lists by name the
@@ -181,7 +171,7 @@ evaldiff: build/compiler_tools_evaldiff
 	$(OLANG_ENV) build/compiler_tools_evaldiff -v > build/evaldiff.txt; grep '^== total' build/evaldiff.txt
 
 # captures compiler/goldens/run.txt again from $(GOLD_OLANG) - stage 0's runs of the corpus's and std's tests and of
-# the checks' run cases, which emitdiff and evaldiff hold the port to - after a test or a run case is added or changes
+# the checks' run cases, which evaldiff holds the evaluator to - after a test or a run case is added or changes
 # what it prints (minutes)
 rungold: $(GOLD_OLANG) build/compiler_tools_rungold
 	build/compiler_tools_rungold $(GOLD_OLANG)
@@ -479,6 +469,109 @@ $(filter-out cross@checks/checks.olang,$(CROSS_RUNS)): cross@%: FORCE
 cross@checks/checks.olang: FORCE
 	@CHECKS_TARGET=$(CROSS_TARGET) $(OLANG_ENV) $(OLANG) test checks/checks.olang || echo "checks ($(CROSS_TARGET))" >> build/failed.txt
 
+# B12e: the same tests built for Android (ANDROID_TARGET) with the Android NDK (ANDROID_NDK_HOME, or ANDROID_NDK_ROOT),
+# linked statically and run through qemu-aarch64; skipped, saying so, where neither names the NDK. ANDROID_SKIP leaves out
+# what the emulator cannot run as a phone would: std/os's (a failed exec reported as a child exiting 127, as for cross),
+# std/net's (bionic resolves names through the system's netd, not here), std/ffi's and std/tls's (no libffi or OpenSSL
+# in the NDK). docs/android.md
+ANDROID_TARGET ?= aarch64-linux-android
+ANDROID_SKIP ?= std/os.olang std/net.olang std/ffi.olang std/tls.olang
+ANDROID_TESTS = $(filter-out $(ANDROID_SKIP),$(CROSS_TESTS) $(CROSS_SKIP))
+ANDROID_RUNS = $(addprefix android@,$(ANDROID_TESTS))
+android-test: $(OLANG)
+	@if [ -z "$$ANDROID_NDK_HOME$$ANDROID_NDK_ROOT" ]; then \
+		echo "android-test: skipped - set ANDROID_NDK_HOME to the Android NDK's directory (docs/android.md)"; exit 0; fi; \
+	rm -f build/failed.txt; \
+	$(MAKE) --no-print-directory -k -j$(PARALLEL) -Otarget $(ANDROID_RUNS) && [ ! -s build/failed.txt ] || $(FAILED); \
+	echo "android-test: every test passed on $(ANDROID_TARGET)"
+$(ANDROID_RUNS): android@%: FORCE
+	@$(OLANG_ENV) $(OLANG) test -target $(ANDROID_TARGET) $* || echo "$* ($(ANDROID_TARGET))" >> build/failed.txt
+
+# B12f: the same tests built for Windows (WINDOWS_TARGET) with mingw-w64 and run under Wine; skipped, saying so,
+# where Wine or mingw-w64 is missing (docs/windows.md). WINDOWS_SKIP leaves out what has no Windows form: std/os's own
+# tests (they run sh, printf and the like, and /dev/ptmx), std/time's (POSIX TZ names), std/prop (fork
+# and wait), std/ffi (no libffi for Windows here), and tests/canon (linux/gpio.h),
+# tests/pty (pty.h) and tests/cimport (mingw-w64's snprintf is an inline function taking a variable number of arguments)
+WINDOWS_TARGET ?= x86_64-windows
+WINDOWS_SKIP ?= std/os.olang std/time.olang std/prop.olang std/ffi.olang \
+	tests/canon.olang tests/pty.olang tests/cimport.olang
+WINDOWS_TESTS = $(filter-out $(WINDOWS_SKIP),$(CROSS_TESTS) $(CROSS_SKIP))
+WINDOWS_RUNS = $(addprefix windows@,$(WINDOWS_TESTS))
+OLANG_WINE = $$(command -v wine64 || command -v wine || echo /usr/lib/wine/wine64)
+windows-test: $(OLANG)
+	@if [ ! -d /usr/x86_64-w64-mingw32 ] || [ ! -x "$(OLANG_WINE)" ]; then \
+		echo "windows-test: skipped - install mingw-w64 and wine64 (docs/windows.md)"; exit 0; fi; \
+	rm -f build/failed.txt; \
+	$(MAKE) --no-print-directory -k -j$(PARALLEL) -Otarget $(WINDOWS_RUNS) && [ ! -s build/failed.txt ] || $(FAILED); \
+	echo "windows-test: every test passed on $(WINDOWS_TARGET)"
+$(WINDOWS_RUNS): windows@%: FORCE
+	@$(OLANG_ENV) $(OLANG) test -target $(WINDOWS_TARGET) $* || echo "$* ($(WINDOWS_TARGET))" >> build/failed.txt
+
+# B12f: the same tests built for Windows and not run (OLANG_EMULATOR is `true`), for a machine with mingw-w64 and no
+# Wine - every module they import, std/os among them, compiled and linked for Windows; .github/workflows/cross.yml
+# runs it on every pull request that changes the compiler or std
+WINDOWS_BUILDS = $(addprefix windowsbuild@,$(WINDOWS_TESTS))
+windows-build: $(OLANG)
+	@if [ ! -d /usr/x86_64-w64-mingw32 ]; then echo "windows-build: skipped - install mingw-w64 (docs/windows.md)"; exit 0; fi; \
+	rm -f build/failed.txt; \
+	$(MAKE) --no-print-directory -k -j$(PARALLEL) -Otarget $(WINDOWS_BUILDS) && [ ! -s build/failed.txt ] || $(FAILED); \
+	echo "windows-build: every test built for $(WINDOWS_TARGET)"
+$(WINDOWS_BUILDS): windowsbuild@%: FORCE
+	@OLANG_EMULATOR=true $(OLANG_ENV) $(OLANG) test -target $(WINDOWS_TARGET) $* > /dev/null || \
+		echo "$* ($(WINDOWS_TARGET))" >> build/failed.txt
+
+# B12g: the same tests built for macOS on Apple silicon (MACOS_TARGET) - off a Mac, against the macOS SDK OLANG_SYSROOT
+# names, with clang 19 or later (OLANG_CLANG) - into build/macos/FILE/, one directory per file, to be run on a Mac
+# (.github/workflows/macos.yml runs them on GitHub's M1 runner); skipped, saying so, where no SDK is named
+# (docs/macos.md). MACOS_SKIP leaves out what has no macOS form yet: std/ffi (no libffi in the SDK), std/tls and std/https (OpenSSL), tests/pty (openpty is util.h's there), tests/canon (Linux GPIO)
+MACOS_TARGET ?= aarch64-macos
+MACOS_SKIP ?= std/ffi.olang std/tls.olang std/https.olang tests/pty.olang tests/canon.olang
+MACOS_TESTS = $(filter-out $(MACOS_SKIP),$(CROSS_TESTS) $(CROSS_SKIP))
+MACOS_BUILDS = $(addprefix macos@,$(MACOS_TESTS))
+macos-build: $(OLANG)
+	@if [ -z "$$OLANG_SYSROOT" ] && ! command -v xcrun > /dev/null; then \
+		echo "macos-build: skipped - set OLANG_SYSROOT to a macOS SDK (docs/macos.md)"; exit 0; fi; \
+	rm -rf build/macos build/failed.txt; \
+	$(MAKE) --no-print-directory -k -j$(PARALLEL) -Otarget $(MACOS_BUILDS) && [ ! -s build/failed.txt ] || $(FAILED); \
+	echo "macos-build: every test built for $(MACOS_TARGET) into build/macos - run each on a Mac"
+$(MACOS_BUILDS): macos@%: FORCE
+	@OLANG_EMULATOR="install -D -t build/macos/$(subst /,_,$*)" $(OLANG_ENV) $(OLANG) test -target $(MACOS_TARGET) $* || \
+		echo "$* ($(MACOS_TARGET))" >> build/failed.txt
+
+# B12f: the Windows desktop example (examples/windows) as build/windows/window.exe, and its own check - a window, an
+# OpenGL frame read back and a clipboard round trip - run under Wine on a virtual X display (xvfb-run) where there is one
+windows-example: $(OLANG)
+	@mkdir -p build/windows
+	$(OLANG) build -target $(WINDOWS_TARGET) -output build/windows/window.exe examples/windows/window.olang
+	@if command -v xvfb-run > /dev/null; then WINEDEBUG=-all xvfb-run -a "$(OLANG_WINE)" build/windows/window.exe -check; \
+		else echo "windows-example: built; not run - install xvfb to run its check here"; fi
+
+# B12e: the sample Android app (examples/android, docs/android.md) as build/android/olang-sample.apk: native.olang built
+# as libnative.so, the NativeActivity's code, and probe.olang as libprobe.so, a program the app runs; the manifest linked
+# against ANDROID_JAR by aapt2, the libraries added (lib/arm64-v8a, every entry's time fixed so the bytes are the same
+# each time), aligned by zipalign and signed by apksigner with the committed debug key - so two builds of one checkout
+# give the same APK. ANDROID_BUILD_TOOLS is the build-tools directory (aapt2, zipalign, apksigner), ANDROID_JAR a
+# platform's android.jar; under ANDROID_HOME, the SDK's own places
+ANDROID_BUILD_TOOLS ?= $(ANDROID_HOME)/build-tools/36.1.0
+ANDROID_JAR ?= $(ANDROID_HOME)/platforms/android-36/android.jar
+APK_DIR = build/android
+android-apk: $(OLANG)
+	@if [ -z "$$ANDROID_NDK_HOME$$ANDROID_NDK_ROOT" ] || [ ! -x "$(ANDROID_BUILD_TOOLS)/aapt2" ] || [ ! -f "$(ANDROID_JAR)" ]; then \
+		echo "android-apk: skipped - set ANDROID_NDK_HOME, ANDROID_BUILD_TOOLS and ANDROID_JAR (or ANDROID_HOME) (docs/android.md)"; exit 0; fi; \
+	set -e; rm -rf $(APK_DIR)/stage $(APK_DIR)/*.apk; mkdir -p $(APK_DIR)/stage/lib/arm64-v8a; \
+	$(OLANG) build -library -target $(ANDROID_TARGET) -output $(APK_DIR)/libnative.so examples/android/native.olang; \
+	$(OLANG) build -target $(ANDROID_TARGET) -output $(APK_DIR)/libprobe.so examples/android/probe.olang; \
+	cp $(APK_DIR)/libnative.so $(APK_DIR)/libprobe.so $(APK_DIR)/stage/lib/arm64-v8a/; \
+	"$(ANDROID_BUILD_TOOLS)/aapt2" link -o $(APK_DIR)/unaligned.apk -I "$(ANDROID_JAR)" --manifest examples/android/AndroidManifest.xml; \
+	touch -h -t 198001010000 $(APK_DIR)/stage/lib $(APK_DIR)/stage/lib/arm64-v8a $(APK_DIR)/stage/lib/arm64-v8a/*; \
+	cd $(APK_DIR)/stage && TZ=UTC zip -q -X -D -r ../unaligned.apk lib && cd $(CURDIR); \
+	"$(ANDROID_BUILD_TOOLS)/zipalign" -P 16 -f 4 $(APK_DIR)/unaligned.apk $(APK_DIR)/aligned.apk; \
+	"$(ANDROID_BUILD_TOOLS)/apksigner" sign --ks examples/android/debug.keystore --ks-pass pass:android \
+		--key-pass pass:android --ks-key-alias olangdebug --out $(APK_DIR)/olang-sample.apk $(APK_DIR)/aligned.apk; \
+	"$(ANDROID_BUILD_TOOLS)/apksigner" verify $(APK_DIR)/olang-sample.apk; \
+	rm -f $(APK_DIR)/unaligned.apk $(APK_DIR)/aligned.apk $(APK_DIR)/olang-sample.apk.idsig; \
+	echo "android-apk: built $(APK_DIR)/olang-sample.apk (adb install $(APK_DIR)/olang-sample.apk)"
+
 # B12d: a release - build/release/olang-VERSION-ARCH-linux.tar.xz, VERSION as git describes this checkout. It holds
 # the compiler built for the architecture's baseline (bin/olang, so it runs on every machine of it, whatever this one
 # has), std/, SPEC.md (for "olang explain RULE"), editors/, tools/ (for "olang fix"), docs/install.md as its README, and
@@ -665,4 +758,4 @@ uninstall:
 	echo "uninstall: done (left as they are: ~/.cache/olang, a Jupyter kernel spec, builds' build/ directories)"
 
 # FORCE stands in for .PHONY on the test@FILE pattern targets, whose names are no files either
-.PHONY: consistency dumptool all build prereq install install-editors uninstall bootstrap boot fixedpoint seedrun runner test suite quick quickolang usertest verify checkir tokdiff astdiff fmtdiff namesdiff layoutdiff drvdiff drvgold rungold tokgold astgold modgold lowerdump emitdiff evaldiff layoutgold modgraph diaggold race fuzz scopesan scopefuzz editfuzz editfuzzcheck clean
+.PHONY: consistency dumptool all build android-test android-apk windows-test windows-build windows-example macos-build prereq install install-editors uninstall bootstrap boot fixedpoint seedrun runner test suite quick quickolang usertest verify checkir tokdiff astdiff fmtdiff namesdiff layoutdiff drvdiff drvgold rungold tokgold astgold modgold lowerdump evaldiff layoutgold modgraph diaggold race fuzz scopesan scopefuzz editfuzz editfuzzcheck clean
