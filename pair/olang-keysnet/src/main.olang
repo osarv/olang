@@ -1,0 +1,23 @@
+import "std/sha256"
+import "std/chacha"
+import "std/x25519"
+import "std/ed25519"
+import "std/tls"
+import "std/http"
+import "std/http1"
+import "std/https"
+import "std/net"
+
+fn Main(args Array<String&>&) I64 {
+    k := Array<U8>(32)
+    n := Array<U8>(16)
+    h := sha256.Hex(k)
+    c := chacha.HChaCha(k, n)
+    p := x25519.Public(k)
+    e := ed25519.Public(k)
+    ok := http1.Redirects(301)
+    r := try http.Response.Get("http://localhost/") catch http.Error { return 1 }
+    s := try https.Get("https://localhost/") catch default http1.Response()
+    d := try tls.Conn.Dial("localhost", 443) catch tls.Error { return 1 } catch net.Error { return 1 }
+    return I64(h.Len() + c.Len() + p.Len() + e.Len() + r.Status + s.Status + I64(d.Fd())) if ok else 0
+}
