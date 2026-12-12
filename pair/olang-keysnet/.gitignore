@@ -1,2 +1,3 @@
-.eldprov/run/
-.eldprov/private/
+.votum/run/
+.votum/private/
+build/
