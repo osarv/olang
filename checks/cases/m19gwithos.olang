@@ -1,6 +1,6 @@
 # check: fail error[M19g]: 'ob' holds a view of 'v' taken before 'v' may have grown
 # M19g in a program importing std/os: its Windows and macOS externs are unknown names in a Linux build, said in a branch
-# never taken and never reported - they left every such program's views unjudged (Eldprov's adversarial round 2,
+# never taken and never reported - they left every such program's views unjudged (Votum's adversarial round 2,
 # weakgrow: weak references into a Vec read after it grew)
 import "std/io"
 import "std/os"

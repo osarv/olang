@@ -6583,7 +6583,7 @@ fn (ln mut lowering&) vecIndexCheck(c typed.Call&, args mir.Range, fty types.Typ
     if nf < 0: return
     recv := ln.local(ln.F.Ops[I64(args.At)], ps[0], sp)
     # (the count read into a local of its own and the test signed, `0 <= i` then `i < n`: as an index test reads,
-    # so a checker of the program's tests - Eldprov's eldcheck - follows it as it follows one)
+    # so a checker of the program's tests - Votum's votumcheck - follows it as it follows one)
     n := ln.local(mir.Operand.Copy(ln.mk(ln.with(ln.with(pl(mir.Base.Local(recv)), mir.Proj.Deref), mir.Proj.Field(nf)))), mir.I64T, sp)
     ln.bounds(ln.asI64(ln.F.Ops[I64(args.At) + 1], ps[1], sp), mir.Operand.Copy(mir.Lvalue.L(n)), false, typed.Check.Abort, mir.ExitKind.IndexBounds, sp)
 }

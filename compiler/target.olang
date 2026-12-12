@@ -401,7 +401,7 @@ fn Target.ResolveOn(spec String&, clang String&, interpreting Bool, hostOs Strin
         if hostOs == "windows": t.Os ~ "windows" # B12f: a CPU of this Windows machine, or native
     }
     t.Arch ~ $Archs[ai]
-    # this machine is Linux, a Mac (B12g) or Windows (B12f, where olang's own programs run: Eldprov's analyzer reads
+    # this machine is Linux, a Mac (B12g) or Windows (B12f, where olang's own programs run: Votum's analyzer reads
     # olang there); every other system's programs are another machine's
     t.Foreign = Archs[ai] != hostArch or t.Os != hostOs or (hostOs != "linux" and hostOs != "macos" and hostOs != "windows")
     # B12g: the macOS SDK every build for macOS compiles and links against

@@ -4,7 +4,7 @@
 # value of its own after (`out.OpenP = c.Open` copies into a region made inside the result's) - settled where main
 # builds v and released as v is given a second value as a whole: the region its anchors name together
 # (__olang_region_join), never the first anchor's alone. Settling by OpenP's region moved that one out and released
-# the region Open's rows were in before run read them (Eldprov olmem, found 2026-12-06: a segfault, -sanitize "use
+# the region Open's rows were in before run read them (Votum olmem, found 2026-12-06: a segfault, -sanitize "use
 # after scope closed")
 import "std/os"
 
