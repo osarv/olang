@@ -1,4 +1,4 @@
-# net - TCP and UDP sockets, blocking, over the C library's socket headers imported (§11 X17) as io and os are.
+# net - TCP, unix domain and UDP sockets, blocking, over the C library's socket headers imported (§11 X17) as io and os are.
 # A server listens, accepts each connection and serves it - one task per connection is the shape (spawn's threads are
 # 1:1, P1e); a client dials. IPv4 and IPv6 alike: an IP is either, an Addr is an IP and a port, written as
 # "127.0.0.1:8080" or "[::1]:8080". Every failure is a net.Error naming why. There is no async I/O. A name is resolved by
@@ -72,6 +72,13 @@ if TargetOs == "windows" {
 
     # the class (X6's, as __olang_err() gives it) of the socket call that just failed: what WSAGetLastError says
     fn sockErr() I32 { return wsaClass(WSAGetLastError()) }
+
+    # unix sockets are not offered on Windows (ListenUnix and DialUnix fail with Failed)
+    fn sysIsSocket(path String&) Bool { return false }
+    fn sysUnlink(path String&) Bool { return false }
+    fn sysMode(path String&) U32 { return 0 }
+    fn sysUmask(mask U32) U32 { return 0 }
+    fn sysRestoreUmask(mask U32) { }
 
     fn closeSock(fd I32) { closesocket(U64(fd)) }
 
@@ -149,8 +156,29 @@ if TargetOs == "windows" {
     import sock "sys/socket.h"
     import netdb "netdb.h"
     import cpoll "poll.h"
+    import cstat "sys/stat.h"
 
     fn sockErr() I32 { return __olang_err() }
+
+    # unix sockets: the file at path is a socket (lstat's S_IFMT is S_IFSOCK), removed, and the mask files are made under
+    fn sysIsSocket(path String&) Bool {
+        st := cstat.stat_t()
+        return cstat.lstat(path.ToC(), st) == 0 and (U32(st.st_mode) & 0xF000) == 0xC000
+    }
+    fn sysUnlink(path String&) Bool { return unistd.unlink(path.ToC()) == 0 }
+    fn sysMode(path String&) U32 {
+        st := cstat.stat_t()
+        if cstat.lstat(path.ToC(), st) != 0: return 0
+        return U32(st.st_mode) & 0x1FF
+    }
+    # mode_t is 16 bits on macOS, 32 elsewhere
+    if TargetOs == "macos" {
+        fn sysUmask(mask U32) U32 { return U32(cstat.umask(U16(mask))) }
+        fn sysRestoreUmask(mask U32) { cstat.umask(U16(mask)) }
+    } else {
+        fn sysUmask(mask U32) U32 { return U32(cstat.umask(mask)) }
+        fn sysRestoreUmask(mask U32) { cstat.umask(mask) }
+    }
 
 
     fn closeSock(fd I32) { unistd.close(fd) }
@@ -256,6 +284,7 @@ if TargetOs == "macos" {
 
 extern { fn __olang_err() I32 }
 
+afUnix I32 = 1
 afInet I32 = 2
 # B12g: macOS's numbers are BSD's - Windows' where Winsock took them from BSD
 bsd := TargetOs == "windows" or TargetOs == "macos"
@@ -763,6 +792,91 @@ fn (c Conn&) SetTimeout(d time.Duration) { sysTimeout(c.fd, d, true) }
 fn (c Conn&) Local() Addr ? Error { return try Addr.nameOf(c.fd, false) }
 fn (c Conn&) Remote() Addr ? Error { return try Addr.nameOf(c.fd, true) }
 
+# ---- unix domain sockets ----
+
+# the longest path a socket file can have (macOS's sockaddr_un holds 104 bytes, Linux's 108)
+unixPathMax I64 = 103
+
+# a C sockaddr_un for path: the family as sockaddr writes it, then the path and its end byte. Address where the path is
+# empty, holds a zero byte or is too long
+fn sockaddrUnix(path String&) Array<U8> ? Error.Address {
+    if path.Len() == 0 or path.Len() > unixPathMax: error Error.Address(path)
+    sa := Array<U8>(110)
+    sa[0] = U8(afUnix & 0xFF)
+    if TargetOs == "macos" {
+        sa[0] = U8(sa.Len())
+        sa[1] = U8(afUnix)
+    }
+    for i in range path.Len() {
+        if path[i] == 0: error Error.Address(path)
+        sa[2 + i] = path[i]
+    }
+    return sa
+}
+
+fn openUnix() I32 ? Error {
+    if TargetOs == "windows": error Error.Failed
+    fd := sysSocket(afUnix, sockStream)
+    if fd < 0: try raise(sockErr())
+    return fd
+}
+
+# whether a listener answers at path: a dial that is not refused
+fn unixLive(path String&) Bool {
+    sa := try sockaddrUnix(path) catch { return false }
+    fd := try openUnix() catch { return false }
+    ok := sysConnect(fd, sa) == 0
+    closeSock(fd)
+    return ok
+}
+
+# a socket listening at the file path (a filesystem unix socket, no network port), which only its owner can reach (mode
+# 0600). A live listener is found by dialing it, a connection that closes at once. A socket file left by a listener that is gone is replaced; one a listener still answers at, or any file that
+# is no socket, is InUse and left alone. The file stays when the Listener closes: RemoveUnix deletes it. Address for a path that
+# is empty, has a zero byte or is longer than 103 bytes; Failed on Windows, which has none
+fn Listener.ListenUnix(path String&, backlog I32 = 128) Listener ? Error {
+    sa := try sockaddrUnix(path)
+    fd := try openUnix()
+    if sysIsSocket(path) {
+        if unixLive(path) {
+            closeSock(fd)
+            error Error.InUse
+        }
+        if not sysUnlink(path): error Error.Denied
+    }
+    old := sysUmask(0x7F)                  # 0177: the socket file is made 0600
+    bound := sysBind(fd, sa)
+    why := sockErr()
+    sysRestoreUmask(old)
+    if bound == 0 and sysListen(fd, backlog) < 0 {
+        bound = -1
+        why = sockErr()
+    }
+    if bound < 0 {
+        closeSock(fd)
+        try raise(why, path)
+    }
+    return Listener(fd)
+}
+
+# a connection to the listener at path - Refused when there is none (no file, or one nothing answers at)
+fn Conn.DialUnix(path String&) Conn ? Error {
+    sa := try sockaddrUnix(path)
+    fd := try openUnix()
+    if sysConnect(fd, sa) < 0 {
+        why := sockErr()
+        closeSock(fd)
+        if not sysIsSocket(path): error Error.Refused       # no file: nothing listens there either
+        try raise(why, path)
+    }
+    return Conn(fd)
+}
+
+# deletes the socket file at path - only a socket, never another kind of file; Failed where there is none
+fn RemoveUnix(path String&) ? Error {
+    if not sysIsSocket(path) or not sysUnlink(path): error Error.Failed
+}
+
 # ---- UDP ----
 
 # a UDP socket: datagrams sent to and received from any address, each whole or not at all
@@ -814,6 +928,8 @@ fn (u UDP&) Local() Addr ? Error { return try Addr.nameOf(u.fd, false) }
 # ---- the tests ----
 
 if TestBuild {
+
+import "os"
 
 test "addresses are read and written as text" {
     assert $IP.Parse("192.168.0.1")! == "192.168.0.1" and $IP.Parse("localhost")! == "127.0.0.1"
@@ -952,6 +1068,50 @@ test "UDP datagrams travel over loopback" {
     a.SetTimeout(time.Duration.Seconds(5))
     back, _ := a.RecvFrom(buf)!
     assert String(back) == "pong"
+}
+
+test "a unix socket carries bytes both ways, is owner-only, and a stale file is replaced" {
+    path := "/tmp/olang-net-unix-" + $time.Now() + ".sock"
+    {
+        l := Listener.ListenUnix(path)!
+        served mut counted& = counted()
+        join {
+            spawn echoOnce(l, served)!
+            c := Conn.DialUnix(path)!
+            c.Write("unix")!
+            c.CloseWrite()
+            buf := Array<U8>(16)
+            got :~ c.Read(buf)!
+            assert String(got) == "UNIX"
+        }
+        assert served.n == 4
+        # a live listener answers: the probe is a connection that closes at once, which its Accept would see
+        try Listener.ListenUnix(path) catch Error.InUse { } catch Error { unreachable "a live listener" }
+        assert sysIsSocket(path) or TargetOs == "windows"
+        assert sysMode(path) == 0x180 or TargetOs == "windows"            # 0600
+    }
+    # the file stays when the listener goes; nothing answers there now
+    try Conn.DialUnix(path) catch Error.Refused { } catch Error { unreachable "a stale file" }
+    l3 := Listener.ListenUnix(path)!
+    RemoveUnix(path)!
+    try Conn.DialUnix(path) catch Error.Refused { } catch Error { unreachable "removed" }
+    try RemoveUnix(path) catch Error.Failed { return }
+    unreachable
+}
+
+test "unix socket paths that are no good, and files that are no sockets, are refused" {
+    for bad in Array<String&>["", "/tmp/" + "x".Repeat(200)] {
+        try Listener.ListenUnix(bad) catch Error.Address { continue }
+        unreachable
+    }
+    try Conn.DialUnix("/tmp/olang-net-no-such.sock") catch Error.Refused { } catch Error { unreachable "no file" }
+    # a file that is no socket is never replaced
+    plain := "/tmp/olang-net-plain-" + $time.Now()
+    os.WriteFile(plain, "x")!
+    try Listener.ListenUnix(plain) catch Error.InUse { } catch Error { unreachable "a plain file" }
+    try RemoveUnix(plain) catch Error.Failed { } catch Error { unreachable "a plain file" }
+    assert os.Exists(plain)
+    os.Remove(plain)!
 }
 
 }

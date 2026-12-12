@@ -1635,7 +1635,7 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   tools/putln_rename.
 - **Libraries:** `std/os`, `std/json` (immutable recursive enum tree), `std/http` (over curl), `std/csv`, `std/stats`, `std/plot` (SVG charts, 2026-11-14: line, scatter, histogram, heatmap on a `Plot` value built by calls, `Svg()`/`Save`, `Display()` for notebooks; errors `plot.Error`),
   `std/rand`, `std/time` (`time.LocalOffset(wall)` seconds east of UTC with daylight saving, through localtime and strftime `%z`; `time.Date.Local(wall)`), `std/filepath`, `std/cancel`, `std/chan`, `std/ffi` (libffi), `std/sync` (`Mutex<T>` reached
-  only in `m.With(fn(v mut T&) { })`, `RWLock`, `Once`), `std/net` (blocking TCP and UDP), `std/set`, `std/deque`, `std/pool` (a slotmap of generational handles: `Add`, `try p.Get(h)`/`Ref`/`RefMut`/`Remove` failing with `pool.Error.Stale`; the user 2026-11-08),
+  only in `m.With(fn(v mut T&) { })`, `RWLock`, `Once`), `std/net` (blocking TCP, UDP and unix domain sockets: `Listener.ListenUnix(path)` makes the file 0600, replaces a stale socket file, never a plain file; `Conn.DialUnix(path)`; `RemoveUnix(path)`; Linux and macOS, Failed on Windows; no network port), `std/set`, `std/deque`, `std/pool` (a slotmap of generational handles: `Add`, `try p.Get(h)`/`Ref`/`RefMut`/`Remove` failing with `pool.Error.Stale`; the user 2026-11-08),
   `std/heap`, `std/utf8`, `std/base64`, `std/hex`, `std/sha256`, `std/crc32`, `std/flags`, `std/regex` (RE2's syntax,
   linear time) - survey items 7-8, the user: "Yes all of that", 2026-10-24; names mine, by the user's naming rule.
   Prelude iterator adapters `Take Skip Enumerate Zip Chain Sum Min Max MinBy MaxBy`.

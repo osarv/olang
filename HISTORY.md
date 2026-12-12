@@ -44835,3 +44835,17 @@ does. recvroot passes under 8 MB, -free late, -sanitize and the evaluator. Not c
 since `m` is lent to `Combo.Whole`, whose divisions (divMag writing results through `q`, `r` from values built of
 `d.L`) the reference analysis cannot show keep nothing of it - Votum copies the row there instead.
 
+
+## 2026-12-12: unix domain sockets in std/net (a gap, found by Votum's pair server)
+
+Votum's pair server wanted one long-running server per project at DIR/.votum/run/sock with no network port; std/net was
+TCP and UDP only. `Listener.ListenUnix(path, backlog)`, `Conn.DialUnix(path)` and `RemoveUnix(path)` join std/net and
+reuse `Conn`, `Listener`, `Accept`, `Read`, `Write` and `Readable` unchanged (the socket is a descriptor like the rest).
+Decisions: the socket file is made 0600 (umask 0177 around bind, so there is no window); a live listener is found by
+dialing it - a connection that closes at once, which its Accept sees - and answers InUse, a stale file is unlinked and
+replaced, and a file that is no socket is never removed (InUse); a path that is empty, has a zero byte or is longer
+than 103 bytes (macOS holds 104, Linux 108) is Address; dialing where no file exists is Refused. The file stays when
+the Listener closes (the holder knows when to call RemoveUnix); `Local`, `Remote` and `Addr` do not describe a unix
+socket. Windows 10 has AF_UNIX but it is untried: both calls fail with Failed there. The interface and its vows were
+written blind by a separate thread (/mnt/project-files/votum/unixsock). The compile-time evaluator does not run the
+round-trip test, as with TCP's (Accept blocks in C for a task; evaldiff lists it).
