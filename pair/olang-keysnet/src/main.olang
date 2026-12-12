@@ -8,7 +8,7 @@ import "std/http1"
 import "std/https"
 import "std/net"
 
-fn Main(args Array<String&>&) I64 {
+fn Main() I64 {
     k := Array<U8>(32)
     n := Array<U8>(16)
     h := sha256.Hex(k)
