@@ -6594,6 +6594,17 @@ what checks it.
 
 ### 6.8.1 Memory model
 
+**In one paragraph.** Tasks share memory. What one task sees of another's writes is fixed only by happens-before, which
+`spawn`, `join` and global initialisation create, plus the ordering of P9's five atomic methods and of a primitive
+reached through `extern fn` (a pthread mutex or condition variable); nothing else orders two live tasks. Every atomic
+method is sequentially consistent (LLVM `seq_cst`, one instruction; no weaker ordering exists), all atomic operations on
+all locations form one total order consistent with each task's program order, and an atomic operation also orders the
+plain accesses around it (a plain write before an atomic store is seen by whoever reads that store). Two accesses to the
+same memory that are unordered, at least one a write, are a data race and the program has undefined behaviour: the
+compiler may then reorder, merge or drop plain accesses as it does for C. A program with no race behaves as if its tasks
+were interleaved one operation at a time. `tests/atomics_litmus.olang` checks store buffering, message passing, load
+buffering and IRIW on the real machine.
+
 **P8.** What one task is guaranteed to see of another's writes is defined by a **happens-before** relation.
 If A happens-before B, then B sees every write A made. The relation is transitive, and within a single
 task it is program order.
