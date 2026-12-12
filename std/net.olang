@@ -78,6 +78,7 @@ if TargetOs == "windows" {
     fn sysUnlink(path String&) Bool { return false }
     fn sysMode(path String&) U32 { return 0 }
     fn sysUmask(mask U32) U32 { return 0 }
+    fn sysRestoreUmask(mask U32) { }
 
     fn closeSock(fd I32) { closesocket(U64(fd)) }
 
@@ -171,6 +172,7 @@ if TargetOs == "windows" {
         return U32(st.st_mode) & 0x1FF
     }
     fn sysUmask(mask U32) U32 { return U32(cstat.umask(mask)) }
+    fn sysRestoreUmask(mask U32) { cstat.umask(mask) }
 
 
     fn closeSock(fd I32) { unistd.close(fd) }
@@ -834,12 +836,12 @@ fn Listener.ListenUnix(path String&, backlog I32 = 128) Listener ? Error {
             closeSock(fd)
             error Error.InUse
         }
-        sysUnlink(path)
+        if not sysUnlink(path): error Error.Denied
     }
     old := sysUmask(0x7F)                  # 0177: the socket file is made 0600
     bound := sysBind(fd, sa)
     why := sockErr()
-    sysUmask(old)
+    sysRestoreUmask(old)
     if bound == 0 and sysListen(fd, backlog) < 0 {
         bound = -1
         why = sockErr()
