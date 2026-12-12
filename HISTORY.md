@@ -44859,3 +44859,11 @@ the body goes to such a file under TMPDIR (or /tmp) and the headers to `--config
 held open on a local listener showed `--data-binary @/tmp/olang-http-N-0 --config -` and neither secret in any process's
 arguments, the file was mode 600 and gone afterwards; a header with a quote, backslash and tab and a body with NUL bytes
 round-trip in the std/http test.
+
+## std/tls: the test helpers leave the library build (2026-12-12)
+
+Votum's "std/tls never starts programs" found `system` through tls.sh > os.Run: the test helpers (sh, hostPath,
+freePort, firstLine, learnedPrint) and the tests sat at the top level of std/tls.olang, so every build of the module
+carried code that runs openssl and sh. They are now inside `if TestBuild { }`; `olang test std/tls.olang` runs the same
+three tests, and the module in an ordinary build has 18 functions instead of 23. The claim still reads UNKNOWN only for
+the C functions that may load code (OpenSSL, getaddrinfo), which an assume line accepts.
