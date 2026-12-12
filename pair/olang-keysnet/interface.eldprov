@@ -1,0 +1,155 @@
+eldprov 1
+interface 1
+language olang
+
+# The public items of std/sha256, chacha, x25519, ed25519, tls, http, http1 and https, written from their documentation
+# and public declarations only (no bodies read). Owned by the spec side: the code side asks for changes by request.
+
+module sha256
+type Hasher struct()
+    fn (h mut Hasher&) Push(data Array<U8>&)
+    fn (h Hasher&) Sum() Array<U8>
+fn Sum(data Array<U8>&) Array<U8>
+fn Hex(data Array<U8>&) String
+fn Hmac(key Array<U8>&, data ...Array<U8>&) Array<U8>
+
+module chacha
+type Bad error
+    Forged
+fn HChaCha(key Array<U8>&, nonce Array<U8>&) Array<U8>
+fn Block(key Array<U8>&, nonce Array<U8>&, n U32) Array<U8>
+fn XorStream(key Array<U8>&, nonce Array<U8>&, n U32, data Array<U8>&) Array<U8>
+type Poly struct(key Array<U8>&)
+    fn (p Poly&) Tag() Array<U8>
+fn Mac(key Array<U8>&, msg Array<U8>&) Array<U8>
+fn Seal(key Array<U8>&, nonce Array<U8>&, aad Array<U8>&, plain Array<U8>&) Array<U8>
+fn Open(key Array<U8>&, nonce Array<U8>&, aad Array<U8>&, sealed Array<U8>&) Array<U8> ? Bad
+fn XSeal(key Array<U8>&, nonce Array<U8>&, aad Array<U8>&, plain Array<U8>&) Array<U8>
+fn XOpen(key Array<U8>&, nonce Array<U8>&, aad Array<U8>&, sealed Array<U8>&) Array<U8> ? Bad
+
+module x25519
+type Bad error
+    SmallOrder
+fn X25519(k Array<U8>&, u Array<U8>&) Array<U8>
+fn Public(k Array<U8>&) Array<U8>
+fn Shared(k Array<U8>&, u Array<U8>&) Array<U8> ? Bad
+
+module ed25519
+type BadPoint error
+    Off
+type Pt struct(x fld.Fe, y fld.Fe, z fld.Fe, t fld.Fe)
+    fn Pt.Gen() Pt
+    fn Pt.Identity() Pt
+    fn Pt.Decode(s Array<U8>&) Pt ? BadPoint
+D fld.Fe
+D2 fld.Fe
+SqrtM1 fld.Fe
+Base Pt
+Order Array<U64>
+fn Public(seed Array<U8>&) Array<U8>
+fn Sign(seed Array<U8>&, msg Array<U8>&) Array<U8>
+fn Verify(pub Array<U8>&, msg Array<U8>&, sig Array<U8>&) Bool
+
+module tls
+type Error error
+    Verify(why String)
+    Pin
+    Handshake
+    Closed
+    Timeout
+    Failed
+HandshakeMs I64
+type Conn unique struct(fd I32, session ssl.SSL&, ctx ssl.SSL_CTX&)
+    fn Conn.Dial(host String&, port U16, ca String& = "", pin String& = "") Conn ? Error, net.Error
+    fn Conn.DialToLearn(host String&, port I64) Conn ? Error, net.Error
+    fn (c Conn&) Fingerprint() String
+    fn (c Conn&) Fd() I32
+    fn (c mut Conn&) Read(buf mut Array<U8>&) Array<U8>& ? Error
+    fn (c mut Conn&) Write(data Array<U8>&) ? Error
+    fn (c Conn&) SetTimeout(d time.Duration)
+
+module http
+type Error error
+    NoCurl
+    BadUrl
+    Invalid
+    Resolve
+    Connect
+    Timeout
+    Tls
+    Redirects
+    Transfer
+    Failed
+type Header struct(Name String&, Value String&)
+    Name String&
+    Value String&
+type Response struct(Status I32, Headers Array<Header>&, Body String&)
+    Status I32
+    Headers Array<Header>&
+    Body String&
+    fn Response.Get(url String&, headers ...Header) Response ? Error
+    fn Response.Post(url String&, contentType String&, body Array<U8>&, headers ...Header) Response ? Error
+    fn Response.Send(method String&, url String&, headers Array<Header>&, body Array<U8>&, timeoutMs I64 = 0) Response ? Error
+    fn (r Response&) Header(name String&) String& ? HeaderError
+type HeaderError error
+    Missing
+
+module http1
+type Error error
+    Head(why String)
+    TooLarge
+    Chunk
+    Closed
+    Timeout
+    Transport(why String)
+    Scheme(scheme String)
+    Redirects
+    NoHeader(name String)
+type Header struct(Name String, Value String)
+    Name String
+    Value String
+type Request struct(Method String = "GET", Target String = "/")
+    Method String
+    Target String
+    Minor I64
+    Headers Vec<Header>
+    Body String
+    fn Request.ParseHead(head String&) Request ? Error.Head
+    fn Request.Parse(data Array<U8>&, maxHead I64 = MaxHead, maxBody I64 = MaxBody) Request ? Error
+    fn Request.To(method String&, u url.Url&, headers Array<Header>&, body Array<U8>&) Request
+    fn (r Request&) Header(name String&) String& ? Error.NoHeader
+    fn (r mut Request&) Set(name String&, value String&)
+    fn (r Request&) Format() Array<U8>
+type Response struct(Status I64 = 200)
+    Status I64
+    Reason String
+    Headers Vec<Header>
+    Body String
+    fn Response.Of(status I64, body String&, contentType String& = "text/plain; charset=utf-8") Response
+    fn Response.ParseHead(head String&) Response ? Error.Head
+    fn Response.Parse(data Array<U8>&, method String& = "GET", maxHead I64 = MaxHead, maxBody I64 = MaxBody) Response ? Error
+    fn Response.Exchange<C>(c mut C&, req Request&, maxHead I64 = MaxHead, maxBody I64 = MaxBody) Response ? Error
+    fn Response.Once(u url.Url&, req Request&, timeout time.Duration, maxBody I64 = MaxBody) Response ? Error, url.Error, net.Error
+    fn Response.Send(method String&, target String&, headers Array<Header>&, body Array<U8>&, timeout time.Duration = time.Duration.Seconds(30), redirects I64 = 10, maxBody I64 = MaxBody) Response ? Error, url.Error, net.Error
+    fn Response.Get(target String&, headers Array<Header>& = Array<Header>(0), timeout time.Duration = time.Duration.Seconds(30)) Response ? Error, url.Error, net.Error
+    fn Response.Post(target String&, contentType String&, body Array<U8>&, headers Array<Header>& = Array<Header>(0), timeout time.Duration = time.Duration.Seconds(30)) Response ? Error, url.Error, net.Error
+    fn (r Response&) Header(name String&) String& ? Error.NoHeader
+    fn (r mut Response&) Set(name String&, value String&)
+    fn (r Response&) FormatHead() Array<U8>
+    fn (r Response&) Format() Array<U8>
+MaxHead I64
+MaxBody I64
+MaxRequest I64
+fn Dechunk(data Array<U8>&, maxBody I64 = MaxBody) Array<U8> ? Error
+fn Chunked(body Array<U8>&, size I64 = 8192) Array<U8>
+fn StandardReason(status I64) String&
+fn Dialed(u url.Url&) String ? url.Error.NoPort
+fn Redirects(status I64) Bool
+fn Redirected(r Response&, at url.Url&, req mut Request&) url.Url ? Error.Head, url.Error
+unclaimed fn Serve(l mut net.Listener&, handler fn&(r Request&) Response, maxRequest I64 = MaxRequest, timeout time.Duration = time.Duration.Seconds(30), connections I64 = -1) ? net.Error -- runs the handler the caller supplies in tasks; what it does is the handler's, promised by the program that supplies it
+
+module https
+fn Once(u url.Url&, req http1.Request&, timeout time.Duration, maxBody I64, ca String&) http1.Response ? http1.Error, url.Error, net.Error, tls.Error
+fn Send(method String&, target String&, headers Array<http1.Header>&, body Array<U8>&, timeout time.Duration = time.Duration.Seconds(30), redirects I64 = 10, maxBody I64 = http1.MaxBody, ca String& = "") http1.Response ? http1.Error, url.Error, net.Error, tls.Error
+fn Get(target String&, headers Array<http1.Header>& = Array<http1.Header>(0), timeout time.Duration = time.Duration.Seconds(30), ca String& = "") http1.Response ? http1.Error, url.Error, net.Error, tls.Error
+fn Post(target String&, contentType String&, body Array<U8>&, headers Array<http1.Header>& = Array<http1.Header>(0), timeout time.Duration = time.Duration.Seconds(30), ca String& = "") http1.Response ? http1.Error, url.Error, net.Error, tls.Error
