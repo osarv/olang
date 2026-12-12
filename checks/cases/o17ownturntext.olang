@@ -1,7 +1,7 @@
 # check: run
 # O17 (item 17): a loop turn's struct, a reference to it carried into a value a call makes and kept where that value
 # goes (`hs.Push(rh(r))`), is named past its turn - so the turn's end lets go of none of its parts: its text is read
-# back after the loop. Early freeing released the text there (found by Eldprov's D114 check), printing "[]" each time
+# back after the loop. Early freeing released the text there (found by Votum's D114 check), printing "[]" each time
 import "std/io"
 import "std/os"
 

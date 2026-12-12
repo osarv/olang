@@ -765,7 +765,7 @@ root's name (`instNames`, the conditions above), lets go only of storage that ro
 neither the root nor one of its names - shown a value by the body's text, none naming the root or a second name, so
 the closure of `instNames` puts it outside - never reads that storage, whatever its own root is: a parameter's element
 too. And a read in the call's own statement through such a local (`readVia`, the local its place is reached through)
-is not in use across it. Eldprov's arithmetic engine (proof/lia.olang) showed it: `explain(s Simplex&)` held `t :~
+is not in use across it. Votum's arithmetic engine (proof/lia.olang) showed it: `explain(s Simplex&)` held `t :~
 s.rows[r]` across `m.Push(t.C[k])` of a fresh `m`, so every `Vec<Rat>`'s growth kept, and the rows its pivots
 replaced in another function were never given back (~50 KB a pivot over a 3.5 KB tableau); checks' freeing recvroot
 holds the shape (161 MB at 4,000 steps, flat now). Where the root is not contained - lent to a body the reference

@@ -743,7 +743,7 @@ fn freeing(r mut report&) ? Failed {
     try late(r, dir, "walkcall", "200", "594 me199\n")
     # (recvroot: a read-only method's view of its parameter's element across the growth of a fresh local list - the
     # push lets go only through its receiver, a contained root (free.instOwned): the rows replaced elsewhere free what
-    # they held - flat, where every Vec<Rat>'s growth in the program kept (161 MB at 4,000 steps); Eldprov's arithmetic
+    # they held - flat, where every Vec<Rat>'s growth in the program kept (161 MB at 4,000 steps); Votum's arithmetic
     # engine, 2026-12-06)
     try r.expect(sh(dir, "\"$OLANG\" build recvroot.olang > out.txt 2>&1") == 0, "recvroot builds", dir)
     try r.expect(sh(dir, "(ulimit -v 8192 && ./build/recvroot) > out.txt 2>&1") == 0 and outOf(dir) == "7252 7\n", "recvroot under 8 MB", dir)

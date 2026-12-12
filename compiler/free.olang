@@ -6797,7 +6797,7 @@ fn (w mut walker&) freshSite(x typed.Expr&) I64, String {
 # into the handle type's field place) - a handle naming storage built elsewhere, `rowsOf(a)`: no region of its own
 # holds what its reference names, so the place's let-go would release storage it never owned (a stack local, another
 # scope's chunk, a text another collection holds) - not made for the place. A constructor's, or any function's
-# that stores a parameter there (parStored follows calls): `Box.box(t)` returning `Box(t)` (Eldprov's olfree bad6, a
+# that stores a parameter there (parStored follows calls): `Box.box(t)` returning `Box(t)` (Votum's olfree bad6, a
 # text a Vec of Boxes held freed by a Map's Put of the next Box)
 fn (w mut walker&) handleViews(k I64, x typed.Expr&) Bool {
     f :~ w.F
@@ -7410,7 +7410,7 @@ fn (w mut walker&) instReaches(g I64, names Vec<String>&) Bool {
     return text == "" or wordsIn(text, names)
 }
 
-# per instance, the let-go's side (Eldprov's arithmetic engine, 2026-12-06: a read-only method's view of a parameter's
+# per instance, the let-go's side (Votum's arithmetic engine, 2026-12-06: a read-only method's view of a parameter's
 # element, `t :~ s.rows[r]`, across `m.Push(t.C[k])` of a fresh local - every Vec<Rat>'s let-go in the program kept): a
 # call that may write through its receiver alone - no other slot written, no global, no code not followed, no task, no
 # store through a reference it was not given - lets go only of storage the receiver reaches. Where the receiver is a

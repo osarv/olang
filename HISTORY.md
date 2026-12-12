@@ -44634,7 +44634,7 @@ captured value is such a local (capsThrough). The Pi core keeps 286 of 513 place
 
 ## x[i] of a Vec is the element in place (E31b, 2026-11-29)
 
-Eldprov found that returning `v[i]` from a function with a reference result copied the whole element: `x[i]` on a type
+Votum found that returning `v[i]` from a function with a reference result copied the whole element: `x[i]` on a type
 with `At` read the element by value, and the reference result was then given a promoted copy in the caller's scope
 (D9h, E12c) - 100 s against 0.03 s for `.Ref(i)` in a repro that looked an element up 200,000 times. The user first
 asked for one meaning of indexing everywhere ("I want index to mean the same thing in every place it is written"),
@@ -44653,7 +44653,7 @@ does not own), left open in the freeing hand-off.
 
 ## Reading programs with olang's front end on Windows (B12f, 2026-11-29)
 
-Eldprov's analyzer imports compiler/ to read olang programs, and Eldprov ships for Windows, so the front end had to
+Votum's analyzer imports compiler/ to read olang programs, and Votum ships for Windows, so the front end had to
 build there. Four modules called POSIX directly: target (uname, for Host), interp (dlopen, for interpret's
 libraries), build (sysconf for the core count, utimensat to mark a cache entry used, getuid for a /tmp fallback) and
 measure (wait4 and getrusage for -bench). Each now keeps the call behind a top-level `if TargetOs != "windows"` with a
@@ -44664,7 +44664,7 @@ object on Windows is std/runtime/windows/dyncall.ll, which finds nothing: std/ff
 NotFound, the same answer as for a function that is not there, and the link drops -lffi. Programs that need those
 calls at compile time are refused them by name on Windows; nothing else changes. std/os gained SetEnv (setenv;
 _putenv_s on Windows, which also updates what CreateProcess hands a child) and Executable (/proc/self/exe; the
-module's file name on Windows), which Eldprov uses to find its sibling programs and hand its licence to them.
+module's file name on Windows), which Votum uses to find its sibling programs and hand its licence to them.
 
 ## 2026-11-30: macOS on Apple silicon as a target (B12g; the user's ask; claude/project-thread-6yd9h0)
 
@@ -44725,12 +44725,12 @@ fault and ran by luck: the word read happened to be harmless.
 Lowering's `viewInit` now leaves the copy in wherever the plan made a region for the declaration's value
 (`regionSite`). The plan is the earlier decision, and its settle and release assume that copy. No view is kept there,
 the copy is built in the region, and the region is let go of as before; a value with no region keeps its view. Checks'
-`d9hwalkctorfree` (a run case, with its Eldprov claims beside it) and tests/loopvals' last test hold the shapes.
+`d9hwalkctorfree` (a run case, with its Votum claims beside it) and tests/loopvals' last test hold the shapes.
 
 ## 2026-12-02: a loop turn's struct kept through a value's reference had its text let go of (O17, O8f; a bug, mine)
 
 `r := rec($k); hs.Push(rh(r))` in a loop, with `rh` holding a `rec&`, printed `[]` for every `h.r.s` read after the
-loop (found by Eldprov's early-free check, D114/D120). Item 17 builds `r` where what keeps it is, a new value each turn,
+loop (found by Votum's early-free check, D114/D120). Item 17 builds `r` where what keeps it is, a new value each turn,
 so the struct itself lived on; but early freeing (compiler/free.olang, `endsHere`) took `r` for a constructor's
 instance that its block's end lets go of (`madeLocal`, gap 22) and released its text's part region as the turn ended.
 `endsHere` asked only whether the read-only references given to calls were kept (`RefAt`), and `rh`'s constructor
@@ -44742,9 +44742,9 @@ its block - escaping, handed back, given to a call keeping it, or carried in a v
 its leaves at the block's end. Nothing is reference counted: the leaves are reclaimed with the region the struct
 lives in. Checks' `o17ownturnstruct` had held the wrong output (`recs  (12345)`) in compiler/goldens/run.txt since
 item 17, as the stored output was captured from the wrong run; it and `o17ownturnvec`/`o17ownturnwalk` now exit 1 on a
-wrong result, so a golden can no longer take one in, and `o17ownturntext` (with its Eldprov claims) holds the shape.
+wrong result, so a golden can no longer take one in, and `o17ownturntext` (with its Votum claims) holds the shape.
 
-## 2026-12-05: a checked build tests a Vec's index against its count (E16g; a bug, found by Eldprov's memory part 8)
+## 2026-12-05: a checked build tests a Vec's index against its count (E16g; a bug, found by Votum's memory part 8)
 
 `Vec.At`, `SetAt`, `Ref` and `RefMut` index the Vec's buffer (`v.data[i]`), so a checked build tested the index
 against the buffer's room, not the count: `v.Reserve(16); v.Push(7); v[1]` read a slot holding no element and went on.
@@ -44756,7 +44756,7 @@ build (lower.vecIndexCheck) tests the position against the Vec's `n` where the c
 printed at the program's `v[i]`, not inside vec.olang. A release build lowers nothing new: the same code as before.
 Checks' checkedbuild holds it (fixtures/checkedbuild/vecpast.olang).
 
-## 2026-12-05: a handle a function builds from its parameter is not made for the place it is stored in (O8d; a bug, found by Eldprov's early-freeing check, olfree bad6)
+## 2026-12-05: a handle a function builds from its parameter is not made for the place it is stored in (O8d; a bug, found by Votum's early-freeing check, olfree bad6)
 
 A handle - a struct of one reference, as std/list's List is - stored into a sole place counts as made for it when the
 call giving it builds it, and the place's let-go then releases what its reference names. free.handleViews refused a
@@ -44767,7 +44767,7 @@ crash under -sanitize, valgrind's read in __olang_region_drop, and garbage in a 
 reused. handleViews now asks the same of any callee: a parameter it stores into the handle type's field place
 (parStored, which follows calls) makes the place keep. Checks' o8dhandlecall holds it.
 
-## 2026-12-05: M19g judged in programs importing std/os (a bug, found by Eldprov's adversarial round 2)
+## 2026-12-05: M19g judged in programs importing std/os (a bug, found by Votum's adversarial round 2)
 
 M19g's views are judged only on a program that checked cleanly: interp.Analyze compared the firm diagnostics before
 and after its last round. std/os declares Windows' `_putenv_s` and macOS's `_NSGetExecutablePath` under
@@ -44777,7 +44777,7 @@ errors and none of its views was judged: weak references into a Vec taken in a l
 compiled, and read retired storage (weakgrow). Diagnostics.Firm leaves out what a dropped branch holds, as the writer
 does. Checks' m19gwithos holds it; the compiler and std build under the judgement unchanged.
 
-## 2026-12-05: a unique value given by value is never only read where it stands (T13b; a bug under -free late, found by Eldprov's adversarial round 2)
+## 2026-12-05: a unique value given by value is never only read where it stands (T13b; a bug under -free late, found by Votum's adversarial round 2)
 
 args() marked every argument for a by-value parameter its callee does not write as read where it stands (D9h's
 readHere), so a constructor's instance viewing a text built in a loop's turn - `v.Push(Res("r" + $k))`, Res unique -
@@ -44787,7 +44787,7 @@ instance fresh, no copy made); `-free late`, and a module compiled alone, printe
 scope sanitizer naming the use. A unique by-value argument is now never readHere's: its copy goes where the call's
 obligations put it. Checks' uniquepushlate holds it.
 
-## 2026-12-06: an owner's region is the one all its anchors name, not its first anchor's (O8d; a bug, found by Eldprov's memory part 17)
+## 2026-12-06: an owner's region is the one all its anchors name, not its first anchor's (O8d; a bug, found by Votum's memory part 17)
 
 An owner's value is settled where it was built and released on a let-go by its region, which the emitter
 (`anchorRegion`) and the evaluator found as the region of its FIRST anchor holding storage. That assumed every anchor
@@ -44795,7 +44795,7 @@ lives in one region. It does not where a field is given a value of its own after
 c.Open` in a builder copies into a region made inside the result's (so the field's old value can be let go of alone),
 while `out.Open`'s rows were pushed where the result goes. With OpenP first, `__olang_region_settle_in` saw OpenP's
 region inside the result's, moved it out and released the result's region, Open's rows with it - before the caller's
-next read (Eldprov's olmem, `typerules.Verdict.Of`'s Open table read as garbage by `ranges.RunRuled`, worked around
+next read (Votum's olmem, `typerules.Verdict.Of`'s Open table read as garbage by `ranges.RunRuled`, worked around
 there as D416; a segfault, -sanitize "use after scope closed"). It needed a second value given to the local later,
 since only then does the call build into a region of its own that is settled.
 
@@ -44811,9 +44811,9 @@ fields around one built in place, owners held in another's fields; reassigned 1,
 regions fixture's drive.c (the join's cases on the runtime alone). No language change, no new cost but a call per
 anchor where an owner has more than one, at settles and let-goes.
 
-## 2026-12-06: condition 6 per value from the let-go's side (O8f; a gap, found by Eldprov's arithmetic engine)
+## 2026-12-06: condition 6 per value from the let-go's side (O8f; a gap, found by Votum's arithmetic engine)
 
-Eldprov's whole-number engine (proof/lia.olang) grew by ~50 KB a simplex pivot over a tableau of 3.5 KB: 98 MB after
+Votum's whole-number engine (proof/lia.olang) grew by ~50 KB a simplex pivot over a tableau of 3.5 KB: 98 MB after
 2,000 pivots, 13 GB on one of its cases before its author bounded the work. The pivot replaces tableau rows,
 `s.rows[q] = addScaled(...)`, and the replaced rows were never given back - with no row of -memory at the pivot. The
 cause was in another function: `explain(s Simplex&)` holds `t :~ s.rows[r]` across `m.Push(t.C[k])` of a fresh
@@ -44833,5 +44833,5 @@ record the local their place is reached through (`readVia`, viaOf). Built in fre
 instOnly); only calls with a receiver whose text is a candidate root's name ask, the body's uses found once a call
 does. recvroot passes under 8 MB, -free late, -sanitize and the evaluator. Not covered: lia's own explain still keeps,
 since `m` is lent to `Combo.Whole`, whose divisions (divMag writing results through `q`, `r` from values built of
-`d.L`) the reference analysis cannot show keep nothing of it - Eldprov copies the row there instead.
+`d.L`) the reference analysis cannot show keep nothing of it - Votum copies the row there instead.
 
