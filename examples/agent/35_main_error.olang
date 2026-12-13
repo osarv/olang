@@ -1,0 +1,17 @@
+import "std/os"
+
+# `fn main() ?` lets main use `try` without handling: an escaped error ends the program with that error.
+fn readCount(path String&) I64 ? os.Error {
+    text := try os.ReadFile(path)
+    return text.Len()
+}
+
+fn main() ? {
+    n := try readCount("/etc/hostname")
+    Println("bytes: " + $n)
+}
+
+test "readCount fails on a missing file" {
+    r := try readCount("/tmp/olang_missing_35") catch os.Error default 0 - 1
+    assert r == 0 - 1
+}

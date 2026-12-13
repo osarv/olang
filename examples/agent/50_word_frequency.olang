@@ -1,0 +1,17 @@
+# A whole small program: read lines, count words in a Map, list the most frequent first.
+fn frequencies(text String&) Vec<String> {
+    counts := Map<String, I64>()
+    for word in text.Split(" "): counts.Update(word, 0, fn(n I64) I64 { return n + 1 })
+    words := counts.Keys().ToVec()
+    words.Sort(fn(a String, b String) Bool {
+        ca := counts.Get(a)!
+        cb := counts.Get(b)!
+        return ca > cb or (ca == cb and a < b)
+    })
+    return words
+}
+
+test "most frequent first" {
+    w := frequencies("b a b c b a")
+    assert w[0] == "b" and w[1] == "a" and w[2] == "c"
+}

@@ -1,0 +1,10 @@
+import "std/set"
+
+test "sort and sets" {
+    v := Vec<I64>()
+    for x in Array<I64>[3, 1, 2]: v.Push(x)
+    v.Sort(fn(a I64, b I64) Bool { return a < b })
+    assert v[0] == 1 and v[2] == 3
+    s := set.Set<I64>()
+    assert s.Add(3) and not s.Add(3) and 3 in s and s.Len() == 1
+}

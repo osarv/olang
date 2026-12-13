@@ -1,0 +1,12 @@
+import "std/csv"
+
+# CSV decodes into a Vec of structs by the header's column names.
+type Item struct(Name String, price F64) {
+    Name
+    price
+}
+
+test "decode csv into structs" {
+    xs := csv.Decode<Item>("Name,price\npen,1.5\nink,2.25\n")!
+    assert xs.Len() == 2 and xs[1].Name == "ink" and xs[0].price == 1.5
+}

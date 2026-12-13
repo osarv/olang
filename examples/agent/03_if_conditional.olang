@@ -1,0 +1,17 @@
+# Conditions have no parentheses, blocks always have braces; one statement may follow a colon.
+# A conditional expression is `a if c else b`. `and`/`or`/`not` are words.
+fn sign(n I64) String {
+    if n < 0: return "negative"
+    if n == 0 { return "zero" }
+    return "positive"
+}
+
+fn biggest(a I64, b I64) I64 { return a if a > b else b }
+
+test "if and conditional expressions" {
+    assert sign(-3) == "negative" and sign(0) == "zero" and sign(9) == "positive"
+    assert biggest(2, 5) == 5
+    a I64 = 1
+    ok Bool = not (a > 2) and (a < 2 or false)
+    assert ok
+}

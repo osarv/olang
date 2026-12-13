@@ -1,0 +1,22 @@
+# match works on values too: literals, ranges, guards (`if`), several patterns per case, and `case _` for the rest.
+fn grade(n I64) String {
+    match n {
+        case 0: return "zero"
+        case 1, 2, 3: return "small"
+        case _ if n < 0: return "negative"
+        case _: return "big"
+    }
+}
+
+fn label(s String&) String {
+    return match s {
+        case "a": "first"
+        case "b": "second"
+        case _: "other"
+    }
+}
+
+test "match on values" {
+    assert grade(0) == "zero" and grade(2) == "small" and grade(0 - 4) == "negative" and grade(50) == "big"
+    assert label("b") == "second" and label("zz") == "other"
+}

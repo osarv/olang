@@ -1,0 +1,8 @@
+import "std/prop"
+
+# prop.Check runs the body on generated inputs and shrinks a failing one.
+test "a reversed array has the same sum" {
+    prop.Check(fn(xs Array<I64>&) {
+        assert xs.Reversed().Sum() == xs.Sum()
+    }, cases = 20)
+}

@@ -1,0 +1,16 @@
+import "std/heap"
+import "std/deque"
+
+# Heap<T> takes a `less` function; Deque<T> is pushed and popped at both ends.
+test "priority queue" {
+    h := heap.Heap<I64>(fn(a I64, b I64) Bool { return a < b })
+    for x in Array<I64>[5, 1, 3]: h.Push(x)
+    assert h.Pop()! == 1 and h.Pop()! == 3 and h.Len() == 1
+}
+
+test "double ended queue" {
+    d := deque.Deque<I64>()
+    d.PushBack(1)
+    d.PushFront(0)
+    assert d.PopFront()! == 0 and d.PopBack()! == 1 and d.Len() == 0
+}

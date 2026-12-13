@@ -1,0 +1,15 @@
+# A `unique` type has one owner and a destructor that runs once when its scope closes (files, locks).
+type Guard unique struct(log mut Vec<String>&) {
+    log
+} destruct { log.Push("released") }
+
+fn use(log mut Vec<String>&) {
+    g := Guard(log)
+    log.Push("using")
+}
+
+test "destructor runs at scope end" {
+    log := Vec<String>()
+    use(log)
+    assert log.Len() == 2 and log[1] == "released"
+}

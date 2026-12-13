@@ -1,0 +1,20 @@
+import "std/chan"
+
+# A bounded channel moves values between tasks. Send and Recv are functions of the module: chan.Send(c, v), chan.Recv(c).
+fn produce(c mut chan.Chan<I32>&, n I32) {
+    for i in range n: try chan.Send(c, i) catch { return }
+}
+
+fn consume(c mut chan.Chan<I32>&, n I32, out mut Array<I64>&) {
+    for _ in range n: out[0] += I64(chan.Recv(c)!)
+}
+
+test "producer and consumer" {
+    c mut chan.Chan<I32>& = chan.Chan<I32>(4)
+    out mut Array<I64>& = Array<I64>[0]
+    join {
+        spawn produce(c, 10)
+        spawn consume(c, 10, out)
+    }
+    assert out[0] == 45
+}

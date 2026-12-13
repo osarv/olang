@@ -1,0 +1,13 @@
+# Numbers widen implicitly when nothing is lost, and narrow only when written (`I32(x)`, or a failing `x.Narrow<I32>()`).
+# Integer arithmetic is unchecked (wraps); `std/arith` has failing versions.
+test "numeric conversions" {
+    a I32 = 7
+    b I64 = a # widening is implicit
+    big I64 = 5000000000
+    c := I32(big) # narrowing is written
+    assert b == 7 and c != 0
+    x F64 = F64(b) / 2.0
+    assert x == 3.5
+    assert (7 / 2) == 3 and (7 % 2) == 1
+    assert I64(3.9) == 3
+}

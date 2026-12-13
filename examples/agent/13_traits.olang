@@ -1,0 +1,22 @@
+# A trait lists methods a type must have; a type meets it just by declaring them (no `impl`).
+# A function generic over a trait takes `<T Trait>`; `any Trait&` holds values of different types.
+type Speaker trait {
+    Speak() String
+}
+
+type Dog struct(n I64) { n }
+fn (d Dog&) Speak() String { return "woof" }
+type Cat struct(n I64) { n }
+fn (c Cat&) Speak() String { return "meow" }
+
+fn loud<T Speaker>(x T&) String { return x.Speak() + "!" }
+
+test "static and run-time trait use" {
+    assert loud(Dog(1)) == "woof!"
+    xs := Vec<any Speaker&>()
+    xs.Push(Dog(1))
+    xs.Push(Cat(2))
+    out := ""
+    for x in xs: out = out + x.Speak() + " "
+    assert out == "woof meow "
+}

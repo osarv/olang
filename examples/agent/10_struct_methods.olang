@@ -1,0 +1,15 @@
+# A struct lists its fields in the type header and again in braces; methods are `fn (self T&) Name()`.
+# A method that writes takes `mut`: `fn (c mut Counter&) Bump()`.
+type Counter struct(n I64) {
+    n
+}
+
+fn (c Counter&) Value() I64 { return c.n }
+fn (c mut Counter&) Bump() { c.n += 1 }
+
+test "struct and methods" {
+    c := Counter(0)
+    c.Bump()
+    c.Bump()
+    assert c.Value() == 2
+}

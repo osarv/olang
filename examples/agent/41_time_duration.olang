@@ -1,0 +1,8 @@
+import "std/time"
+
+# Durations are typed counts of nanoseconds, made by unit; time.Now() reads a clock.
+test "durations" {
+    d := time.Duration.Seconds(90)
+    assert d == time.Duration.Minutes(1) + time.Duration.Seconds(30)
+    assert d > time.Duration.Millis(500)
+}

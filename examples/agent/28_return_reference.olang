@@ -1,0 +1,15 @@
+# Scopes are inferred: returning a reference to something built in the function is fine (it is built in the caller's
+# scope). Do not "fix" this with copies.
+fn make(n I64) Vec<I64>& {
+    v := Vec<I64>()
+    for i in range n: v.Push(i)
+    return v
+}
+
+fn longer(a String&, b String&) String& { return a if a.Len() >= b.Len() else b }
+
+test "build and return" {
+    v :~ make(3)
+    assert v.Len() == 3
+    assert longer("ab", "abc") == "abc"
+}

@@ -1,0 +1,11 @@
+# A Char is a byte-sized character literal 'a'; text indexes bytes. For code points use std/utf8.
+import "std/utf8"
+
+test "characters" {
+    s := "abc"
+    assert s[0] == 'a' and s.Len() == 3
+    n := 0
+    for i in range s.Len(): n += 1 if s[i] >= 'b' else 0
+    assert n == 2
+    assert utf8.Count("héllo")! == 5 and "héllo".Len() == 6
+}

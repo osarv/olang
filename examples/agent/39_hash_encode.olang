@@ -1,0 +1,10 @@
+import "std/sha256"
+import "std/base64"
+import "std/hex"
+
+test "digests and encodings" {
+    assert sha256.Hex("abc".Bytes()) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    assert hex.Encode("hi".Bytes()) == "6869"
+    enc := base64.Encode("hello".Bytes())
+    assert enc == "aGVsbG8="
+}

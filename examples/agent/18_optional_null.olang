@@ -1,0 +1,36 @@
+# A reference that may be absent is declared `T?&` and tested with `is null`; `~` links it. A `weak` back link
+# (prev) does not own what it names, so the list has one owning direction (next).
+type Node struct(v I64) {
+    v
+    next mut Node?& = null
+    prev weak mut Node?& = null
+}
+
+type DList struct() {
+    head mut Node?& = null
+    tail weak mut Node?& = null
+    n I64 = 0
+}
+
+fn (l mut DList&) PushBack(v I64) {
+    nd := Node(v)
+    t :~ l.tail
+    if t is null { l.head ~ nd } else {
+        t.next ~ nd
+        nd.prev ~ t
+    }
+    l.tail ~ nd
+    l.n++
+}
+
+test "doubly linked list with a weak back link" {
+    l := DList()
+    for i in range 3: l.PushBack(i)
+    assert l.n == 3
+    t :~ l.tail
+    assert t!.v == 2
+    if t is not null {
+        p :~ t.prev
+        assert p!.v == 1
+    }
+}

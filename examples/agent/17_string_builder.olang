@@ -1,0 +1,9 @@
+# Build long text with a StringBuilder (Push text, PushChar a character) instead of repeated `+`.
+test "string builder" {
+    b := StringBuilder()
+    for i in range 3 {
+        b.Push($i)
+        b.Push(",")
+    }
+    assert b.ToString() == "0,1,2,"
+}

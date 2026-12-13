@@ -1,0 +1,16 @@
+# Declarations: `:=` declares and infers, `name Type = v` states the type, `:~` declares a reference (no copy).
+# There is no let/var/const and no shadowing. Write the type for number literals.
+test "values, types and references" {
+    count I64 = 3
+    ratio F64 = 0.5
+    name := "olang"
+    count += 1
+    assert count == 4 and ratio * 2.0 == 1.0 and name.Len() == 5
+    a := Array<I64>[1, 2, 3]
+    b := a # a copy: its own array
+    b[0] = 99
+    assert a[0] == 1
+    r :~ a # a reference: writes through it change a
+    r[0] = 7
+    assert a[0] == 7
+}

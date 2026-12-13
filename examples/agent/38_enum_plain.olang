@@ -1,0 +1,19 @@
+# A plain enum: cases without payloads; compare with ==, convert with as/From, iterate with the type's namespace.
+type Color enum {
+    Red
+    Green
+    Blue
+}
+
+fn name(c Color) String {
+    match c {
+        case Color.Red: return "red"
+        case Color.Green: return "green"
+        case Color.Blue: return "blue"
+    }
+}
+
+test "plain enum" {
+    c := Color.Green
+    assert name(c) == "green" and c == Color.Green and c != Color.Blue
+}
