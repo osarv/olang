@@ -1,0 +1,16 @@
+# A parameter is read-only unless declared `mut`; arguments are lent, not copied. Writing through a plain `&` parameter is an error.
+fn fill(xs mut Array<I64>&, v I64) {
+    for i in range xs.Len(): xs[i] = v
+}
+
+fn total(xs Array<I64>&) I64 {
+    sum I64 = 0
+    for x in xs: sum += x
+    return sum
+}
+
+test "lend a mutable array" {
+    xs := Array<I64>[1, 2, 3]
+    fill(xs, 5)
+    assert total(xs) == 15
+}

@@ -1,0 +1,14 @@
+# Text: String is UTF-8; methods are capitalised. Split, Trim, StartsWith, Find, ParseInt (fails), `$x` renders, `+` joins.
+test "text operations" {
+    s := "  hello, world  "
+    t := s.Trim()
+    assert t == "hello, world" and t.StartsWith("hello") and t.Len() == 12
+    parts := t.Split(", ")
+    assert parts.Len() == 2 and parts[1] == "world"
+    assert "42".ParseInt()! == 42
+    bad := try "x".ParseInt() catch ParseError default -1
+    assert bad == 0 - 1
+    n I64 = 7
+    assert "n is " + $n == "n is 7"
+    assert t.Find("world")! == 7
+}

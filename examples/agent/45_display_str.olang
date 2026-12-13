@@ -1,0 +1,11 @@
+# `$x` renders a value; a type controls its rendering with `Str()`.
+type Money struct(cents I64) { cents }
+fn (m Money&) Str() String {
+    c := m.cents % 100
+    return $(m.cents / 100) + "." + ("0" if c < 10 else "") + $c
+}
+
+test "custom rendering" {
+    assert $Money(1205) == "12.05"
+    assert "total " + $Money(300) == "total 3.00"
+}

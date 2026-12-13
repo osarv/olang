@@ -1,0 +1,16 @@
+# A function value has type `fn&(x T) U`; a lambda is `fn(x I64) I64 { ... }`, or `fn(x): return ...` when inferred.
+# Iterator helpers: `v.Iter().Map(f)` builds a Vec.
+fn apply(f fn&(x I64) I64, n I64) I64 { return f(n) }
+
+test "lambdas" {
+    k I64 = 10
+    add := fn(x I64) I64 { return x + k }
+    assert apply(add, 5) == 15
+    assert apply(fn(x I64) I64 { return x * 2 }, 4) == 8
+}
+
+test "map and filter" {
+    xs := Array<I64>[1, 2, 3, 4]
+    doubled := xs.Iter().Map(fn(x): return x * 2)
+    assert doubled.Len() == 4 and doubled[3] == 8
+}

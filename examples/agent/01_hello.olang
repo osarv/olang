@@ -1,0 +1,12 @@
+# Hello: Println is in the prelude, no import needed. `$x` renders any value as text; `+` joins text.
+fn greet(name String&) String { return "Hello, " + name + "!" }
+
+fn main() {
+    Println(greet("olang"))
+}
+
+test "greet joins text" {
+    assert greet("Ada") == "Hello, Ada!"
+    n I64 = 42
+    assert "n=" + $n == "n=42"
+}

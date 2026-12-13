@@ -1,0 +1,8 @@
+import "std/rand"
+
+# A seeded generator is reproducible: same seed, same numbers.
+test "seeded random numbers" {
+    a := rand.Rand(42)
+    b := rand.Rand(42)
+    assert a.Next() == b.Next()
+}

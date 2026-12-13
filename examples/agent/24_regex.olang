@@ -1,0 +1,9 @@
+import "std/regex"
+
+test "regular expressions" {
+    re := regex.Regex.Compile("(\\w+)@(\\w+)\\.com")!
+    m := re.Find("mail bob@example.com now")!
+    assert m.Text() == "bob@example.com"
+    digits := regex.Regex.Compile("\\d+")!
+    assert digits.Replace("a1 b22", "<$0>") == "a<1> b<22>"
+}

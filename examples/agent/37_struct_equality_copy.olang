@@ -1,0 +1,18 @@
+# `=` writes a value, `==` compares contents, `is` compares what two references name, `.Copy()` is an explicit copy.
+type P struct(x I64, y I64) {
+    x
+    y
+}
+
+test "equality and copies" {
+    a := P(1, 2)
+    b := a
+    b.x = 9
+    assert a.x == 1 and a != b
+    c :~ a
+    assert c is a
+    c.y = 5
+    assert a.y == 5
+    d := a.Copy()
+    assert d == a
+}

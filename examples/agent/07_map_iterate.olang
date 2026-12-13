@@ -1,0 +1,10 @@
+# Walk a Map with Keys(); `for k, v in m` gives an INDEX and an entry, not key and value.
+test "iterate keys and values" {
+    m := Map<String, I64>["a": 1, "b": 2, "c": 3]
+    total I64 = 0
+    for k in m.Keys(): total += m.Get(k)!
+    assert total == 6
+    seen := Vec<String>()
+    for k in m.Keys(): seen.Push(k)
+    assert seen.Len() == 3
+}

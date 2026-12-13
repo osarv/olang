@@ -1,0 +1,12 @@
+# Default values and named arguments.
+fn pad(s String&, width I64 = 6, fill String& = ".") String {
+    out := $s
+    for out.Len() < width: out = out + fill
+    return out
+}
+
+test "defaults and names" {
+    assert pad("ab") == "ab...."
+    assert pad("ab", width = 3) == "ab."
+    assert pad("ab", fill = "-", width = 4) == "ab--"
+}

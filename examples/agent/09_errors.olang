@@ -1,0 +1,20 @@
+# A function that can fail says so in its signature: `? ErrorSet`. Callers `try` (propagate or catch with a clause/default).
+# `error Set.Case` raises. `main` may be declared `fn main() ?`.
+type DivError error { ByZero, Negative }
+
+fn divide(a I64, b I64) I64 ? DivError {
+    if b == 0: error DivError.ByZero
+    if a < 0: error DivError.Negative
+    return a / b
+}
+
+fn twice(a I64, b I64) I64 ? DivError { return try divide(a, b) * 2 }
+
+test "raise, propagate and catch" {
+    assert divide(8, 2)! == 4
+    assert twice(8, 2)! == 8
+    r := try divide(1, 0) catch DivError.ByZero default 0 - 1
+    assert r == 0 - 1
+    s := try divide(0 - 5, 1) catch DivError default 0 - 2
+    assert s == 0 - 2
+}

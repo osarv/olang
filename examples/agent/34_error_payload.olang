@@ -1,0 +1,24 @@
+# An error case may carry data; catch binds it. Errors compose: a function lists every set it can raise.
+type ParseErr error {
+    BadChar(at I64)
+    Empty
+}
+
+fn parseDigits(s String&) I64 ? ParseErr {
+    if s.Len() == 0: error ParseErr.Empty
+    n I64 = 0
+    for i in range s.Len() {
+        c := s[i]
+        if c < '0' or c > '9': error ParseErr.BadChar(i)
+        n = n * 10 + I64(c) - I64('0')
+    }
+    return n
+}
+
+test "errors with data" {
+    assert parseDigits("123")! == 123
+    where := try parseDigits("12x4") catch ParseErr.BadChar e default e.at
+    assert where == 2
+    e := try parseDigits("") catch ParseErr.Empty default 0 - 1
+    assert e == 0 - 1
+}

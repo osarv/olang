@@ -1,0 +1,10 @@
+# Vec is the growable array (prelude, no import). Push, Pop, Len, index; `for x in v` walks it.
+test "Vec basics" {
+    v := Vec<I64>()
+    for i in range 4: v.Push(i * 10)
+    assert v.Len() == 4 and v[2] == 20
+    v[0] = 5
+    total I64 = 0
+    for x in v: total += x
+    assert total == 65
+}
