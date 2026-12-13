@@ -30,6 +30,12 @@ fn refilled(c item, n I64) item {
     return c
 }
 
+# a by-value receiver grown and handed back, chained
+fn (c item) tagged(t String&) item {
+    c.meaning.Push($t + "!")
+    return c
+}
+
 # returned on one path only, the other handing back a new value
 fn grownIf(v Vec<I64>, keep Bool) Vec<I64> {
     v.Push(7)
@@ -64,6 +70,8 @@ test "a by-value parameter grown and handed back, called many times" {
         total += v.Len()
         c := refilled(typed(item("n" + $i)), i % 9)
         total += c.params.Len() + c.meaning.Len()
+        d := item("r").tagged("x" + $i).tagged("y")
+        total += d.meaning.Len() - d.meaning[1].Len()
     }
     assert total == 52993
 }
