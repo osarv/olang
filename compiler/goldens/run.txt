@@ -643,6 +643,12 @@
 | ok - an argument a default reads is evaluated once, in order
 | ok - a receiver and a reference parameter read by a default
 | ok - a constructor's default reads the parameters before it
+=== test tests/paramgrow.olang
+| status 0
+| ok - a by-value Vec parameter grown and handed back
+| ok - a struct's Vec field grown through a by-value parameter and handed back
+| ok - a by-value parameter grown and handed back, called many times
+| ok - a by-value parameter handed back on one path
 === test tests/place.olang
 | status 0
 | ok - Place.Here is where it is written
@@ -1941,7 +1947,9 @@
 | ok - dialing where nothing listens is refused, and a taken address is in use
 | ok - a read times out
 | ok - UDP datagrams travel over loopback
+| ok - unix socket paths that are no good, and files that are no sockets, are refused
 | ok - a TCP connection over loopback carries bytes both ways
+| ok - a unix socket carries bytes both ways, is owner-only, and a stale file is replaced
 === test std/order.olang
 | status 0
 | ok - ByFields: orders a struct by its fields in order
@@ -1986,6 +1994,7 @@
 | ok - MkTemp makes a new directory only its user can enter, and names it
 | ok - ExecStatus runs a program on the null device and gives its status, making no file
 | FAIL - Exec without capture leaves the program this one's output and error
+| ok - File.CreateNew makes a new file and refuses one that is there
 | ok - RunOnStack runs a recursion deeper than a thread's own stack holds, and waits for it
 | ok - a return inside RunOnStack closes the scopes f had open
 | ok - the test before ended with f's scopes closed
