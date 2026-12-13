@@ -749,6 +749,11 @@ fn freeing(r mut report&) ? Failed {
     try r.expect(sh(dir, "(ulimit -v 8192 && ./build/recvroot) > out.txt 2>&1") == 0 and outOf(dir) == "7252 7\n", "recvroot under 8 MB", dir)
     try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=200 recvroot.olang > out.txt 2>&1") == 0 and outOf(dir) == "7252 7\n", "recvroot interpreted", dir)
     try late(r, dir, "recvroot", "200", "7252 7\n")
+    # (paramgrown: a by-value parameter grown and handed back whole lives where the result goes, its copy made there at
+    # entry - built in the frame, what it grew by was given back as the call returned; Votum's analyzer, 2026-12-13;
+    # built, -free late, -sanitize and the evaluator agree)
+    try late(r, dir, "paramgrown", "200", "0 65122\n")
+    try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=200 paramgrown.olang > out.txt 2>&1") == 0 and outOf(dir) == "0 65122\n", "paramgrown interpreted", dir)
     # (owncalls: an owner's value lent writably to a method building into it, through a view of two globals' values -
     # View.lines and Store.ids decided sole, their calls building in the value's region (RegionKind 4), `Truncate` in none; built,
     # under 8 MB, -free late, -sanitize and the evaluator agree)

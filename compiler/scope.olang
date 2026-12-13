@@ -4543,9 +4543,32 @@ fn (s mut Scoper&) run() {
     }
     s.verEntry()
     s.blocks.Push(typed.BlockId(0))
+    s.paramsReturned(b!)
     s.stmts(b!.Root!.Stmts)
     s.landHeld()
     try s.blocks.Pop() catch { }
+}
+
+# O26a for a parameter: a by-value parameter the body hands back whole (`fn f(c C) C { c.v.Push(x); return c }`) lives
+# where the result goes - its copy made there as the body is entered (R3's entry copy), so what the body grows it by is
+# built there; in the frame, the return handed back storage the frame's closing gave back
+fn (s mut Scoper&) paramsReturned(b typed.Body&) {
+    if b.Root is null or b.Gen: return
+    rt := s.resultTerm(0)
+    if not rt.Runs() or isBlockTerm(rt): return
+    for l in b.Params {
+        ty := b.Locals[I64(l)].Ty
+        if s.paramLift(I64(l)) != Term.None or not s.paramOwn(I64(l)) or not (s.holds(ty) or s.ownsStorage(ty)): continue
+        s.flowStart(l, 0)
+        s.flCaps = false
+        s.flowRun(b.Root!.Stmts, 0)
+        s.flCaps = true
+        if not flHas(s.flDirect, I64(l)): continue
+        s.stors[I64(l)] = rt
+        s.plan.Stored[I64(l)] = s.scopeOf(rt)
+        s.buildsInto(rt, b.Locals[I64(l)].Sp, b.File, b.Locals[I64(l)].Sp)
+    }
+    s.flMode = 0
 }
 
 # whether a body has a by-value parameter that is an array of a run-time length (D9b) - the walk for what it writes

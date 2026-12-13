@@ -135,6 +135,39 @@ fn bindings(n I64) I64 {
     return t
 }
 
+# a by-value parameter the body grows and hands back whole (O26a for a parameter): its copy is made in the result scope
+# at entry, so what it grew by lives on (it was built in the frame, given back as the call returned: Votum's analyzer
+# read a claim's text list so, "out of memory" or use after scope by the scope sanitizer)
+type Bag struct(n I64) {
+    n
+    names Vec<String> = Vec<String>()
+    nums Vec<I64> = Vec<I64>()
+}
+
+fn grown(c Bag, k I64) Bag {
+    if k % 3 == 0: return c
+    for i in range k {
+        c.names.Push("name " + $i + " of " + $k)
+        c.nums.Push(i * k)
+    }
+    return c
+}
+
+fn grownAll() I64 {
+    out := Vec<Bag>()
+    for k in range 1, 6 {
+        b := grown(Bag(k), k)
+        out.Push(b)
+    }
+    churn()
+    t I64 = 0
+    for b in out {
+        t = t * 10 + b.names.Len()
+        for x in b.names { if not x.StartsWith("name "): t += 1000000 }
+    }
+    return t * 100 + out[4].nums[4]
+}
+
 test borrowed "hands back the parameter's own copy, made in the result scope" { assert borrowed() == 349 }
 test counted "keeps an instance given as a function value" { assert counted() == 4243 }
 test heads "hands back a slice of a parameter's copy" { assert heads() == 3196 }
@@ -142,6 +175,7 @@ test instances "keeps a constructor parameter in the instance" { assert instance
 test vecs "keeps a parameter where a reference parameter reaches" { assert vecs(4) == 1234030 }
 test bindings "keeps a match binding past its clause" { assert bindings(3) == 11036 }
 test slices "hands back a slice of a run-time array parameter's copy" { assert slices(2) == 3051 }
+test grown "hands back a parameter it grew, its parts built where the result goes" { assert grownAll() == 1204520 }
 
 assert borrowed() == 349 and counted() == 4243 and heads() == 3196 and instances() == 42073
 assert vecs(4) == 1234030 and bindings(3) == 11036 and slices(2) == 3051

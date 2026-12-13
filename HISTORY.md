@@ -44867,3 +44867,20 @@ freePort, firstLine, learnedPrint) and the tests sat at the top level of std/tls
 carried code that runs openssl and sh. They are now inside `if TestBuild { }`; `olang test std/tls.olang` runs the same
 three tests, and the module in an ordinary build has 18 functions instead of 23. The claim still reads UNKNOWN only for
 the C functions that may load code (OpenSSL, getaddrinfo), which an assume line accepts.
+
+## 2026-12-13: a by-value parameter grown and handed back whole lives where the result goes (O26a, R3; a bug, found by Votum's analyzer)
+
+Votum's analyzer stopped with "out of memory" copying a claim (a struct of texts and Vec<String>s) on one line of the
+Odysx mesh vows, and not on others: whether it did depended on how long a define was, a sign of reading storage that
+had been given back. Reduced: `fn f(c C, n I64) C { for i in range n: c.M.Push("x" + $i); return c }` - a by-value
+parameter the body grows and hands back whole. The scope pass placed a local the function returns whole where the
+result goes (O26a, `decide`/`letMoved`), but a parameter is declared by no Let, so it never was: its own storage stayed
+in the frame, `Push` grew `c.M` in the frame's scope, and the return handed the caller a value whose buffer the frame's
+closing gave back (garbage under `-free late`, caught by `-sanitize`; the call `b := f(a, n)` then copying `b.M`
+read a reused chunk's length). R3 makes a by-value parameter's copy where it is kept only when a reference to it
+outlives the call; returned whole by value it was not "kept". Now `Scoper.paramsReturned`, as the body is entered: a
+by-value parameter the flow analysis finds returned directly (O26a's flDirect), holding storage, not already lifted by
+R3, lives in the result term - its copy made there at entry (R3's entry copy, Plan.Stored), so what the body grows it
+by is built there. A function with no result scope (its result holds no reference and is no arena value) is left as it
+was. Regression: checks/fixtures/freeing/paramgrown.olang (built, `-free late`, `-sanitize` and the evaluator agree:
+"0 65122"; the old compiler printed garbage under `-free late` and stopped under `-sanitize`), and keptparams' `grown`.
