@@ -44867,3 +44867,25 @@ freePort, firstLine, learnedPrint) and the tests sat at the top level of std/tls
 carried code that runs openssl and sh. They are now inside `if TestBuild { }`; `olang test std/tls.olang` runs the same
 three tests, and the module in an ordinary build has 18 functions instead of 23. The claim still reads UNKNOWN only for
 the C functions that may load code (OpenSSL, getaddrinfo), which an assume line accepts.
+
+## A by-value parameter grown and handed back builds where the result goes (2026-12-13)
+
+Votum's analyzer crashed with "out of memory" asking for a 2^63-byte chunk: a by-value `spec.Claim` given
+`c.Params = Vec<String>()` and pushed to, then returned. The minimal shape, `fn f(v Vec<I64>) Vec<I64> { v.Push(1);
+return v }`, failed under `-sanitize` ("use after scope closed") and with `-free late` too, so it was placement, not early
+freeing. The scope pass gave a by-value parameter's own storage the body's block (B(0), O4b's table), so `Push`'s
+receiver - where the Vec lives, where its buffer grows - was that block; its references were V(p), which the return
+asks the caller to keep, so nothing saw that the grown buffer was in a block closing as the copy left. A local in the
+same place is moved by O26a (`w := v; w.Push(1); return w` was right all along); a by-value parameter had no such move,
+and a store of it (`keep.Push(v)`, `out.Push(v)`) was right only because a store copies deep (QCE).
+
+The fix gives the parameter O26a's move: `scope.paramsReturned` runs O26a's flow over the body for each by-value
+parameter the body writes (assigned, stored into, lent writably - `paramWritten`, shared with D9b's walk) and holds no
+destructor, isn't a run-time array and isn't lifted by R3; one returned gets the result scope as its storage term,
+`Plan.Stored` and `Plan.RetFrame`, so builds through it go there. Lowering's `retFrame` now takes a parameter as it takes
+a local: its slot stays in the frame (no entry copy), its parts' builds go to the result scope (fieldStor); where
+something names its slot past the body it falls back to R3's entry copy. A parameter only read, or written and not
+returned, is untouched - its growth still ends with the call. Decided: the result scope rather than V(p), as O26a does,
+so the caller's argument scope does not grow for what only the result holds. tests/paramgrow (a Vec, a struct's Vec
+field pushed and given a new Vec, a loop of 2000 calls, a return on one path) fails under `-sanitize` before and passes
+built, `-sanitize`, `-debug -sanitize`, `-free late` and under OLANG_EVALUATE; `-memory -check` passes the repro.

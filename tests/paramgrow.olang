@@ -1,0 +1,74 @@
+# O26a for a by-value parameter: a callee that grows its by-value parameter - a Vec pushed, a struct's Vec field
+# pushed or given a new Vec - and hands it back builds what it grows where the result goes, never in its own block,
+# which closes as the returned copy leaves. make scopesan runs these under the scope sanitizer.
+
+type item struct(name String) {
+    name
+    meaning Vec<String> = Vec<String>()
+    params Vec<String> = Vec<String>()
+}
+
+fn grown(v Vec<I64>) Vec<I64> {
+    v.Push(1)
+    return v
+}
+
+fn grownMany(v Vec<I64>, n I64) Vec<I64> {
+    for i in range n: v.Push(i)
+    return v
+}
+
+fn typed(c item) item {
+    c.meaning.Push("m")
+    return c
+}
+
+fn refilled(c item, n I64) item {
+    c.params = Vec<String>()
+    for i in range n: c.params.Push("p" + $i)
+    c.meaning.Push($c.name + "!")
+    return c
+}
+
+# returned on one path only, the other handing back a new value
+fn grownIf(v Vec<I64>, keep Bool) Vec<I64> {
+    v.Push(7)
+    if keep: return v
+    return Vec<I64>()
+}
+
+test "a by-value Vec parameter grown and handed back" {
+    a := Vec<I64>()
+    b := grown(a)
+    assert b.Len() == 1 and b[0] == 1
+    assert a.Len() == 0
+    c := grownMany(b, 100)
+    assert c.Len() == 101 and c[100] == 99
+    assert b.Len() == 1
+}
+
+test "a struct's Vec field grown through a by-value parameter and handed back" {
+    x := item("a")
+    y := typed(x)
+    assert y.meaning.Len() == 1 and y.meaning[0] == "m"
+    assert x.meaning.Len() == 0
+    z := refilled(y, 20)
+    assert z.params.Len() == 20 and z.params[19] == "p19"
+    assert z.meaning.Len() == 2 and z.meaning[1] == "a!"
+}
+
+test "a by-value parameter grown and handed back, called many times" {
+    total := 0
+    for i in range 2000 {
+        v := grownMany(grown(Vec<I64>()), i % 40)
+        total += v.Len()
+        c := refilled(typed(item("n" + $i)), i % 9)
+        total += c.params.Len() + c.meaning.Len()
+    }
+    assert total == 52993
+}
+
+test "a by-value parameter handed back on one path" {
+    assert grownIf(Vec<I64>(), true).Len() == 1
+    assert grownIf(Vec<I64>(), false).Len() == 0
+}

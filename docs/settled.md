@@ -940,7 +940,10 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
 - **A returned local lives where the result goes (O26a).** A value or reference local the function returns, or that
   flows into what it returns, lives in the result scope (Go's escape analysis, static), including through a returned
   lambda's captures; one returned only whole, by value, whose storage nothing names past the body keeps its own slot
-  in the frame (Plan.RetFrame, freeing gap 19, 2026-11-15). A constructor field given a conditional or a match is the
+  in the frame (Plan.RetFrame, freeing gap 19, 2026-11-15). **A by-value parameter the body writes and returns** follows
+  it for what is built through it - a `v.Push(1); return v` grows into the result scope, its slot in the frame
+  (scope.paramsReturned, 2026-12-13; before, the growth went to the body's block and the returned copy read freed
+  storage). A constructor field given a conditional or a match is the
   instance's slot (C2d, E28). **A call's writable reference result lands in a parameter's derived scope** where its
   obligations say (O18c, oann's learnerarg, 2026-11-15), a field so landed in going back where its callers cannot show
   what that asks. **A getter's writable reference to a global** is the program's scope wherever the call stands: a callee
