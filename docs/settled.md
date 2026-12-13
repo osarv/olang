@@ -1015,7 +1015,9 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   one body, no change to how it is called, so it works through function values. A match binding kept past its clause
   has its copy made where it is kept, as a local. A generator's parameter and one holding a destructor value keep their
   frame. compiler/'s and bench's IR are unchanged. The caller building a fresh argument there directly (the copy
-  left out) is not built: an optimization.
+  left out) is not built: an optimization. A by-value parameter the body hands back whole, holding storage, lives
+  where the result goes as a returned local does (O26a, `Scoper.paramsReturned`): its copy made there at entry, so what
+  the body grows it by outlives the frame (2026-12-13, found by Votum).
 - **Tasks' storage at the join's level (O28, P2, P4a, D16e, E31b; R4 of docs/refusals.md, 2026-11-09, mine within the
   user's decisions).** Storage declared inside a join that a task is handed, calls through or captured (an argument, a
   lambda and its captures, a clause's captures, a closure held in an instance, an enum payload) is built at the join
