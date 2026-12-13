@@ -1,0 +1,5 @@
+# check: fail error[M19]: a method of Map is declared in that type's module
+# M19: a method of another module's type is refused even where the type has none of the name
+fn (m Map<I64, I64>&) Twice(k I64) I64 { return m[k] * 2 }
+fn main() {
+}

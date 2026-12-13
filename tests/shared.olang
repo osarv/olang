@@ -18148,7 +18148,7 @@ fn dkDivmod(a I64, b I64) I64, I64 ? {
     if not b > 0: error ArgumentError.Invalid("dkDivmod: b > 0")
     return a / b, a % b
 }
-fn (l mut Vec<I64>&) dkPushSmall(x I64) ? {
+fn dkPushSmall(l mut Vec<I64>&, x I64) ? {
     if not x < 100: error ArgumentError.Invalid("dkPushSmall: x < 100")
     l.Push(x)
 }
@@ -18187,8 +18187,8 @@ fn dkHalf(n I64) I64 ? ArgumentError {
 
 fn dkPushedLen() I64 {
     l := Vec<I64>()
-    l.dkPushSmall(7)!
-    l.dkPushSmall(8)!
+    dkPushSmall(l, 7)!
+    dkPushSmall(l, 8)!
     return l.Len()
 }
 
@@ -18211,8 +18211,8 @@ test "D17e: requirements hold where the evaluator computes the calls - baked and
     assert dkPushedLen() == 2 and dkPercent(1, 4)! == 25
     whole := 60
     l := Vec<I64>()
-    l.dkPushSmall(1)!
-    l.dkPushSmall(1)!
+    dkPushSmall(l, 1)!
+    dkPushSmall(l, 1)!
     assert dkPercent(30, whole)! + l.Len() + dkSum(Array<I64>[1, 2, 3])! == DkBaked
 }
 
@@ -18247,9 +18247,9 @@ test "D17: requirements checked on entry, in every build, failing with ArgumentE
     l := Vec<I64>()
     broke := false
     big := 100
-    try l.dkPushSmall(3) catch ArgumentError.Invalid { broke = true }
+    try dkPushSmall(l, 3) catch ArgumentError.Invalid { broke = true }
     assert not broke and l.Len() == 1
-    try l.dkPushSmall(big) catch ArgumentError.Invalid { broke = true }
+    try dkPushSmall(l, big) catch ArgumentError.Invalid { broke = true }
     assert broke and l.Len() == 1
     odd := 9
     assert (try dkHalf(odd) catch ArgumentError default -1) == -1 and dkHalf(odd + 1)! == 5

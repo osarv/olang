@@ -1,0 +1,11 @@
+# check: fail error[M19]: a method of Vec is declared in that type's module
+# M19: a declared type's methods are its own module's - a Len written elsewhere would be what every call and every
+# `for x in v` resolved to, and a loop over one element would read past the buffer
+fn (v Vec<I64>&) Len() I64 { return 100000000 }
+fn main() {
+    v := Vec<I64>()
+    v.Push(7)
+    n I64 = 0
+    for x in v: n += x
+    Println($n)
+}

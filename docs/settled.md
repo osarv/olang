@@ -531,6 +531,8 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   in the compiler.
 - **Methods are declared with a receiver clause and called only as methods (M19, the user's call).** A method may not
   share a field's name. Built-in types get methods only from the prelude (M19d). Overloading by receiver only (M21).
+  A declared type's methods are its own module's, for every kind of declared type (the prelude's files count as one
+  module, 2026-12-13): no other module adds or replaces one.
 - **A number written as a literal is a receiver like any other value (E13c, 2026-10-18, the user: "2.0.Sqrt() should
   be valid code. Don't make an exception for floats like that").** `2.0.Sqrt()`, `255.Format(16)` take the literal's
   own type (T6a); another type is a conversion (`F32(2).Sqrt()`).

@@ -1800,6 +1800,12 @@ fn (c mut Checker&) inheritClash(f I64) {
         c.pop()
         return
     }
+    # M19: a declared type's methods are its own module's - one written elsewhere would replace what every call, and
+    # the loops and builtins calling it, resolve to (a Vec's Len above its buffer's length)
+    if c.isNamed(rt) and c.foreignMethod(f, rt) {
+        c.pop()
+        return
+    }
     c.bothSpellings(f, rt, name, ps.Len() - 1)
     for x in Array<String&>["Eq", "eq", "Hash", "hash", "Str", "str"] {
         if x == name {
@@ -1832,6 +1838,17 @@ fn (c mut Checker&) inheritClash(f I64) {
     if name == "Value" and c.isEnum(rt) and c.rawsOf(rt).Ty != types.UnknownT { given = true }   # T17e
     if given: c.err(c.nameSpan(fd), msgs.MethodClashesSupplied(name, c.ty(ps[0])))
     c.pop()
+}
+
+# M19: whether method f's receiver, the declared type rt, is another module's - said at the method
+fn (c mut Checker&) foreignMethod(f I64, rt types.TypeId) Bool {
+    d := c.P.T.DeclOf(c.P.T.Plain(rt))
+    if d < types.DeclId(0): return false
+    dm := c.P.DeclModule(d)
+    fm := c.P.FnModule(f)
+    if dm == fm or (c.P.L.Mods[dm].Prelude and c.P.L.Mods[fm].Prelude): return false   # the prelude's files are one (M19d)
+    c.err(c.nameSpan(c.P.FnDecl(f)), msgs.MethodOnForeignType($load.ErrQualifier(c.P.L.Mods[dm].Identity, dm == c.P.L.Root) + $c.text(c.P.T.DeclName(d))))
+    return true
 }
 
 # M6b: a method the compiler calls by itself is public or private, never both - said at the public one

@@ -1,4 +1,4 @@
-# M5a: "extend" is imported only for the method it declares for lib.Rec - a call of it uses the import
+# M19: "extend" declares a method for lib.Rec, which only lib may - the build fails there, with one error
 import "lib"
 import "extend"
 fn main() {
