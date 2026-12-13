@@ -942,7 +942,8 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
 - **A returned local lives where the result goes (O26a).** A value or reference local the function returns, or that
   flows into what it returns, lives in the result scope (Go's escape analysis, static), including through a returned
   lambda's captures; one returned only whole, by value, whose storage nothing names past the body keeps its own slot
-  in the frame (Plan.RetFrame, freeing gap 19, 2026-11-15). A constructor field given a conditional or a match is the
+  in the frame (Plan.RetFrame, freeing gap 19, 2026-11-15). **A by-value parameter the body returns** follows it (below):
+  returned only whole, its slot stays in the frame (RetFrame) and its growth goes to the result scope. A constructor field given a conditional or a match is the
   instance's slot (C2d, E28). **A call's writable reference result lands in a parameter's derived scope** where its
   obligations say (O18c, oann's learnerarg, 2026-11-15), a field so landed in going back where its callers cannot show
   what that asks. **A getter's writable reference to a global** is the program's scope wherever the call stands: a callee
@@ -1018,8 +1019,9 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   has its copy made where it is kept, as a local. A generator's parameter and one holding a destructor value keep their
   frame. compiler/'s and bench's IR are unchanged. The caller building a fresh argument there directly (the copy
   left out) is not built: an optimization. A by-value parameter the body hands back whole, holding storage, lives
-  where the result goes as a returned local does (O26a, `Scoper.paramsReturned`): its copy made there at entry, so what
-  the body grows it by outlives the frame (2026-12-13, found by Votum).
+  where the result goes as a returned local does (O26a, `Scoper.paramsReturned`), so what the body grows it by outlives
+  the frame (2026-12-13, found by Votum): handed back only whole with its slot named nowhere past the body, its slot
+  stays in the frame (RetFrame); else its copy is made there at entry (R3).
 - **Tasks' storage at the join's level (O28, P2, P4a, D16e, E31b; R4 of docs/refusals.md, 2026-11-09, mine within the
   user's decisions).** Storage declared inside a join that a task is handed, calls through or captured (an argument, a
   lambda and its captures, a clause's captures, a closure held in an instance, an enum payload) is built at the join

@@ -67,6 +67,8 @@ test block cannot make (programs that must fail to compile, whole builds) live i
   run time.
 - `fixedrows.olang` - T7d: rows an array of arrays lays out in place, stored where rows of a run-time length are
   held (a field, a Vec's element, a mutable global, a local assigned again, a returned value), copied in at the store.
+- `paramgrow.olang` - a by-value parameter grown (a Vec pushed, a struct's Vec field pushed or given a new Vec) and
+  handed back: what it grows is built where the result goes (O26a); run under the scope sanitizer by `make scopesan`.
 - `valueparts.olang` - QCE: arrays of a run-time length held by value inside values (fields, elements, payloads, type
   arguments, a constructor's by-value parameter) - stores copy in, a copy of the whole copies them, a by-value argument
   is the callee's own copy; `Map<String, V>` owns its keys. Baked and decided while compiling beside the run time.

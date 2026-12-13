@@ -650,6 +650,12 @@
 | ok - an argument a default reads is evaluated once, in order
 | ok - a receiver and a reference parameter read by a default
 | ok - a constructor's default reads the parameters before it
+=== test tests/paramgrow.olang
+| status 0
+| ok - a by-value Vec parameter grown and handed back
+| ok - a struct's Vec field grown through a by-value parameter and handed back
+| ok - a by-value parameter grown and handed back, called many times
+| ok - a by-value parameter handed back on one path
 === test tests/place.olang
 | status 0
 | ok - Place.Here is where it is written

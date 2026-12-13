@@ -44885,6 +44885,22 @@ by is built there. A function with no result scope (its result holds no referenc
 was. Regression: checks/fixtures/freeing/paramgrown.olang (built, `-free late`, `-sanitize` and the evaluator agree:
 "0 65122"; the old compiler printed garbage under `-free late` and stopped under `-sanitize`), and keptparams' `grown`.
 
+## 2026-12-13: a by-value parameter handed back keeps its slot in the frame; one flowing into the result moves too (O26a)
+
+A second session fixed the same bug from the minimal shape `fn f(v Vec<I64>) Vec<I64> { v.Push(1); return v }` (also
+`-sanitize` "use after scope closed", and with `-free late`, so placement, not early freeing) and merged after the entry
+above. The two are one `Scoper.paramsReturned` now, which differs from the entry above in two ways. A parameter handed
+back only whole, by value, gets `Plan.RetFrame` as a returned local does, and lowering's `retFrame` takes a parameter as
+it takes a local: its slot stays in the frame and only its parts' builds go to the result scope (fieldStor) - no deep
+copy at every call's entry, which the entry above made of every by-value parameter returned whole, even one only read
+(`fn id(v Vec<I64>) Vec<I64> { return v }`); where something names its slot past the body, or it is an array of a
+run-time length, R3's entry copy stays. And a parameter that flows into what is returned rather than being it (O26a's
+`fl` beside `flDirect`, as `decide` takes for a local) moves as well. D9b's walk for a parameter written shares the
+helper `paramWritten`. tests/paramgrow (a Vec, a struct's Vec field pushed and given a new Vec, a by-value receiver
+chained, a loop of 2000 calls, a return on one path) failed under `-sanitize` before either fix; it passes built,
+`-sanitize`, `-debug -sanitize`, `-free late` and under OLANG_EVALUATE (evaldiff), with the freeing, earlyfree and
+scopesan scenarios.
+
 ## 2026-12-13: std/jni - calls into Java a checker can read
 
 The Odysx app reached Java by copying a function pointer out of the JNIEnv table with libc calls on integer addresses
