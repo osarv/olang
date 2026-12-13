@@ -1,0 +1,11 @@
+# check: fail 'Circle' is a case of Shape, and a case is written with its enum's name
+# also: write 'Shape.Circle(r)'
+# never: is not covered
+type Shape enum { Circle(r F64), Sq(s F64) }
+fn A(s Shape) F64 {
+    match s {
+        case Circle(r): return r
+        case Shape.Sq(x): return x
+    }
+}
+fn main() { }

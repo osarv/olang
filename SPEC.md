@@ -8628,7 +8628,7 @@ other entry point; or it names a file, which is built and run (B3g):
 ```
 command   ::= "olang" [ mode-word ] { option } { argument }
 mode-word ::= "build" | "compile" | "test" | "run" | "format" | "explain" | "help" | "doc" | "fix"
-            | "bindgen" | "profile" | "api" | "serve" server
+            | "bindgen" | "profile" | "api" | "check" | "serve" server
 server    ::= "lsp" | "mcp" | "jupyter"
 option    ::= "-output" PATH | "-debug" | "-quick" | "-checked" | "-race" | "-sanitize" | "-target" NAME
             | "-define" NAME "=" VALUE | "-update" | "-check" | "-html" DIR | "-library" | "-memory"
@@ -8641,7 +8641,7 @@ other word there is a mode, and one that names none is an error listing the mode
 and the protocol it serves; `serve` alone, or with a word naming no protocol, is an error. Nothing at all after `olang` opens the prompt (B22). After a mode, a word that is no option is one of its files, as written. The modes are `build` (B3), `compile` (B2), `test` (B3a), `run` (B3e), `format` (B13),
 `explain` (B11a, B11b), `help` (`help` lists the modes, `help MODE` a mode's options - `help serve lsp` a server's,
 `help serve` the servers -, `help file` scripting mode's), `doc` (B14), `fix` (B17), `bindgen` (§11 X16), `profile` (B20),
-`api` (B21), `serve lsp` (B15), `serve mcp` (B16) and `serve jupyter` (B23). An
+`api` (B21), `check` (B26), `serve lsp` (B15), `serve mcp` (B16) and `serve jupyter` (B23). An
 **option** is a word beginning with `-`, written after the mode (or, in scripting mode, before the file), and applies to
 the modes this table names; an option given to another mode is an error naming the modes it applies to, and a word
 beginning with `-` that is no option is an error:
@@ -8653,7 +8653,7 @@ beginning with `-` that is no option is an error:
 | `-quick` | scripting mode, build, compile, test, profile, explain, run, serve jupyter | B2g, B20, B11d |
 | `-checked` | scripting mode, build, compile, test, run, serve jupyter | E16g |
 | `-target NAME` | scripting mode, build, compile, test, run, explain, doc, serve lsp, serve mcp | B12 |
-| `-define Name=value`, `-update` | scripting mode, build, compile, test, run, explain, doc, serve lsp, serve mcp, profile, serve jupyter | B10, §4 M23c |
+| `-define Name=value`, `-update` | scripting mode, build, compile, test, run, explain, doc, serve lsp, serve mcp, profile, serve jupyter, check | B10, §4 M23c |
 | `-check` | format, fix, scripting mode, build, test, run | B13, B17, B18a |
 | `-html DIR` | doc | B14 |
 | `-library` | build | §11 X14 |
@@ -9511,6 +9511,8 @@ caps). What they write that was asked for (`doc -html DIR`) goes where it was as
 **B16.** `serve mcp` serves the Model Context Protocol on the standard input and output (JSON-RPC 2.0, one message a line)
 with the tools `check` (a file's diagnostics, each its file, line, column, rule and message), `explain` (B11b),
 `doc` (B14, deprecated items marked as there), `format` (B13, the formatted text, the file unchanged) and `test` (B3a, each test's outcome).
+Its `check` result carries, besides each diagnostic's notes, its `fixes` (B26). It serves one resource, `olang://agent-card`
+(`resources/list`, `resources/read`): the card of `docs/agent-card.md`, which `olang help agent` prints too.
 
 **B17.** `fix <file or directory> ...` rewrites code written in an older language to the language of today, by running
 the migration tools the language's changes came with (`tools/`, beside the compiler's `std/`; `OLANG_TOOLS` names another
@@ -9841,6 +9843,18 @@ naming olang where it had none. A cell that fails ends the run with status 1, th
 output; with `-continue` they run too, the status still 1. A notebook that cannot be read, is no notebook or cannot be
 written is status 2. A notebook runs alone: a word after it other than an option is an error, and `-continue` given
 with a `.olang` file is an error.
+
+**B26 (diagnostics for agents).** `check FILE.olang` loads the program FILE is the root of and checks it as `build` does
+(its compile-time values and asserts decided, the scope rules held), building nothing, and writes one line of JSON to the
+standard output: `{"diagnostics":[D...],"errors":N}`, each D an object `{"file","line","column","endLine","endColumn",
+"rule","message","notes":[...],"fixes":[...]}` - lines and columns from 1, columns in bytes, `rule` absent where the error
+has none, each note `{file,line,column,endLine,endColumn,message}` with `"kind":"help"` for what to write instead. A fix is
+an edit a tool may apply as it stands: `{file,line,column,endLine,endColumn,replacement,certainty}` - replace the text from
+the start to the end by `replacement` - and is given only where the mistake and its correction are both certain (so far:
+the text joined with a value that needs `$`, `while` for `for`, an import path's quotes, `mut` or a `let`/`var` before a
+declaration, and a case written without its enum's name); `certainty` is `"certain"`. `serve mcp`'s `check` gives the same
+object as its structured content. The status is 1 where there are errors, else 0. The only option is `-define`. `help agent`
+prints the card an agent reads before it writes olang, and `doc` takes a std module as `std/os`, not only a file.
 
 ## 11. External Functions
 

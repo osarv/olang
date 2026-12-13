@@ -7731,6 +7731,21 @@ fn (c mut Checker&) fitIntoFixed(x typed.Expr&, have types.TypeId, want types.Ty
     return typed.Expr.Prim(sp, want, typed.PrimOp.Convert, typed.Check.Abort, gather(c.exprs, from))
 }
 
+# whether the join written at sp - its "+" - has a rendering "$x" on each side: "$a + $b", which joins text where the
+# numbers' sum was meant (E11b)
+fn (c mut Checker&) dollarJoin(sp source.Span) Bool {
+    t :~ c.P.L.Diags.TextOf(c.fr().File)
+    i := I64(sp.Start)
+    if i >= t.Len() or t[i] != '+': return false
+    j := i + 1
+    for j < t.Len() and t[j] == ' ': j++
+    if j >= t.Len() or t[j] != '$': return false
+    k := i - 1
+    for k >= 0 and t[k] == ' ': k--
+    for k >= 0 and (t[k].IsLetter() or t[k].IsDigit() or t[k] == '_' or t[k] == '.'): k--
+    return k >= 0 and t[k] == '$'
+}
+
 # fit's E12 error: nothing makes x fit; two types of one name are told apart by the modules declaring them
 fn (c mut Checker&) mismatch(x typed.Expr&, have types.TypeId, want types.TypeId, sp source.Span) typed.Expr& {
     ws := c.ty(want)
@@ -7749,6 +7764,8 @@ fn (c mut Checker&) mismatch(x typed.Expr&, have types.TypeId, want types.TypeId
         c.err(sp, msgs.CharsForText(hs, ws))
     } else if c.deref(want) == c.textType() and hd == "StringBuilder" {
         c.err(sp, msgs.BuilderForText(ws))
+    } else if c.isNumber(wd) and c.deref(have) == c.textType() and c.dollarJoin(sp) {
+        c.err(sp, msgs.TextJoinNotSum(ws, hs))
     } else {
         c.err(sp, msgs.TypeMismatch(ws, hs))
     }
@@ -11075,7 +11092,9 @@ fn (c mut Checker&) textOperand(x ast.Expr&, v typed.Expr&, ps mut Vec<typed.Pie
         c.err(at, msgs.TextPlusChars(c.ty(t), c.src(at)))
         return
     }
-    c.err(at, msgs.TextPlusValue(c.ty(t), c.renderingOf(x)))
+    rendering := c.renderingOf(x)
+    rec := c.err(at, msgs.TextPlusValue(c.ty(t), rendering))
+    if not c.ty(t).StartsWith("MapEntry<") and not rendering.EndsWith("(...)"): c.P.L.Diags.Fix(rec, c.at(at), rendering)
 }
 
 # a value of a "+" with a String on either side (E11b): the two checked operands joined
@@ -11934,14 +11953,37 @@ fn (c mut Checker&) unknownType(sp source.Span, n source.NameId, constraint Bool
     if c.unknownTypes.Has(key): return
     c.unknownTypes.Put(key, true)
     name :~ c.text(n)
+    if c.letDeclared(sp, name): return
     best := c.suggest(name, false)
     if best.Len() == 0: best = c.importedTypeNamed(name)
     std :~ c.stdTypeModule(name) if best.Len() == 0 else ""
     if std != "": c.err(sp, msgs.UnknownTypeStd(c.tok(n), std, name))
     else if best.Len() == 0 and constraint: c.err(sp, msgs.UnknownConstraint(c.tok(n)))
+    else if best.Len() == 0 and msgs.TypeHabit(name) != "": c.err(sp, msgs.UnknownTypeHabit(c.tok(n), msgs.TypeHabit(name)))
     else if best.Len() == 0: c.err(sp, msgs.UnknownType(c.tok(n)))
     else if c.P.T.Prim(best) != types.UnknownT: c.err(sp, msgs.UnknownNumberType(c.tok(n), best))
     else: c.err(sp, msgs.UnknownTypeMeant(c.tok(n), best))
+}
+
+# D3: "let y = 2" - read as a local named let of the type y - said as what it was meant for, with the fix; false for any
+# other unknown type
+fn (c mut Checker&) letDeclared(sp source.Span, name String&) Bool {
+    t :~ c.P.L.Diags.TextOf(c.fr().File)
+    e := I64(sp.End)
+    for e < t.Len() and t[e] == ' ': e++
+    if e >= t.Len() or t[e] != '=' or (e + 1 < t.Len() and t[e + 1] == '='): return false
+    k := I64(sp.Start) - 1
+    for k >= 0 and t[k] == ' ': k--
+    w := k
+    for k >= 0 and t[k].IsLetter(): k--
+    word :~ t[k + 1:w + 1]
+    if word != "let" and word != "var" and word != "const": return false
+    j := k
+    for j >= 0 and (t[j] == ' ' or t[j] == '\t'): j--
+    if j >= 0 and t[j] != '\n' and t[j] != '{': return false
+    rec := c.err(source.Span(I32(k + 1), I32(w + 1)), msgs.LetDecl(word))
+    c.P.L.Diags.Fix(rec, c.at(source.Span(I32(k + 1), I32(e + 1))), $name + " :=")
+    return true
 }
 
 # M10, B11: the std module named for a type of that name that declares it ("Deque": "deque"), "" for none
@@ -26791,6 +26833,8 @@ fn (c mut Checker&) sayUncovered(m ast.Match&, st types.TypeId, rows Vec<Array<a
     et := c.deref(st)
     ssp := m.Subject.Span()
     if c.isEnum(et) {
+        # a case written without its enum's name is said where it stands, not again as a case left out
+        if c.P.L.Diags.KindWithin(c.fr().File, I64(m.Sp.Start), I64(m.Sp.End), msgs.Diag.CaseNeedsEnum): return
         k := c.firstUncovered(rows, et)
         cn :~ c.P.T.CaseNames(et)
         if k >= 0 { c.err(ssp, msgs.MatchNotExhaustive(c.text(cn[k]) if cn.Len() > 0 and k < cn.Len() else "?", c.ty(et))) }
@@ -27336,6 +27380,15 @@ fn (c mut Checker&) caseTag(x ast.Expr&, et types.TypeId) I64 {
     }
 }
 
+# whether the enum et has a case named n
+fn (c mut Checker&) hasCaseNamed(et types.TypeId, n source.NameId) Bool {
+    cn :~ c.P.T.CaseNames(et)
+    for i in range cn.Len() {
+        if cn[i] == n: return true
+    }
+    return false
+}
+
 # M6a: an enum's case is public by its own first letter - another module's private one is said where it is named
 fn (c mut Checker&) casePublic(t types.TypeId, n source.NameId, sp source.Span) {
     if c.text(n)[0].IsUpper() or c.frames.Len() == 0 or c.P.T.DeclModule(c.P.T.DeclOf(t)) == c.fr().Mi: return
@@ -27468,6 +27521,17 @@ fn (c mut Checker&) callPattern(sp source.Span, path ast.Expr&, subs Array<ast.P
                     return c.lit(sp, types.BoolT, 0)
                 }
                 c.err(memberSpan(msp, c.text(n).Len()), c.noCase(et, n))
+                return c.lit(sp, types.BoolT, 0)
+            }
+        }
+        case ast.Expr.Name(nsp, n) {
+            # S12: "case Circle(r)" for Shape.Circle(r) - the enum's name left off
+            if c.isEnum(et) and c.hasCaseNamed(et, n) {
+                en := c.ty(et)
+                plain := en.Len() > 0 and not en.Contains("<")
+                written := $en + "." + $c.text(n) + $c.src(source.Span(nsp.End, sp.End)) if plain else $c.text(n)
+                rec := c.err(sp, msgs.CaseNeedsEnum(c.text(n), en, written))
+                if plain: c.P.L.Diags.Fix(rec, c.at(nsp), $en + "." + $c.text(n))
                 return c.lit(sp, types.BoolT, 0)
             }
         }

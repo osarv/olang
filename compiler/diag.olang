@@ -47,12 +47,13 @@ type record struct(at Where, rule String&, text String&, kind msgs.Diag, group I
 
 # a note on the error numbered rec - or a help (what to write instead, written after the notes). plain: the message's own
 # reason or fix, at the error's place, with no excerpt of its own
-type note struct(rec I64, at Where, text String&, help Bool = false, plain Bool = false) {
+type note struct(rec I64, at Where, text String&, help Bool = false, plain Bool = false, fix Bool = false) {
     rec
     at
     text
     help
     plain
+    fix
 }
 
 # what an error is reported inside - a generic's body checked for one instantiation (G16): every error reported while
@@ -263,6 +264,13 @@ fn (d mut Diagnostics&) pushOwn(rec I64, at Where, m diagmsg.Msg) {
     if m.Help.Len() > 0: d.notes.Push(note(rec, at, m.Help, true, true))
 }
 
+# a fix the error numbered rec carries, for a tool to apply: the text from at's start to its end is replaced by text.
+# Only where the fix is certain - nothing is written of it beside the error's rows (Render), a tool reads it as Item.Fix
+fn (d mut Diagnostics&) Fix(rec I64, at Where, text String&) {
+    if rec < 0: return
+    d.notes.Push(note(rec, at, text, false, false, true))
+}
+
 # a note on the error numbered rec - nothing when that error was not reported
 fn (d mut Diagnostics&) Note(rec I64, at Where, m diagmsg.Msg) {
     if rec < 0: return
@@ -332,6 +340,18 @@ fn (d Diagnostics&) ErrorWithin(file I64, from I64, to I64, upto I64) Bool {
         if i >= d.records.Len(): break
         r := d.records[i]
         if not d.mayReport(r.group): continue
+        match r.at {
+            case Where.Span(f, s, _) { if f == file and s >= from and s < to { return true } }
+            case _ { }
+        }
+    }
+    return false
+}
+
+# whether an error of kind k was reported inside [from, to) of a file
+fn (d Diagnostics&) KindWithin(file I64, from I64, to I64, k msgs.Diag) Bool {
+    for r in d.records {
+        if r.kind != k or not d.mayReport(r.group): continue
         match r.at {
             case Where.Span(f, s, _) { if f == file and s >= from and s < to { return true } }
             case _ { }
@@ -503,7 +523,7 @@ fn (d Diagnostics&) Since(mark I64) Taken {
     t := Taken()
     for i in range mark, d.records.Len(): t.records.Push(d.records[i])
     for n in d.notes {
-        if n.rec >= mark: t.notes.Push(note(n.rec - mark, n.at, n.text, n.help, n.plain))
+        if n.rec >= mark: t.notes.Push(note(n.rec - mark, n.at, n.text, n.help, n.plain, n.fix))
     }
     for y in d.yielding {
         if y >= mark: t.yielding.Push(y - mark)
@@ -517,7 +537,7 @@ fn (d Diagnostics&) Since(mark I64) Taken {
 fn (d mut Diagnostics&) Replay(t Taken&) {
     base := d.records.Len()
     for r in t.records: d.records.Push(r)
-    for n in t.notes: d.notes.Push(note(n.rec + base, n.at, n.text, n.help, n.plain))
+    for n in t.notes: d.notes.Push(note(n.rec + base, n.at, n.text, n.help, n.plain, n.fix))
     for y in t.yielding: d.yielding.Push(y + base)
     for a in t.alone: d.alone.Push(a + base)
 }
@@ -544,7 +564,7 @@ fn (d mut Diagnostics&) SetFrom(o Diagnostics&) {
     d.records.Clear()
     d.notes.Clear()
     for r in o.records: d.records.Push(record(r.at, $r.rule, $r.text, r.kind, r.group, r.oncePerLine))
-    for n in o.notes: d.notes.Push(note(n.rec, n.at, $n.text, n.help, n.plain))
+    for n in o.notes: d.notes.Push(note(n.rec, n.at, $n.text, n.help, n.plain, n.fix))
     d.groupParent.Clear()
     d.groupState.Clear()
     d.held.Clear()
@@ -771,7 +791,7 @@ fn (d mut Diagnostics&) AllSaid() Vec<Said> {
 # a diagnostic as a tool reads it - an editor, an agent (B15, B16): an error, or a note or help on the error before it
 # (Help says which); its rule ("" for a note); the file AddFile numbered (-1 for none); its span's offsets in that file's text (-1 for none), or
 # the line it is about (0 for none); and its text
-type Item struct(Error Bool, Rule String&, File I64, Start I64, End I64, Line I64, Text String&, Help Bool = false) {
+type Item struct(Error Bool, Rule String&, File I64, Start I64, End I64, Line I64, Text String&, Help Bool = false, Fix Bool = false) {
     Error
     Rule
     File
@@ -780,14 +800,15 @@ type Item struct(Error Bool, Rule String&, File I64, Start I64, End I64, Line I6
     Line
     Text
     Help
+    Fix
 }
 
-fn Item.item(isError Bool, rule String&, at Where, text String&, help Bool = false) Item {
+fn Item.item(isError Bool, rule String&, at Where, text String&, help Bool = false, fix Bool = false) Item {
     return match at {
-        case Where.Span(f, s, e): Item(isError, rule, f, s, e, 0, text, help)
-        case Where.Line(f, l): Item(isError, rule, f, -1, -1, l, text, help)
-        case Where.File(f): Item(isError, rule, f, -1, -1, 0, text, help)
-        case Where.Nowhere: Item(isError, rule, -1, -1, -1, 0, text, help)
+        case Where.Span(f, s, e): Item(isError, rule, f, s, e, 0, text, help, fix)
+        case Where.Line(f, l): Item(isError, rule, f, -1, -1, l, text, help, fix)
+        case Where.File(f): Item(isError, rule, f, -1, -1, 0, text, help, fix)
+        case Where.Nowhere: Item(isError, rule, -1, -1, -1, 0, text, help, fix)
     }
 }
 
@@ -798,10 +819,13 @@ fn (d mut Diagnostics&) Items() Vec<Item> {
         rec := d.records[r]
         l.Push(Item.item(true, rec.rule, rec.at, rec.text))
         for nt in d.notes {
-            if nt.rec == r and not nt.help: l.Push(Item.item(false, "", nt.at, nt.text))
+            if nt.rec == r and not nt.help and not nt.fix: l.Push(Item.item(false, "", nt.at, nt.text))
         }
         for nt in d.notes {
             if nt.rec == r and nt.help: l.Push(Item.item(false, "", nt.at, nt.text, true))
+        }
+        for nt in d.notes {
+            if nt.rec == r and nt.fix: l.Push(Item.item(false, "", nt.at, nt.text, false, true))
         }
     }
     if d.fatal {
@@ -839,7 +863,7 @@ fn (d mut Diagnostics&) Render() String {
         rec := d.records[r]
         d.putRow(b, rec.at, "error", rec.rule, rec.text)
         for nt in d.notes {
-            if nt.rec == r and not nt.help: d.putNote(b, nt)
+            if nt.rec == r and not nt.help and not nt.fix: d.putNote(b, nt)
         }
         for nt in d.notes {
             if nt.rec == r and nt.help: d.putNote(b, nt)

@@ -1,0 +1,5 @@
+# check: fail olang has no '::'
+# also: write 'Vec<I64>()' for 'Vec::new()'
+fn main() {
+    v := Vec::new()
+}

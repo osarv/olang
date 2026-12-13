@@ -44936,3 +44936,23 @@ declare, which M19 and T31's argument for structural satisfaction rest on not ha
 tests/generators.olang `Twice`, tests/paramdefaults.olang `last`, tests/shared.olang `dkPushSmall`; in Votum,
 proof/vocab.olang `find` and tools/libtrace.olang `kindsOf`. Regression: checks' m19veclenoverride (the loop case),
 m19foreignstruct (replacing a std struct's method) and m19foreignnew (adding one to Map).
+
+## Diagnostics for agents (2026-12-13)
+
+From a trial of twenty programs written as a model writes them from other languages' habits (Oscar's research thread,
+`olang help agent`'s card is its answer): the compiler's first-attempt errors said nothing, or the wrong thing, for the
+commonest habits. Fixed in messages only - no syntax or meaning changed. Parse hints (parse.olang `hint`, the same
+mechanism as L18/S1b's): `import std/io` (M3, fix: the quoted path), `struct Foo` and `impl Foo` (D4, D7), `while`
+(S9, fix: `for`), `let`/`var`/`const` and `mut x := v` (D3; `let y = 2` parses as a local named `let` of type `y`, so the
+checker says it at the unknown type - `val U8 = 0` is legal, which is why the parser does not), `match` arms with `=>`
+(S12), `fn(I64) I64` types (T2), `spawn { }` and `t := spawn f()` (P1), `Vec::new()`, `&mut self` (D7). Checker:
+`case Circle(r)` with the enum's name left off was said as "case Circle of Shape is not covered" though written - now
+S12 "a case is written with its enum's name", with the fix, and the uncovered error is not said again for it; `m[k] = v`
+on a Map says `Put`/`Update`; an unknown `Option`, `Result`, `Box`, `Text`, `int`, `HashMap`, `List` says what olang
+writes; `for k, v in m` over a Map (k the index, v the entry - unchanged) says so when `k + v` is joined as text instead of
+sending the reader to `$v`; `x I64 = $a + $b` says the two are joined as text. A diagnostic may now carry a fix (diag
+`Fix`, `Item.Fix`): an edit certain enough to apply as it stands, never shown by Render or the LSP. `olang check FILE`
+(B26) writes the diagnostics as JSON with them, as `serve mcp`'s check does; `olang help agent` and the MCP resource
+`olang://agent-card` print docs/agent-card.md, embedded in the compiler; `olang doc std/os` names a std module. Not done:
+a warning for `"hi $x"` (legal code never warns), and reporting more than one parse error. Regression: checks'
+`agent_*` cases and the `agentdiag` scenario; mcp.olang's scripted session.
