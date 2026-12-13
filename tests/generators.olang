@@ -34,7 +34,7 @@ fn repeat<T>(x T, n I64) Iterator<T> {
     for _ in range n { yield x }
 }
 
-fn (l Vec<T>&) Twice() Iterator<T> {
+fn twice<T>(l Vec<T>&) Iterator<T> {
     for x in l {
         yield x
         yield x
@@ -102,7 +102,7 @@ test "D18: a generic generator, a generator method, text built for each value" {
     l.Push(1)
     l.Push(Ten)
     out := Vec<I64>()
-    for x in l.Twice(): out.Push(x)
+    for x in twice(l): out.Push(x)
     assert out.Len() == 4 and out[2] == 10 and out[3] == 10
     n I64 = 0
     for w in words("the  quick brown") {

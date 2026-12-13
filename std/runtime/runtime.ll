@@ -6730,3 +6730,682 @@ entry:
   ret i32 1
 }
 ; @end
+
+; JNI (std/jni): the calls an Android program makes into Java. The JVM hands a program a JNIEnv (a pointer to a table of
+; function pointers, JNINativeInterface) per thread; the runtime keeps the thread's here, so a program never holds the
+; table or a function pointer out of it, and each entry std/jni offers is a function of its own below, named for the
+; entry ("__olang_jni_FindClass" calls entry 6). The entry numbers are the JNI specification's table order (jni.h); the
+; Votum repository's tools/jnitrace calls every one in a real JVM and checks it does what its name says. A thread the
+; JVM did not start gets an env from the JavaVM (AttachCurrentThread) the first time it calls; std/jni's Detach lets it
+; go. The JavaVM is the one the activity or the first env named.
+@__olang_jni_env = thread_local(initialexec) global ptr null
+@__olang_jni_vm = global ptr null
+@__olang_jni_attached = thread_local(initialexec) global i1 false
+
+; the env Java handed a native method (its first argument), for this thread; the JavaVM from it (GetJavaVM, entry 219)
+define void @__olang_jni_enter(i64 %env) {
+entry:
+  %e = inttoptr i64 %env to ptr
+  store ptr %e, ptr @__olang_jni_env
+  %vm = load ptr, ptr @__olang_jni_vm
+  %have = icmp ne ptr %vm, null
+  %null = icmp eq ptr %e, null
+  %skip = or i1 %have, %null
+  br i1 %skip, label %done, label %find
+find:
+  %t = load ptr, ptr %e
+  %p = getelementptr ptr, ptr %t, i64 219
+  %f = load ptr, ptr %p
+  %slot = alloca ptr
+  store ptr null, ptr %slot
+  %r = call i32 %f(ptr %e, ptr %slot)
+  %got = load ptr, ptr %slot
+  store ptr %got, ptr @__olang_jni_vm
+  br label %done
+done:
+  ret void
+}
+
+; ANativeActivity_onCreate's activity: its JavaVM (at 8) and the main thread's env (at 16) kept; its Java object (at 24,
+; a global reference) given back
+define i64 @__olang_jni_activity(i64 %activity) {
+entry:
+  %a = inttoptr i64 %activity to ptr
+  %vmp = getelementptr i8, ptr %a, i64 8
+  %vm = load ptr, ptr %vmp
+  store ptr %vm, ptr @__olang_jni_vm
+  %envp = getelementptr i8, ptr %a, i64 16
+  %env = load ptr, ptr %envp
+  store ptr %env, ptr @__olang_jni_env
+  %objp = getelementptr i8, ptr %a, i64 24
+  %obj = load i64, ptr %objp
+  ret i64 %obj
+}
+
+; this thread's env: the one it was handed, else one from the JavaVM (AttachCurrentThread, entry 4 of JNIInvokeInterface),
+; else null (no JavaVM yet: every entry below then does nothing and gives 0)
+define ptr @__olang_jni_thread_env() {
+entry:
+  %e = load ptr, ptr @__olang_jni_env
+  %have = icmp ne ptr %e, null
+  br i1 %have, label %done, label %attach
+attach:
+  %vm = load ptr, ptr @__olang_jni_vm
+  %novm = icmp eq ptr %vm, null
+  br i1 %novm, label %none, label %call
+call:
+  %t = load ptr, ptr %vm
+  %p = getelementptr ptr, ptr %t, i64 4
+  %f = load ptr, ptr %p
+  %slot = alloca ptr
+  store ptr null, ptr %slot
+  %r = call i32 %f(ptr %vm, ptr %slot, ptr null)
+  %got = load ptr, ptr %slot
+  %ok = icmp eq i32 %r, 0
+  %use = select i1 %ok, ptr %got, ptr null
+  store ptr %use, ptr @__olang_jni_env
+  store i1 %ok, ptr @__olang_jni_attached
+  ret ptr %use
+none:
+  ret ptr null
+done:
+  ret ptr %e
+}
+
+; this thread let go of the JVM (DetachCurrentThread, entry 5), when the runtime attached it; a thread Java started keeps
+; its env
+define void @__olang_jni_detach() {
+entry:
+  %vm = load ptr, ptr @__olang_jni_vm
+  %mine = load i1, ptr @__olang_jni_attached
+  %novm = icmp eq ptr %vm, null
+  %notmine = xor i1 %mine, true
+  %skip = or i1 %novm, %notmine
+  br i1 %skip, label %done, label %call
+call:
+  %t = load ptr, ptr %vm
+  %p = getelementptr ptr, ptr %t, i64 5
+  %f = load ptr, ptr %p
+  %r = call i32 %f(ptr %vm)
+  store ptr null, ptr @__olang_jni_env
+  store i1 false, ptr @__olang_jni_attached
+  br label %done
+done:
+  ret void
+}
+
+; JNINativeInterface entry 4
+define i32 @__olang_jni_GetVersion() {
+entry:
+  %e = call ptr @__olang_jni_thread_env()
+  %none = icmp eq ptr %e, null
+  br i1 %none, label %out, label %call
+call:
+  %t = load ptr, ptr %e
+  %p = getelementptr ptr, ptr %t, i64 4
+  %f = load ptr, ptr %p
+  %r = call i32 %f(ptr %e)
+  ret i32 %r
+out:
+  ret i32 0
+}
+
+; JNINativeInterface entry 6
+define i64 @__olang_jni_FindClass(ptr %a0) {
+entry:
+  %e = call ptr @__olang_jni_thread_env()
+  %none = icmp eq ptr %e, null
+  br i1 %none, label %out, label %call
+call:
+  %t = load ptr, ptr %e
+  %p = getelementptr ptr, ptr %t, i64 6
+  %f = load ptr, ptr %p
+  %r = call i64 %f(ptr %e, ptr %a0)
+  ret i64 %r
+out:
+  ret i64 0
+}
+
+; JNINativeInterface entry 17
+define void @__olang_jni_ExceptionClear() {
+entry:
+  %e = call ptr @__olang_jni_thread_env()
+  %none = icmp eq ptr %e, null
+  br i1 %none, label %out, label %call
+call:
+  %t = load ptr, ptr %e
+  %p = getelementptr ptr, ptr %t, i64 17
+  %f = load ptr, ptr %p
+  call void %f(ptr %e)
+  ret void
+out:
+  ret void
+}
+
+; JNINativeInterface entry 19
+define i32 @__olang_jni_PushLocalFrame(i32 %a0) {
+entry:
+  %e = call ptr @__olang_jni_thread_env()
+  %none = icmp eq ptr %e, null
+  br i1 %none, label %out, label %call
+call:
+  %t = load ptr, ptr %e
+  %p = getelementptr ptr, ptr %t, i64 19
+  %f = load ptr, ptr %p
+  %r = call i32 %f(ptr %e, i32 %a0)
+  ret i32 %r
+out:
+  ret i32 0
+}
+
+; JNINativeInterface entry 20
+define i64 @__olang_jni_PopLocalFrame(i64 %a0) {
+entry:
+  %e = call ptr @__olang_jni_thread_env()
+  %none = icmp eq ptr %e, null
+  br i1 %none, label %out, label %call
+call:
+  %t = load ptr, ptr %e
+  %p = getelementptr ptr, ptr %t, i64 20
+  %f = load ptr, ptr %p
+  %r = call i64 %f(ptr %e, i64 %a0)
+  ret i64 %r
+out:
+  ret i64 0
+}
+
+; JNINativeInterface entry 21
+define i64 @__olang_jni_NewGlobalRef(i64 %a0) {
+entry:
+  %e = call ptr @__olang_jni_thread_env()
+  %none = icmp eq ptr %e, null
+  br i1 %none, label %out, label %call
+call:
+  %t = load ptr, ptr %e
+  %p = getelementptr ptr, ptr %t, i64 21
+  %f = load ptr, ptr %p
+  %r = call i64 %f(ptr %e, i64 %a0)
+  ret i64 %r
+out:
+  ret i64 0
+}
+
+; JNINativeInterface entry 22
+define void @__olang_jni_DeleteGlobalRef(i64 %a0) {
+entry:
+  %e = call ptr @__olang_jni_thread_env()
+  %none = icmp eq ptr %e, null
+  br i1 %none, label %out, label %call
+call:
+  %t = load ptr, ptr %e
+  %p = getelementptr ptr, ptr %t, i64 22
+  %f = load ptr, ptr %p
+  call void %f(ptr %e, i64 %a0)
+  ret void
+out:
+  ret void
+}
+
+; JNINativeInterface entry 23
+define void @__olang_jni_DeleteLocalRef(i64 %a0) {
+entry:
+  %e = call ptr @__olang_jni_thread_env()
+  %none = icmp eq ptr %e, null
+  br i1 %none, label %out, label %call
+call:
+  %t = load ptr, ptr %e
+  %p = getelementptr ptr, ptr %t, i64 23
+  %f = load ptr, ptr %p
+  call void %f(ptr %e, i64 %a0)
+  ret void
+out:
+  ret void
+}
+
+; JNINativeInterface entry 30
+define i64 @__olang_jni_NewObjectA(i64 %a0, i64 %a1, ptr %a2) {
+entry:
+  %e = call ptr @__olang_jni_thread_env()
+  %none = icmp eq ptr %e, null
+  br i1 %none, label %out, label %call
+call:
+  %t = load ptr, ptr %e
+  %p = getelementptr ptr, ptr %t, i64 30
+  %f = load ptr, ptr %p
+  %r = call i64 %f(ptr %e, i64 %a0, i64 %a1, ptr %a2)
+  ret i64 %r
+out:
+  ret i64 0
+}
+
+; JNINativeInterface entry 31
+define i64 @__olang_jni_GetObjectClass(i64 %a0) {
+entry:
+  %e = call ptr @__olang_jni_thread_env()
+  %none = icmp eq ptr %e, null
+  br i1 %none, label %out, label %call
+call:
+  %t = load ptr, ptr %e
+  %p = getelementptr ptr, ptr %t, i64 31
+  %f = load ptr, ptr %p
+  %r = call i64 %f(ptr %e, i64 %a0)
+  ret i64 %r
+out:
+  ret i64 0
+}
+
+; JNINativeInterface entry 33
+define i64 @__olang_jni_GetMethodID(i64 %a0, ptr %a1, ptr %a2) {
+entry:
+  %e = call ptr @__olang_jni_thread_env()
+  %none = icmp eq ptr %e, null
+  br i1 %none, label %out, label %call
+call:
+  %t = load ptr, ptr %e
+  %p = getelementptr ptr, ptr %t, i64 33
+  %f = load ptr, ptr %p
+  %r = call i64 %f(ptr %e, i64 %a0, ptr %a1, ptr %a2)
+  ret i64 %r
+out:
+  ret i64 0
+}
+
+; JNINativeInterface entry 36
+define i64 @__olang_jni_CallObjectMethodA(i64 %a0, i64 %a1, ptr %a2) {
+entry:
+  %e = call ptr @__olang_jni_thread_env()
+  %none = icmp eq ptr %e, null
+  br i1 %none, label %out, label %call
+call:
+  %t = load ptr, ptr %e
+  %p = getelementptr ptr, ptr %t, i64 36
+  %f = load ptr, ptr %p
+  %r = call i64 %f(ptr %e, i64 %a0, i64 %a1, ptr %a2)
+  ret i64 %r
+out:
+  ret i64 0
+}
+
+; JNINativeInterface entry 39
+define i8 @__olang_jni_CallBooleanMethodA(i64 %a0, i64 %a1, ptr %a2) {
+entry:
+  %e = call ptr @__olang_jni_thread_env()
+  %none = icmp eq ptr %e, null
+  br i1 %none, label %out, label %call
+call:
+  %t = load ptr, ptr %e
+  %p = getelementptr ptr, ptr %t, i64 39
+  %f = load ptr, ptr %p
+  %r = call i8 %f(ptr %e, i64 %a0, i64 %a1, ptr %a2)
+  ret i8 %r
+out:
+  ret i8 0
+}
+
+; JNINativeInterface entry 51
+define i32 @__olang_jni_CallIntMethodA(i64 %a0, i64 %a1, ptr %a2) {
+entry:
+  %e = call ptr @__olang_jni_thread_env()
+  %none = icmp eq ptr %e, null
+  br i1 %none, label %out, label %call
+call:
+  %t = load ptr, ptr %e
+  %p = getelementptr ptr, ptr %t, i64 51
+  %f = load ptr, ptr %p
+  %r = call i32 %f(ptr %e, i64 %a0, i64 %a1, ptr %a2)
+  ret i32 %r
+out:
+  ret i32 0
+}
+
+; JNINativeInterface entry 54
+define i64 @__olang_jni_CallLongMethodA(i64 %a0, i64 %a1, ptr %a2) {
+entry:
+  %e = call ptr @__olang_jni_thread_env()
+  %none = icmp eq ptr %e, null
+  br i1 %none, label %out, label %call
+call:
+  %t = load ptr, ptr %e
+  %p = getelementptr ptr, ptr %t, i64 54
+  %f = load ptr, ptr %p
+  %r = call i64 %f(ptr %e, i64 %a0, i64 %a1, ptr %a2)
+  ret i64 %r
+out:
+  ret i64 0
+}
+
+; JNINativeInterface entry 57
+define float @__olang_jni_CallFloatMethodA(i64 %a0, i64 %a1, ptr %a2) {
+entry:
+  %e = call ptr @__olang_jni_thread_env()
+  %none = icmp eq ptr %e, null
+  br i1 %none, label %out, label %call
+call:
+  %t = load ptr, ptr %e
+  %p = getelementptr ptr, ptr %t, i64 57
+  %f = load ptr, ptr %p
+  %r = call float %f(ptr %e, i64 %a0, i64 %a1, ptr %a2)
+  ret float %r
+out:
+  ret float 0.0
+}
+
+; JNINativeInterface entry 63
+define void @__olang_jni_CallVoidMethodA(i64 %a0, i64 %a1, ptr %a2) {
+entry:
+  %e = call ptr @__olang_jni_thread_env()
+  %none = icmp eq ptr %e, null
+  br i1 %none, label %out, label %call
+call:
+  %t = load ptr, ptr %e
+  %p = getelementptr ptr, ptr %t, i64 63
+  %f = load ptr, ptr %p
+  call void %f(ptr %e, i64 %a0, i64 %a1, ptr %a2)
+  ret void
+out:
+  ret void
+}
+
+; JNINativeInterface entry 94
+define i64 @__olang_jni_GetFieldID(i64 %a0, ptr %a1, ptr %a2) {
+entry:
+  %e = call ptr @__olang_jni_thread_env()
+  %none = icmp eq ptr %e, null
+  br i1 %none, label %out, label %call
+call:
+  %t = load ptr, ptr %e
+  %p = getelementptr ptr, ptr %t, i64 94
+  %f = load ptr, ptr %p
+  %r = call i64 %f(ptr %e, i64 %a0, ptr %a1, ptr %a2)
+  ret i64 %r
+out:
+  ret i64 0
+}
+
+; JNINativeInterface entry 95
+define i64 @__olang_jni_GetObjectField(i64 %a0, i64 %a1) {
+entry:
+  %e = call ptr @__olang_jni_thread_env()
+  %none = icmp eq ptr %e, null
+  br i1 %none, label %out, label %call
+call:
+  %t = load ptr, ptr %e
+  %p = getelementptr ptr, ptr %t, i64 95
+  %f = load ptr, ptr %p
+  %r = call i64 %f(ptr %e, i64 %a0, i64 %a1)
+  ret i64 %r
+out:
+  ret i64 0
+}
+
+; JNINativeInterface entry 113
+define i64 @__olang_jni_GetStaticMethodID(i64 %a0, ptr %a1, ptr %a2) {
+entry:
+  %e = call ptr @__olang_jni_thread_env()
+  %none = icmp eq ptr %e, null
+  br i1 %none, label %out, label %call
+call:
+  %t = load ptr, ptr %e
+  %p = getelementptr ptr, ptr %t, i64 113
+  %f = load ptr, ptr %p
+  %r = call i64 %f(ptr %e, i64 %a0, ptr %a1, ptr %a2)
+  ret i64 %r
+out:
+  ret i64 0
+}
+
+; JNINativeInterface entry 116
+define i64 @__olang_jni_CallStaticObjectMethodA(i64 %a0, i64 %a1, ptr %a2) {
+entry:
+  %e = call ptr @__olang_jni_thread_env()
+  %none = icmp eq ptr %e, null
+  br i1 %none, label %out, label %call
+call:
+  %t = load ptr, ptr %e
+  %p = getelementptr ptr, ptr %t, i64 116
+  %f = load ptr, ptr %p
+  %r = call i64 %f(ptr %e, i64 %a0, i64 %a1, ptr %a2)
+  ret i64 %r
+out:
+  ret i64 0
+}
+
+; JNINativeInterface entry 131
+define i32 @__olang_jni_CallStaticIntMethodA(i64 %a0, i64 %a1, ptr %a2) {
+entry:
+  %e = call ptr @__olang_jni_thread_env()
+  %none = icmp eq ptr %e, null
+  br i1 %none, label %out, label %call
+call:
+  %t = load ptr, ptr %e
+  %p = getelementptr ptr, ptr %t, i64 131
+  %f = load ptr, ptr %p
+  %r = call i32 %f(ptr %e, i64 %a0, i64 %a1, ptr %a2)
+  ret i32 %r
+out:
+  ret i32 0
+}
+
+; JNINativeInterface entry 143
+define void @__olang_jni_CallStaticVoidMethodA(i64 %a0, i64 %a1, ptr %a2) {
+entry:
+  %e = call ptr @__olang_jni_thread_env()
+  %none = icmp eq ptr %e, null
+  br i1 %none, label %out, label %call
+call:
+  %t = load ptr, ptr %e
+  %p = getelementptr ptr, ptr %t, i64 143
+  %f = load ptr, ptr %p
+  call void %f(ptr %e, i64 %a0, i64 %a1, ptr %a2)
+  ret void
+out:
+  ret void
+}
+
+; JNINativeInterface entry 144
+define i64 @__olang_jni_GetStaticFieldID(i64 %a0, ptr %a1, ptr %a2) {
+entry:
+  %e = call ptr @__olang_jni_thread_env()
+  %none = icmp eq ptr %e, null
+  br i1 %none, label %out, label %call
+call:
+  %t = load ptr, ptr %e
+  %p = getelementptr ptr, ptr %t, i64 144
+  %f = load ptr, ptr %p
+  %r = call i64 %f(ptr %e, i64 %a0, ptr %a1, ptr %a2)
+  ret i64 %r
+out:
+  ret i64 0
+}
+
+; JNINativeInterface entry 145
+define i64 @__olang_jni_GetStaticObjectField(i64 %a0, i64 %a1) {
+entry:
+  %e = call ptr @__olang_jni_thread_env()
+  %none = icmp eq ptr %e, null
+  br i1 %none, label %out, label %call
+call:
+  %t = load ptr, ptr %e
+  %p = getelementptr ptr, ptr %t, i64 145
+  %f = load ptr, ptr %p
+  %r = call i64 %f(ptr %e, i64 %a0, i64 %a1)
+  ret i64 %r
+out:
+  ret i64 0
+}
+
+; JNINativeInterface entry 150
+define i32 @__olang_jni_GetStaticIntField(i64 %a0, i64 %a1) {
+entry:
+  %e = call ptr @__olang_jni_thread_env()
+  %none = icmp eq ptr %e, null
+  br i1 %none, label %out, label %call
+call:
+  %t = load ptr, ptr %e
+  %p = getelementptr ptr, ptr %t, i64 150
+  %f = load ptr, ptr %p
+  %r = call i32 %f(ptr %e, i64 %a0, i64 %a1)
+  ret i32 %r
+out:
+  ret i32 0
+}
+
+; JNINativeInterface entry 164
+define i32 @__olang_jni_GetStringLength(i64 %a0) {
+entry:
+  %e = call ptr @__olang_jni_thread_env()
+  %none = icmp eq ptr %e, null
+  br i1 %none, label %out, label %call
+call:
+  %t = load ptr, ptr %e
+  %p = getelementptr ptr, ptr %t, i64 164
+  %f = load ptr, ptr %p
+  %r = call i32 %f(ptr %e, i64 %a0)
+  ret i32 %r
+out:
+  ret i32 0
+}
+
+; JNINativeInterface entry 167
+define i64 @__olang_jni_NewStringUTF(ptr %a0) {
+entry:
+  %e = call ptr @__olang_jni_thread_env()
+  %none = icmp eq ptr %e, null
+  br i1 %none, label %out, label %call
+call:
+  %t = load ptr, ptr %e
+  %p = getelementptr ptr, ptr %t, i64 167
+  %f = load ptr, ptr %p
+  %r = call i64 %f(ptr %e, ptr %a0)
+  ret i64 %r
+out:
+  ret i64 0
+}
+
+; JNINativeInterface entry 168
+define i32 @__olang_jni_GetStringUTFLength(i64 %a0) {
+entry:
+  %e = call ptr @__olang_jni_thread_env()
+  %none = icmp eq ptr %e, null
+  br i1 %none, label %out, label %call
+call:
+  %t = load ptr, ptr %e
+  %p = getelementptr ptr, ptr %t, i64 168
+  %f = load ptr, ptr %p
+  %r = call i32 %f(ptr %e, i64 %a0)
+  ret i32 %r
+out:
+  ret i32 0
+}
+
+; JNINativeInterface entry 171
+define i32 @__olang_jni_GetArrayLength(i64 %a0) {
+entry:
+  %e = call ptr @__olang_jni_thread_env()
+  %none = icmp eq ptr %e, null
+  br i1 %none, label %out, label %call
+call:
+  %t = load ptr, ptr %e
+  %p = getelementptr ptr, ptr %t, i64 171
+  %f = load ptr, ptr %p
+  %r = call i32 %f(ptr %e, i64 %a0)
+  ret i32 %r
+out:
+  ret i32 0
+}
+
+; JNINativeInterface entry 173
+define i64 @__olang_jni_GetObjectArrayElement(i64 %a0, i32 %a1) {
+entry:
+  %e = call ptr @__olang_jni_thread_env()
+  %none = icmp eq ptr %e, null
+  br i1 %none, label %out, label %call
+call:
+  %t = load ptr, ptr %e
+  %p = getelementptr ptr, ptr %t, i64 173
+  %f = load ptr, ptr %p
+  %r = call i64 %f(ptr %e, i64 %a0, i32 %a1)
+  ret i64 %r
+out:
+  ret i64 0
+}
+
+; JNINativeInterface entry 176
+define i64 @__olang_jni_NewByteArray(i32 %a0) {
+entry:
+  %e = call ptr @__olang_jni_thread_env()
+  %none = icmp eq ptr %e, null
+  br i1 %none, label %out, label %call
+call:
+  %t = load ptr, ptr %e
+  %p = getelementptr ptr, ptr %t, i64 176
+  %f = load ptr, ptr %p
+  %r = call i64 %f(ptr %e, i32 %a0)
+  ret i64 %r
+out:
+  ret i64 0
+}
+
+; JNINativeInterface entry 200
+define void @__olang_jni_GetByteArrayRegion(i64 %a0, i32 %a1, i32 %a2, ptr %a3) {
+entry:
+  %e = call ptr @__olang_jni_thread_env()
+  %none = icmp eq ptr %e, null
+  br i1 %none, label %out, label %call
+call:
+  %t = load ptr, ptr %e
+  %p = getelementptr ptr, ptr %t, i64 200
+  %f = load ptr, ptr %p
+  call void %f(ptr %e, i64 %a0, i32 %a1, i32 %a2, ptr %a3)
+  ret void
+out:
+  ret void
+}
+
+; JNINativeInterface entry 208
+define void @__olang_jni_SetByteArrayRegion(i64 %a0, i32 %a1, i32 %a2, ptr %a3) {
+entry:
+  %e = call ptr @__olang_jni_thread_env()
+  %none = icmp eq ptr %e, null
+  br i1 %none, label %out, label %call
+call:
+  %t = load ptr, ptr %e
+  %p = getelementptr ptr, ptr %t, i64 208
+  %f = load ptr, ptr %p
+  call void %f(ptr %e, i64 %a0, i32 %a1, i32 %a2, ptr %a3)
+  ret void
+out:
+  ret void
+}
+
+; JNINativeInterface entry 221
+define void @__olang_jni_GetStringUTFRegion(i64 %a0, i32 %a1, i32 %a2, ptr %a3) {
+entry:
+  %e = call ptr @__olang_jni_thread_env()
+  %none = icmp eq ptr %e, null
+  br i1 %none, label %out, label %call
+call:
+  %t = load ptr, ptr %e
+  %p = getelementptr ptr, ptr %t, i64 221
+  %f = load ptr, ptr %p
+  call void %f(ptr %e, i64 %a0, i32 %a1, i32 %a2, ptr %a3)
+  ret void
+out:
+  ret void
+}
+
+; JNINativeInterface entry 228
+define i8 @__olang_jni_ExceptionCheck() {
+entry:
+  %e = call ptr @__olang_jni_thread_env()
+  %none = icmp eq ptr %e, null
+  br i1 %none, label %out, label %call
+call:
+  %t = load ptr, ptr %e
+  %p = getelementptr ptr, ptr %t, i64 228
+  %f = load ptr, ptr %p
+  %r = call i8 %f(ptr %e)
+  ret i8 %r
+out:
+  ret i8 0
+}

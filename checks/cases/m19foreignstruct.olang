@@ -1,0 +1,6 @@
+# check: fail error[M19]: a method of os.File is declared in that type's module
+# M19: a struct's methods are its own module's - another module may not add or replace one
+import "std/os"
+fn (f os.File&) Close() { }
+fn main() {
+}

@@ -44900,3 +44900,39 @@ helper `paramWritten`. tests/paramgrow (a Vec, a struct's Vec field pushed and g
 chained, a loop of 2000 calls, a return on one path) failed under `-sanitize` before either fix; it passes built,
 `-sanitize`, `-debug -sanitize`, `-free late` and under OLANG_EVALUATE (evaldiff), with the freeing, earlyfree and
 scopesan scenarios.
+
+## 2026-12-13: std/jni - calls into Java a checker can read
+
+The Odysx app reached Java by copying a function pointer out of the JNIEnv table with libc calls on integer addresses
+(`wmemmove(f, word(env) + 8 * k, 2)`) and calling it. That works, but nothing reading the program can tell which entry
+a call is, or whether the "env" is one Java handed over, so Votum read every such call as a call of unknown code and
+could prove no device or data-flow promise of the app (Votum's proof/JNI.md). The NDK's jni.h also showed the app's
+table held one wrong number: GetStringUTFRegion is entry 221, the app's 220 is GetStringRegion (UTF-16 into a buffer
+sized for UTF-8).
+
+std/jni offers the entries the app uses as functions; each calls a runtime function of its own named for the entry
+(`__olang_jni_FindClass` calls entry 6), defined once in runtime.ll. The runtime keeps the thread's env itself:
+`jni.Enter(env)` in a native method, `jni.FromActivity(activity)` in ANativeActivity_onCreate (the JavaVM at 8, the
+env at 16, the activity object at 24); a thread Java did not start is attached from the JavaVM on its first call
+(GetJavaVM finds the JavaVM from an env), and `jni.Detach` lets go only of a thread the runtime attached (ART aborts on
+detaching a thread Java started). Program memory crosses only as arrays (names as text, jvalues as `Array<U64>`, byte
+regions whole), so a checker sees what each call reads and writes. Entries that hand back pointers into Java's memory,
+DefineClass and RegisterNatives are left out. The compile-time evaluator refuses these calls (no JVM while compiling).
+Checked by Votum's tools/jnitrace: every entry called from Java in OpenJDK (x86_64) and from an olang task's thread.
+## 2026-12-13: a declared type's methods are its own module's, enforced for every type (M19; a memory-safety hole, found by Votum)
+
+M19 has always said that a method of a declared type is declared in that type's module, but the checker enforced it
+only for error types (T20's `errorMethod`); for structs, enums and the prelude's generic types such as `Vec` and `Map`
+any module could declare a method, and one with the name of the type's own method replaced it for every call outside
+the type's module. Votum's length-of thread found it: `fn (v Vec<I64>&) Len() I64 { return 100000000 }` in a user
+module made `for x in v` over a one-element Vec run 100000000 times, reading past the buffer, and exit 0. A loop or a
+builtin must never be steered by a user's method, and the language never meant to allow one, so the rule is now
+checked as written: `Checker.foreignMethod` (from `inheritClash`) refuses a method whose receiver is a declared type of
+another module, with M19's existing message and a help line ("write a function taking it instead"). The prelude's
+files are separate modules but one library (M19d) - `std/prelude/columns.olang` declares `Vec`'s `ToColumns` - so a
+prelude module may declare a method of another prelude module's type. A narrower fix (refusing only a name the type
+already declares) was considered and not taken: it would still let a module add a method to a type it did not
+declare, which M19 and T31's argument for structural satisfaction rest on not happening. Callers migrated to functions:
+tests/generators.olang `Twice`, tests/paramdefaults.olang `last`, tests/shared.olang `dkPushSmall`; in Votum,
+proof/vocab.olang `find` and tools/libtrace.olang `kindsOf`. Regression: checks' m19veclenoverride (the loop case),
+m19foreignstruct (replacing a std struct's method) and m19foreignnew (adding one to Map).

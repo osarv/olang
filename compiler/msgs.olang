@@ -1493,7 +1493,7 @@ fn ProtocolBothSpellings(ty String&, text1 String&, text2 String&, text3 String&
 fn ProtocolPrivate(tok String&, ty String&, text1 String&, text2 String&) r.Msg { return r.Msg(Diag.ProtocolPrivate, "M6b", $tok + " needs " + $ty + "'s " + $text1 + ", which is private to its module", "", "declare it " + $text2 + " to use it here") }
 fn OverrideSignature(text String&) r.Msg { return r.Msg(Diag.OverrideSignature, "M19e", $text + " does not have the signature of the default it overrides", "", "match it, or choose another name") }
 fn DefaultOutsideTrait(text String&) r.Msg { return r.Msg(Diag.DefaultOutsideTrait, "M19e", "a default of trait " + $text + " is declared in that trait's module") }
-fn MethodOnForeignType(ty String&) r.Msg { return r.Msg(Diag.MethodOnForeignType, "M19", "a method of " + $ty + " is declared in that type's module") }
+fn MethodOnForeignType(ty String&) r.Msg { return r.Msg(Diag.MethodOnForeignType, "M19", "a method of " + $ty + " is declared in that type's module", "", "write a function taking it instead") }
 fn DefaultShadowsRequired(text1 String&, text2 String&) r.Msg { return r.Msg(Diag.DefaultShadowsRequired, "M19e", "trait " + $text1 + " already requires a method " + $text2, "", "choose another name for this default") }
 fn MethodClashesInherited(ty String&, text String&) r.Msg { return r.Msg(Diag.MethodClashesInherited, "T29e", $ty + " inherits a method " + $text + " from its base", "", "choose another name") }
 
