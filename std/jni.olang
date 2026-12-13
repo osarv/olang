@@ -1,0 +1,147 @@
+# jni - calls into Java from an Android program (or any program a JVM loads). Java hands a native method its JNIEnv as
+# the first argument, and ANativeActivity_onCreate its activity; Enter and FromActivity give it to the runtime, which
+# keeps each thread's env itself and makes every call below through it (std/runtime/runtime.ll, "JNI"), so a program
+# never holds Java's table of functions or a pointer out of it. A thread Java did not start is attached the first time
+# it calls (Detach lets it go). Program memory crosses only as arrays: a name or signature as text, the arguments of a
+# Call...MethodA as an Array<U64> of jvalues (one word each), a region of a Java byte array as an Array<U8> it fills or
+# reads whole. Java objects are U64 handles (local references unless made global). A call that throws leaves Java's
+# exception pending: Threw tells and clears it.
+#
+# A checker reads each call by its name (Votum, proof/JNI.md): the env given to Enter must be the env Java handed, the
+# activity given to FromActivity ANativeActivity_onCreate's.
+
+extern {
+    fn __olang_jni_GetVersion() I32
+    fn __olang_jni_FindClass(p0 Array<U8>&) U64
+    fn __olang_jni_ExceptionClear()
+    fn __olang_jni_PushLocalFrame(a0 I32) I32
+    fn __olang_jni_PopLocalFrame(a0 U64) U64
+    fn __olang_jni_NewGlobalRef(a0 U64) U64
+    fn __olang_jni_DeleteGlobalRef(a0 U64)
+    fn __olang_jni_DeleteLocalRef(a0 U64)
+    fn __olang_jni_NewObjectA(a0 U64, a1 U64, p2 Array<U64>&) U64
+    fn __olang_jni_GetObjectClass(a0 U64) U64
+    fn __olang_jni_GetMethodID(a0 U64, p1 Array<U8>&, p2 Array<U8>&) U64
+    fn __olang_jni_CallObjectMethodA(a0 U64, a1 U64, p2 Array<U64>&) U64
+    fn __olang_jni_CallBooleanMethodA(a0 U64, a1 U64, p2 Array<U64>&) U8
+    fn __olang_jni_CallIntMethodA(a0 U64, a1 U64, p2 Array<U64>&) I32
+    fn __olang_jni_CallLongMethodA(a0 U64, a1 U64, p2 Array<U64>&) I64
+    fn __olang_jni_CallFloatMethodA(a0 U64, a1 U64, p2 Array<U64>&) F32
+    fn __olang_jni_CallVoidMethodA(a0 U64, a1 U64, p2 Array<U64>&)
+    fn __olang_jni_GetFieldID(a0 U64, p1 Array<U8>&, p2 Array<U8>&) U64
+    fn __olang_jni_GetObjectField(a0 U64, a1 U64) U64
+    fn __olang_jni_GetStaticMethodID(a0 U64, p1 Array<U8>&, p2 Array<U8>&) U64
+    fn __olang_jni_CallStaticObjectMethodA(a0 U64, a1 U64, p2 Array<U64>&) U64
+    fn __olang_jni_CallStaticIntMethodA(a0 U64, a1 U64, p2 Array<U64>&) I32
+    fn __olang_jni_CallStaticVoidMethodA(a0 U64, a1 U64, p2 Array<U64>&)
+    fn __olang_jni_GetStaticFieldID(a0 U64, p1 Array<U8>&, p2 Array<U8>&) U64
+    fn __olang_jni_GetStaticObjectField(a0 U64, a1 U64) U64
+    fn __olang_jni_GetStaticIntField(a0 U64, a1 U64) I32
+    fn __olang_jni_GetStringLength(a0 U64) I32
+    fn __olang_jni_NewStringUTF(p0 Array<U8>&) U64
+    fn __olang_jni_GetStringUTFLength(a0 U64) I32
+    fn __olang_jni_GetArrayLength(a0 U64) I32
+    fn __olang_jni_GetObjectArrayElement(a0 U64, a1 I32) U64
+    fn __olang_jni_NewByteArray(a0 I32) U64
+    fn __olang_jni_GetByteArrayRegion(a0 U64, a1 I32, a2 I32, p3 mut Array<U8>&)
+    fn __olang_jni_SetByteArrayRegion(a0 U64, a1 I32, a2 I32, p3 Array<U8>&)
+    fn __olang_jni_GetStringUTFRegion(a0 U64, a1 I32, a2 I32, p3 mut Array<U8>&)
+    fn __olang_jni_ExceptionCheck() U8
+    fn __olang_jni_enter(env U64)
+    fn __olang_jni_activity(activity U64) U64
+    fn __olang_jni_detach()
+}
+
+# why a call gave nothing: no env on this thread (no JVM), a region larger than the array, or Java threw
+type Error error {
+    NoJava
+    TooSmall
+    Threw
+}
+
+# the env Java handed a native method (its first argument), for this thread's calls
+fn Enter(env U64) { __olang_jni_enter(env) }
+
+# ANativeActivity_onCreate's activity: the main thread's env and the JavaVM kept; the activity's Java object (a global
+# reference) given back
+fn FromActivity(activity U64) U64 { return __olang_jni_activity(activity) }
+
+# this thread lets go of the JVM, where the runtime attached it (a thread Java started keeps its env)
+fn Detach() { __olang_jni_detach() }
+
+# whether a Java exception is pending; it is cleared
+fn Threw() Bool {
+    if __olang_jni_ExceptionCheck() == 0: return false
+    __olang_jni_ExceptionClear()
+    return true
+}
+
+fn Version() I32 { return __olang_jni_GetVersion() }
+fn FindClass(name String&) U64 { return __olang_jni_FindClass(name.ToC()) }
+fn PushLocalFrame(capacity I32) I32 { return __olang_jni_PushLocalFrame(capacity) }
+fn PopLocalFrame(result U64) U64 { return __olang_jni_PopLocalFrame(result) }
+fn NewGlobalRef(o U64) U64 { return __olang_jni_NewGlobalRef(o) }
+fn DeleteGlobalRef(o U64) { __olang_jni_DeleteGlobalRef(o) }
+fn DeleteLocalRef(o U64) { __olang_jni_DeleteLocalRef(o) }
+fn NewObject(cls U64, ctor U64, args Array<U64>&) U64 { return __olang_jni_NewObjectA(cls, ctor, args) }
+fn ObjectClass(o U64) U64 { return __olang_jni_GetObjectClass(o) }
+fn MethodId(cls U64, name String&, sig String&) U64 { return __olang_jni_GetMethodID(cls, name.ToC(), sig.ToC()) }
+fn StaticMethodId(cls U64, name String&, sig String&) U64 { return __olang_jni_GetStaticMethodID(cls, name.ToC(), sig.ToC()) }
+fn FieldId(cls U64, name String&, sig String&) U64 { return __olang_jni_GetFieldID(cls, name.ToC(), sig.ToC()) }
+fn StaticFieldId(cls U64, name String&, sig String&) U64 { return __olang_jni_GetStaticFieldID(cls, name.ToC(), sig.ToC()) }
+fn CallObject(o U64, m U64, args Array<U64>&) U64 { return __olang_jni_CallObjectMethodA(o, m, args) }
+fn CallBool(o U64, m U64, args Array<U64>&) Bool { return __olang_jni_CallBooleanMethodA(o, m, args) != 0 }
+fn CallInt(o U64, m U64, args Array<U64>&) I32 { return __olang_jni_CallIntMethodA(o, m, args) }
+fn CallLong(o U64, m U64, args Array<U64>&) I64 { return __olang_jni_CallLongMethodA(o, m, args) }
+fn CallFloat(o U64, m U64, args Array<U64>&) F32 { return __olang_jni_CallFloatMethodA(o, m, args) }
+fn CallVoid(o U64, m U64, args Array<U64>&) { __olang_jni_CallVoidMethodA(o, m, args) }
+fn CallStaticObject(cls U64, m U64, args Array<U64>&) U64 { return __olang_jni_CallStaticObjectMethodA(cls, m, args) }
+fn CallStaticInt(cls U64, m U64, args Array<U64>&) I32 { return __olang_jni_CallStaticIntMethodA(cls, m, args) }
+fn CallStaticVoid(cls U64, m U64, args Array<U64>&) { __olang_jni_CallStaticVoidMethodA(cls, m, args) }
+fn ObjectField(o U64, f U64) U64 { return __olang_jni_GetObjectField(o, f) }
+fn StaticObjectField(cls U64, f U64) U64 { return __olang_jni_GetStaticObjectField(cls, f) }
+fn StaticIntField(cls U64, f U64) I32 { return __olang_jni_GetStaticIntField(cls, f) }
+fn StringLength(s U64) I32 { return __olang_jni_GetStringLength(s) }
+fn StringUtfLength(s U64) I32 { return __olang_jni_GetStringUTFLength(s) }
+# a Java string of t's bytes, read as modified UTF-8 (NUL and characters beyond the BMP differ from UTF-8)
+fn NewStringUtf(t String&) U64 { return __olang_jni_NewStringUTF(t.ToC()) }
+fn ArrayLength(a U64) I32 { return __olang_jni_GetArrayLength(a) }
+fn ObjectArrayElement(a U64, i I32) U64 { return __olang_jni_GetObjectArrayElement(a, i) }
+fn NewByteArray(n I32) U64 { return __olang_jni_NewByteArray(n) }
+
+# into's length of bytes of Java byte array a from start (Java throws, and nothing is written, past its end)
+fn ByteRegion(a U64, start I32, into mut Array<U8>&) {
+    if into.Len() > 0: __olang_jni_GetByteArrayRegion(a, start, I32(into.Len()), into)
+}
+
+# from's bytes into Java byte array a from start
+fn SetByteRegion(a U64, start I32, from Array<U8>&) {
+    if from.Len() > 0: __olang_jni_SetByteArrayRegion(a, start, I32(from.Len()), from)
+}
+
+# n UTF-16 units of Java string s from start, as modified UTF-8 and a NUL, into into: at most three bytes a unit, so
+# into must hold 3 * n + 1. A start or n below 0, or a range past the string's end, is Threw (Java's exception, if it
+# threw one, cleared); into starts with a NUL, so nothing copied reads as empty text
+fn StringUtfRegion(s U64, start I32, n I32, into mut Array<U8>&) ? Error {
+    if start < 0 or n < 0: error Error.Threw
+    if into.Len() < 3 * I64(n) + 1: error Error.TooSmall
+    into[0] = 0
+    __olang_jni_GetStringUTFRegion(s, start, n, into)
+    if Threw(): error Error.Threw
+}
+
+# 0 when StringUtfRegion gave Ok, 1 for Threw, 2 for TooSmall, 3 otherwise
+fn regionGave(start I32, n I32, into mut Array<U8>&) I64 {
+    try StringUtfRegion(0, start, n, into) catch e {
+        if e == Error.Threw: return 1
+        return 2 if e == Error.TooSmall else 3
+    }
+    return 0
+}
+
+test "a range below 0 is refused before Java is asked, and nothing copied reads as empty" {
+    into Array<U8> = Array<U8>(7, 65)
+    assert regionGave(-1, 2, into) == 1 and regionGave(0, -1, into) == 1
+    assert regionGave(0, 3, into) == 2 and into[0] == 65
+    assert regionGave(0, 2, into) == 0 and into[0] == 0
+}

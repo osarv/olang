@@ -54,6 +54,7 @@ written `import "std/name"`; a module is one file, and a directory only groups f
 | `fuzz.olang` | fuzz targets: `fuzz.Check(fn(data Array<U8>&) { })`, run per input by `olang test -fuzz NAME FILE` (libFuzzer; `-fuzztime`, `-sanitize`), and on every saved input in `testdata/fuzz/SLUG/` by a plain `olang test` - which also takes words naming the tests to run (`olang test FILE Target`, B7a) (B19) |
 | `prop.olang` | property tests: `prop.Check(fn(xs Array<I64>&, p Point) { assert ... }, cases = 100)` - values made by reflection, cases in child processes, a failure shrunk, printed, saved and replayed; driven by the fuzzer's bytes under `-fuzz` (B19a) |
 | `ffi.olang` | a C function called by a name chosen at run time (for `-i`) |
+| `jni.olang` | calls into Java from an Android program (or any program a JVM loads): `jni.Enter(env)` in a native method, `jni.FromActivity(activity)` in `ANativeActivity_onCreate`, then `FindClass`, `MethodId`, `CallVoid` and the rest by name; the runtime keeps each thread's env and attaches threads Java did not start; program memory crosses only as arrays |
 
 ## Data: a table of records
 

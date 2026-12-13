@@ -44884,3 +44884,22 @@ R3, lives in the result term - its copy made there at entry (R3's entry copy, Pl
 by is built there. A function with no result scope (its result holds no reference and is no arena value) is left as it
 was. Regression: checks/fixtures/freeing/paramgrown.olang (built, `-free late`, `-sanitize` and the evaluator agree:
 "0 65122"; the old compiler printed garbage under `-free late` and stopped under `-sanitize`), and keptparams' `grown`.
+
+## 2026-12-13: std/jni - calls into Java a checker can read
+
+The Odysx app reached Java by copying a function pointer out of the JNIEnv table with libc calls on integer addresses
+(`wmemmove(f, word(env) + 8 * k, 2)`) and calling it. That works, but nothing reading the program can tell which entry
+a call is, or whether the "env" is one Java handed over, so Votum read every such call as a call of unknown code and
+could prove no device or data-flow promise of the app (Votum's proof/JNI.md). The NDK's jni.h also showed the app's
+table held one wrong number: GetStringUTFRegion is entry 221, the app's 220 is GetStringRegion (UTF-16 into a buffer
+sized for UTF-8).
+
+std/jni offers the entries the app uses as functions; each calls a runtime function of its own named for the entry
+(`__olang_jni_FindClass` calls entry 6), defined once in runtime.ll. The runtime keeps the thread's env itself:
+`jni.Enter(env)` in a native method, `jni.FromActivity(activity)` in ANativeActivity_onCreate (the JavaVM at 8, the
+env at 16, the activity object at 24); a thread Java did not start is attached from the JavaVM on its first call
+(GetJavaVM finds the JavaVM from an env), and `jni.Detach` lets go only of a thread the runtime attached (ART aborts on
+detaching a thread Java started). Program memory crosses only as arrays (names as text, jvalues as `Array<U64>`, byte
+regions whole), so a checker sees what each call reads and writes. Entries that hand back pointers into Java's memory,
+DefineClass and RegisterNatives are left out. The compile-time evaluator refuses these calls (no JVM while compiling).
+Checked by Votum's tools/jnitrace: every entry called from Java in OpenJDK (x86_64) and from an olang task's thread.
