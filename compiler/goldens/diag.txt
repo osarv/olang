@@ -1,3 +1,133 @@
+=== agent_ampreceiver.olang
+agent_ampreceiver.olang:3:5: error[D7]: a receiver is written 'name Type&', not '&self'
+    3 | fn (&mut self) M() { }
+      |     ^
+agent_ampreceiver.olang:3:5: note: there is no address-of: a reference type is 'T&', and 'mut T&' where it is written through
+agent_ampreceiver.olang:3:5: help: write 'fn (s mut Type&) Name() { }'
+compilation failed with 1 error
+=== agent_barecase.olang
+agent_barecase.olang:7:14: error[S12]: 'Circle' is a case of Shape, and a case is written with its enum's name
+    7 |         case Circle(r): return r
+      |              ^~~~~~~~~
+agent_barecase.olang:7:14: note: a bare name in a pattern is no case
+agent_barecase.olang:7:14: help: write 'Shape.Circle(r)'
+compilation failed with 1 error
+=== agent_fntypeunnamed.olang
+agent_fntypeunnamed.olang:3:15: error[T2]: a function type names its parameters
+    3 | fn Apply(f fn(I64) I64, x I64) I64 { return f(x) }
+      |               ^~~
+agent_fntypeunnamed.olang:3:15: help: write 'fn&(x I64) I64'
+compilation failed with 1 error
+=== agent_implblock.olang
+agent_implblock.olang:4:1: error[D7]: olang has no 'impl' block: a method is a function with its receiver first
+    4 | impl Foo {
+      | ^~~~
+agent_implblock.olang:4:1: help: write 'fn (v Type&) Name() { }' - 'fn (v mut Type&) Name() { }' where it changes v
+compilation failed with 1 error
+=== agent_importquote.olang
+agent_importquote.olang:3:8: error[M3]: an import path is quoted text
+    3 | import std/io
+      |        ^~~~~~
+agent_importquote.olang:3:8: help: write 'import "std/io"'
+compilation failed with 1 error
+=== agent_letdecl.olang
+agent_letdecl.olang:4:5: error[D3]: olang has no 'let': a local is declared by ':=' or by its type
+    4 |     let y = 2
+      |     ^~~
+agent_letdecl.olang:4:5: help: write 'x := value' (the type is inferred) or 'x Type = value'
+compilation failed with 1 error
+=== agent_mapentryjoin.olang
+agent_mapentryjoin.olang:5:28: error[E11b]: '+' joins text, and this is I64
+    5 |     for k, v in m: Println(k + " " + v)
+      |                            ^
+agent_mapentryjoin.olang:5:28: note: a value becomes text only through '$'
+agent_mapentryjoin.olang:5:28: help: write '$k'
+agent_mapentryjoin.olang:5:38: error[E11b]: '+' joins text, and this is MapEntry<String, I64>
+    5 |     for k, v in m: Println(k + " " + v)
+      |                                      ^
+agent_mapentryjoin.olang:5:38: note: in 'for k, v in m' over a Map, k is the slot's index and v the entry
+agent_mapentryjoin.olang:5:38: help: write 'for e in m', then 'e.Key' and 'e.Value'
+compilation failed with 2 errors
+=== agent_mapsetat.olang
+agent_mapsetat.olang:5:12: error[E31]: Map<String, I64> has no 'm[k] = v'
+    5 |     m["a"] = 1
+      |            ^
+agent_mapsetat.olang:5:12: note: a Map is written by its methods
+agent_mapsetat.olang:5:12: help: write 'm.Put(k, v)', or 'm.Update(k, start, fn(old V) V { ... })' to change an entry; reading is 'try m.Get(k)'
+compilation failed with 1 error
+=== agent_matcharrow.olang
+agent_matcharrow.olang:6:9: error[S12]: a match arm starts with 'case'
+    6 |         Circle(r) => return r
+      |         ^~~~~~
+agent_matcharrow.olang:6:9: note: an arm is 'case PATTERN: statement' or 'case PATTERN { ... }', and an enum's case is written with the enum's name
+agent_matcharrow.olang:6:9: help: write 'case Shape.Circle(r): ...'
+compilation failed with 1 error
+=== agent_mutdecl.olang
+agent_mutdecl.olang:3:5: error[D3]: 'mut' is not written before a name
+    3 |     mut total := 0
+      |     ^~~
+agent_mutdecl.olang:3:5: note: a local declared by ':=' can be changed; 'mut' marks a writable reference type, 'mut T&'
+agent_mutdecl.olang:3:5: help: write 'x := value'
+compilation failed with 1 error
+=== agent_optiontype.olang
+agent_optiontype.olang:3:13: error[T2]: unknown type 'Option'
+    3 | fn f(x I64) Option<I64> { return null }
+      |             ^~~~~~~~~~~
+agent_optiontype.olang:3:13: help: there is no Option: absence is an error ('try m.Get(k)' fails with Missing) or a 'T?&' reference that may be null
+compilation failed with 1 error
+=== agent_pathcolons.olang
+agent_pathcolons.olang:4:13: error: olang has no '::'
+    4 |     v := Vec::new()
+      |             ^~
+agent_pathcolons.olang:4:13: note: a type is built by its name, 'Vec<I64>()', and a function of a type is reached by '.', 'Type.Name()'
+agent_pathcolons.olang:4:13: help: write 'Vec<I64>()' for 'Vec::new()'
+compilation failed with 1 error
+=== agent_spawnblock.olang
+agent_spawnblock.olang:3:5: error[P1]: 'spawn' runs a call inside a 'join' block and stores its result in a target declared before it
+    3 |     spawn { Println("x") }
+      |     ^~~~~
+agent_spawnblock.olang:3:5: note: there is no 'spawn { ... }' and no thread handle
+agent_spawnblock.olang:3:5: help: write 'x I64 = 0' and then 'join { spawn x = f() }'
+compilation failed with 1 error
+=== agent_spawnhandle.olang
+agent_spawnhandle.olang:4:10: error[P1]: 'spawn' runs a call inside a 'join' block and stores its result in a target declared before it
+    4 |     t := spawn f()
+      |          ^~~~~
+agent_spawnhandle.olang:4:10: note: there is no 'spawn { ... }' and no thread handle
+agent_spawnhandle.olang:4:10: help: write 'x I64 = 0' and then 'join { spawn x = f() }'
+compilation failed with 1 error
+=== agent_structfirst.olang
+agent_structfirst.olang:2:1: error[D4]: a struct is declared 'type Foo struct(...)', not 'struct Foo'
+    2 | struct Foo<T> { x T }
+      | ^~~~~~
+agent_structfirst.olang:2:1: note: 'type' comes first, then the name, its '<T>' parameters and the kind
+agent_structfirst.olang:2:1: help: write 'type Foo struct(x I64) { x }', and its methods as 'fn (v Foo&) Name() { }'
+compilation failed with 1 error
+=== agent_textjoinsum.olang
+agent_textjoinsum.olang:7:20: error[E11b]: expected I64, found String
+    7 |     total I64 = $a + $b
+      |                    ^
+agent_textjoinsum.olang:7:20: note: '$a + $b' joins the two as text - '$' makes text, and '+' between text joins it
+agent_textjoinsum.olang:7:20: help: add the numbers themselves: 'a + b' (or '$(a + b)' where text is wanted)
+compilation failed with 1 error
+=== agent_texttype.olang
+agent_texttype.olang:3:8: error[T2]: unknown type 'Text'
+    3 | fn f(x Text) { }
+      |        ^~~~
+agent_texttype.olang:3:8: help: write 'String'
+compilation failed with 1 error
+=== agent_vardecl.olang
+agent_vardecl.olang:3:5: error[D3]: olang has no 'var': a local is declared by ':=' or by its type
+    3 |     var z I64 = 2
+      |     ^~~
+agent_vardecl.olang:3:5: help: write 'x := value' (the type is inferred) or 'x Type = value'
+compilation failed with 1 error
+=== agent_whileloop.olang
+agent_whileloop.olang:5:5: error[S9]: olang has no 'while': 'for' is its only loop
+    5 |     while x < 3 { x += 1 }
+      |     ^~~~~
+agent_whileloop.olang:5:5: help: write 'for CONDITION { ... }'
+compilation failed with 1 error
 === anynocopy.olang
 anynocopy.olang:16:17: error[T32]: 'Take' keeps a copy of the value it is called on, and an any Iterator<I64>& has none
    16 |     for x in it.Take(2): n += x

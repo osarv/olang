@@ -1,0 +1,6 @@
+# check: fail olang has no 'while': 'for' is its only loop
+# also: write 'for CONDITION { ... }'
+fn main() {
+    x := 0
+    while x < 3 { x += 1 }
+}

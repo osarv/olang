@@ -1,0 +1,8 @@
+# check: fail expected I64, found String
+# also: '$a + $b' joins the two as text
+# also: add the numbers themselves: 'a + b'
+fn main() {
+    a I64 = 3
+    b I64 = 4
+    total I64 = $a + $b
+}

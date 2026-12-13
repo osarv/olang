@@ -1,0 +1,6 @@
+# check: fail Map<String, I64> has no 'm[k] = v'
+# also: write 'm.Put(k, v)'
+fn main() {
+    m := Map<String, I64>()
+    m["a"] = 1
+}

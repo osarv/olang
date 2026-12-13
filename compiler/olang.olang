@@ -45,6 +45,7 @@ import "cells"
 import "lsp"
 import "records"
 import "mcp"
+import "agentcard"
 import "jupyter"
 import "notebook"
 import typecheck "check"
@@ -80,7 +81,8 @@ ModeWords Array<String&> = Array<String&>["", "build", "compile", "test", "run",
     "bindgen"
     "profile"
     "api"
-    "serve jupyter"]
+    "serve jupyter"
+    "check"]
 Run I64 = 0
 Build I64 = 1
 Compile I64 = 2
@@ -97,6 +99,7 @@ Bindgen I64 = 12
 Profile I64 = 13
 Api I64 = 14
 Jupyter I64 = 15
+Checking I64 = 16
 
 # " - did you mean 'format'?" for a word that is no mode: a mode it misspells, else one it shortens (B1), "" for none
 fn nearMode(word String&) String {
@@ -124,6 +127,7 @@ ModeUsage Array<String&> = Array<String&>[
     "olang profile [OPTION...] FILE.olang [ARGUMENT...]"
     "olang api OLD NEW FILE.olang|DIR"
     "olang serve jupyter [OPTION...] CONNECTION_FILE | -install"
+    "olang check [OPTION...] FILE.olang"
 ]
 ModeWhat Array<String&> = Array<String&>[
     "scripting mode: builds the program FILE.olang is the root of as build does, into olang's cache - nothing is written beside you - and runs it with the arguments after the file, options before it (B3g); a notebook FILE.ipynb has its code cells run in order and their outputs written back (B24)"
@@ -142,6 +146,7 @@ ModeWhat Array<String&> = Array<String&>[
     "builds the program with a sampling profiler, runs it with the arguments after the file, and reports where its time went, with a flame graph (B20)"
     "lists what a module's exported interface gained, lost and changed between two versions - commits or directories - each change marked as breaking importers or not (B21)"
     "serves a Jupyter kernel on the ports CONNECTION_FILE names, each notebook cell run as the prompt runs one (B23)"
+    "checks the program FILE.olang is the root of as build does, building nothing, and writes its diagnostics as JSON on the standard output - each with its file, line, column, rule, message, notes and the fixes that are certain - for agents and scripts (B26)"
 ]
 
 # the options: their word, the value that follows ("" for none), the modes they apply to (a bit per mode number) and
@@ -155,7 +160,7 @@ OptValues Array<String&> = Array<String&>["PATH", "", "", "", "NAME", "Name=valu
     ""
     "COUNT"
     "MODE"]
-OptModes Array<I64> = Array<I64>[12310, 31, 31, 31, 1887, 42847, 42847, 2107, 41055, 256, 2, 27, 8, 8, 64, 64, 64, 25, 32768, 17, 32799, 17, 27]
+OptModes Array<I64> = Array<I64>[12310, 31, 31, 31, 1887, 108383, 108383, 2107, 41055, 256, 2, 27, 8, 8, 64, 64, 64, 25, 32768, 17, 32799, 17, 27]
 OptWhat Array<String&> = Array<String&>[
     "writes the executable, the object, bindgen's declarations, profile's flame graph or run's notebook to PATH (B3h, X16, B20, B24)"
     "builds unoptimized, with debug information, indexes, divisions and shifts checked (B2c, B2e, E16g)"
@@ -499,7 +504,7 @@ fn CommandLine.Prepare(args Array<String&>&, c mut build.Config&, d mut diag.Dia
         try usage(d, msgs.ModeNeedsFile(modeName(cl.Mode)))
     }
     if cl.Mode == Api and cl.Files.Len() != 3: try usage(d, msgs.ApiUsage())
-    if (cl.Mode == Build or cl.Mode == Compile or cl.Mode == Bindgen or cl.Mode == Profile) and cl.Files.Len() != 1 {
+    if (cl.Mode == Build or cl.Mode == Compile or cl.Mode == Bindgen or cl.Mode == Profile or cl.Mode == Checking) and cl.Files.Len() != 1 {
         try usage(d, msgs.ModeOneFile(modeName(cl.Mode)))
     }
     # B19: one test of one file fuzzed, for as long as -fuzztime says
@@ -516,7 +521,7 @@ fn CommandLine.Prepare(args Array<String&>&, c mut build.Config&, d mut diag.Dia
     c.Store ~ try os.Env("OLANG_OBJECTS") catch default ""
     c.Hoist = checksMode() == "hoist"
     # the tools that only analyze need no clang, as the evaluator does not (B12)
-    tool := cl.Mode == Doc or cl.Mode == Lsp or cl.Mode == Mcp or cl.Mode == Api
+    tool := cl.Mode == Doc or cl.Mode == Lsp or cl.Mode == Mcp or cl.Mode == Api or cl.Mode == Checking
     # the evaluator is reached by the testing tools alone (docs/testing.md): OLANG_EVALUATE=1 runs a file's program, or test's
     # tests, through it instead of building them (B3e)
     c.Evaluated = (cl.Mode == Run or cl.Mode == Test) and not cl.Prompt and (try os.Env("OLANG_EVALUATE") catch os.Error default "") != ""
@@ -549,6 +554,7 @@ fn help(cl CommandLine&, d mut diag.Diagnostics&) String ? Bad {
         b.Push($"  " + $"FILE.olang".PadEnd(13) + " " + $ModeWhat[Run] + "\n")
         for m in range 1, ModeWords.Len(): b.Push($"  " + $ModeWords[m].PadEnd(13) + " " + $ModeWhat[m] + "\n")
         b.Push("\n'olang help MODE' lists a mode's options; 'olang help file' those of scripting mode.\n")
+        b.Push("'olang help agent' prints the one-page card an agent reads before it writes olang (B26).\n")
         b.Push("'olang' with nothing after it opens the prompt, which builds and runs what is typed as it is typed (B22).\n")
         b.Push("\nenvironment:\n")
         b.Push("  OLANG_JOBS=N       runs N of clang's compiles at once; unset, one per core the memory available holds (B3m)\n")
@@ -561,6 +567,7 @@ fn help(cl CommandLine&, d mut diag.Diagnostics&) String ? Bad {
         b.Push("  OLANG_AUTORACE=0   test builds no race-detector build of the tests that start a task (P7a)\n")
         return b.ToString()
     }
+    if cl.Word == "agent": return $agentcard.Card
     if cl.Word == "serve" {
         # the servers, each with its own options under help serve PROTOCOL
         for m in Array<I64>[Lsp, Mcp, Jupyter]: b.Push($"usage: " + $ModeUsage[m] + "\n  " + $ModeWhat[m] + "\n")
@@ -615,7 +622,7 @@ fn waits(cl CommandLine&) Bool {
 
 # whether the mode only analyzes - builds nothing the user asked for (B15)
 fn analyzes(cl CommandLine&) Bool {
-    return cl.Mode == Lsp or cl.Mode == Mcp or cl.Mode == Explain or cl.Mode == Doc or cl.Mode == Api
+    return cl.Mode == Lsp or cl.Mode == Mcp or cl.Mode == Explain or cl.Mode == Doc or cl.Mode == Api or cl.Mode == Checking
 }
 
 fn runWith<F build.Frontend>(args Array<String&>&, fe mut F&) I32 {
@@ -645,6 +652,7 @@ fn runWith<F build.Frontend>(args Array<String&>&, fe mut F&) I32 {
     }
     if cl.Mode == Bindgen: return bindgen.Run(cl.Files[0], cl.Output, target.FindClang())
     if cl.Mode == Doc: return session.DocMode(cl.Files.ToArray(), cl.Word, cl.Html, c)
+    if cl.Mode == Checking: return session.CheckMode(cl.Files[0], c)
     if cl.Mode == Api: return api.Mode(cl.Files[0], cl.Files[1], cl.Files[2], c)
     if cl.Mode == Lsp: return lsp.Serve(c)
     if cl.Mode == Mcp { return mcp.Serve(c, try os.Executable() catch os.Error default $args[0]) }

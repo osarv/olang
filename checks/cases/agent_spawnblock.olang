@@ -1,0 +1,4 @@
+# check: fail 'spawn' runs a call inside a 'join' block
+fn main() {
+    spawn { Println("x") }
+}

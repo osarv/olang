@@ -1,0 +1,9 @@
+# check: fail a match arm starts with 'case'
+# also: write 'case Shape.Circle(r): ...'
+type Shape enum { Circle(r F64), Sq(s F64) }
+fn A(s Shape) F64 {
+    match s {
+        Circle(r) => return r
+    }
+}
+fn main() { }

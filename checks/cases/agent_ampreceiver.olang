@@ -1,0 +1,4 @@
+# check: fail a receiver is written 'name Type&', not '&self'
+type S struct(x I64) { x }
+fn (&mut self) M() { }
+fn main() { }

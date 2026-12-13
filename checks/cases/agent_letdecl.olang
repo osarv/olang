@@ -1,0 +1,5 @@
+# check: fail olang has no 'let': a local is declared by ':=' or by its type
+# also: write 'x := value'
+fn main() {
+    let y = 2
+}

@@ -1,0 +1,4 @@
+# check: fail a function type names its parameters
+# also: write 'fn&(x I64) I64'
+fn Apply(f fn(I64) I64, x I64) I64 { return f(x) }
+fn main() { }

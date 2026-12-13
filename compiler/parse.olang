@@ -242,9 +242,16 @@ fn (p Parser&) found() String {
 
 # ---- diagnostics ----
 
-fn (p mut Parser&) report(start I32, end I32, m diagmsg.Msg) {
-    p.diags.Error(diag.Where.Span(p.file, I64(start), I64(end)), m)
+fn (p mut Parser&) report(start I32, end I32, m diagmsg.Msg) I64 {
+    rec := p.diags.Error(diag.Where.Span(p.file, I64(start), I64(end)), m)
     if not p.SaidIn.Has(start): p.SaidIn.Put(start, p.ItemStarts.Len() - 1)
+    return rec
+}
+
+# the same, with a fix a tool may apply: the text from start to end replaced by text
+fn (p mut Parser&) reportFix(start I32, end I32, m diagmsg.Msg, fixStart I32, fixEnd I32, text String&) {
+    rec := p.report(start, end, m)
+    p.diags.Fix(rec, diag.Where.Span(p.file, I64(fixStart), I64(fixEnd)), text)
 }
 
 # what was wanted is not here: said at the next token, in the words of a hint where one fits
@@ -3660,6 +3667,77 @@ fn (p mut Parser&) hint(want String&) Bool {
     pr := f - 1
     pk := p.kindAt(pr)
     pl := p.lineAt(pr)
+    # M3: "import std/io" - the path is quoted text
+    if want == "a string literal" and pk == token.Tok.Iden and p.kindAt(pr - 1) == token.Tok.Import and
+       (fk == token.Tok.Slash or fk == token.Tok.Dot) {
+        b := StringBuilder()
+        e := pr
+        for p.lineAt(e) == pl and (p.kindAt(e) == token.Tok.Iden or p.kindAt(e) == token.Tok.Slash or p.kindAt(e) == token.Tok.Dot) {
+            b.Push("/" if p.kindAt(e) == token.Tok.Dot else $p.text(p.ts.Toks[e]))
+            e++
+        }
+        path := b.ToString()
+        p.reportFix(p.ts.Toks[pr].Start, p.ts.Toks[e - 1].End, msgs.ImportUnquoted(path), p.ts.Toks[pr].Start, p.ts.Toks[e - 1].End, "\"" + $path + "\"")
+        return true
+    }
+    ls := p.lineFirst(f)
+    lw := p.wordAt(ls)
+    # D4: "struct Foo<T> { }" - the kind follows the name
+    if fk == token.Tok.Struct and p.kindAt(f + 1) == token.Tok.Iden and (ls == f) {
+        p.reportAt(f, msgs.StructFirst(p.wordAt(f + 1)))
+        return true
+    }
+    # D7: "impl Foo { }"
+    if lw == "impl" and p.kindAt(ls) == token.Tok.Iden {
+        p.reportAt(ls, msgs.ImplBlock())
+        return true
+    }
+    # S9: "while c { }"
+    if lw == "while" and p.kindAt(ls) == token.Tok.Iden and p.kindAt(ls + 1) != token.Tok.Define {
+        t := p.ts.Toks[ls]
+        p.reportFix(t.Start, t.End, msgs.WhileLoop(), t.Start, t.End, "for")
+        return true
+    }
+    # D3: "let x = 1", "var x I64 = 1", "const x = 1"
+    if (lw == "let" or lw == "var" or lw == "const") and p.kindAt(ls) == token.Tok.Iden and
+       p.kindAt(ls + 1) == token.Tok.Iden and p.lineAt(ls + 1) == p.lineAt(ls) {
+        p.letDecl(ls, lw)
+        return true
+    }
+    # D3: "mut total := 0"
+    if fk == token.Tok.Mut and want == "an expression" and ls == f and p.kindAt(f + 1) == token.Tok.Iden {
+        t := p.ts.Toks[f]
+        p.reportFix(t.Start, t.End, msgs.MutDecl(), t.Start, p.ts.Toks[f + 1].Start, "")
+        return true
+    }
+    # T2: "f fn(I64) I64" - a function type's parameters are named
+    if fk == token.Tok.RParen and want == "a type" and pk == token.Tok.Iden and p.kindAt(pr - 1) == token.Tok.LParen and
+       (p.kindAt(pr - 2) == token.Tok.Fn or (p.kindAt(pr - 2) == token.Tok.Amp and p.kindAt(pr - 3) == token.Tok.Fn)) and
+       p.wordAt(pr).Len() > 0 and p.wordAt(pr)[0].IsUpper() {
+        p.reportAt(pr, msgs.FnTypeUnnamed())
+        return true
+    }
+    # P1: "spawn { ... }", "t := spawn f()"
+    if (fk == token.Tok.LBrace and pk == token.Tok.Spawn) or
+       (fk == token.Tok.Spawn and (pk == token.Tok.Define or pk == token.Tok.Assign or pk == token.Tok.DefineLink)) {
+        p.reportAt(pr if fk == token.Tok.LBrace else f, msgs.SpawnForm())
+        return true
+    }
+    # "Vec::new()"
+    if fk == token.Tok.Colon and p.kindAt(f + 1) == token.Tok.Colon and p.ts.Toks[f].End == p.ts.Toks[f + 1].Start {
+        p.report(p.ts.Toks[f].Start, p.ts.Toks[f + 1].End, msgs.PathColons())
+        return true
+    }
+    # D7: "fn (&mut self) M()", "fn (&self) M()"
+    if fk == token.Tok.Amp and pk == token.Tok.LParen and p.kindAt(pr - 1) == token.Tok.Fn {
+        p.reportAt(f, msgs.AmpReceiver())
+        return true
+    }
+    # S12: "match s { Circle(r) => ... }"
+    if want == token.Tok.Case.Describe() and (fk == token.Tok.Iden or fk == token.Tok.NullLit or fk == token.Tok.LParen) {
+        p.reportAt(f, msgs.MatchArrow())
+        return true
+    }
     # L9a: "x := range + 1" in a constructor declaring a field "range" - a keyword names a field only after "."
     if keywordNamesField(fk) and want == "an expression" and pk != token.Tok.Colon {
         p.reportAt(f, msgs.KeywordFieldRead(p.named(f)))
@@ -3716,6 +3794,37 @@ fn (p mut Parser&) hint(want String&) Bool {
         return p.valueAfterEq(f)
     }
     return false
+}
+
+# the first token of the line token i is on
+fn (p Parser&) lineFirst(i I64) I64 {
+    line := p.lineAt(i)
+    s := i
+    for s > 0 and p.lineAt(s - 1) == line: s--
+    return s
+}
+
+# the text of the token at i, "" outside the file
+fn (p Parser&) wordAt(i I64) String {
+    if i < 0 or i >= p.ts.Toks.Len(): return ""
+    return $p.text(p.ts.Toks[i])
+}
+
+# D3: "let x = 1" and its kin, the line's first token ls being the word: with a fix where the line is "let x = v" or
+# "var x T = v"
+fn (p mut Parser&) letDecl(ls I64, word String&) {
+    kw := p.ts.Toks[ls]
+    if p.kindAt(ls + 2) == token.Tok.Assign {
+        nm := p.ts.Toks[ls + 1]
+        eq := p.ts.Toks[ls + 2]
+        p.reportFix(kw.Start, kw.End, msgs.LetDecl(word), kw.Start, eq.End, $p.text(nm) + " :=")
+        return
+    }
+    if p.kindAt(ls + 2) == token.Tok.Iden {
+        p.reportFix(kw.Start, kw.End, msgs.LetDecl(word), kw.Start, p.ts.Toks[ls + 1].Start, "")
+        return
+    }
+    p.reportAt(ls, msgs.LetDecl(word))
 }
 
 # S12b/D8c: "case P: a, b" - a comma after a case's value on its line, outside every bracket

@@ -1,0 +1,4 @@
+# check: fail 'mut' is not written before a name
+fn main() {
+    mut total := 0
+}

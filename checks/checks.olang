@@ -47,7 +47,7 @@ Scenarios := Array<String&>["fix", "strheld", "reuseall", "fuzz", "testfuzz", "b
                      "s18c", "regions", "manyifs", "enumwords", "twolists", "opvis", "static", "remotebad", "nestdeep"
                      "nestparse", "catchcontinue", "words", "diag", "sidebyside", "cinterop", "embed", "earlyfree", "freeing", "widealign", "definit"
                      "profile", "apicaps", "listing", "memoryplaced", "scopefind", "twins", "weakmods", "clones", "fieldset"
-                     "prompt", "promptkeys", "spinner", "jupyter", "notebook", "checkedbuild", "linkinline", "racetests", "dwarf"
+                     "agentdiag", "prompt", "promptkeys", "spinner", "jupyter", "notebook", "checkedbuild", "linkinline", "racetests", "dwarf"
                      "nodump", "cdiffer"]
 
 # what runs side by side: every scenario, a scenario with parts as its parts ("strheld/order") and then itself, which
@@ -486,6 +486,7 @@ fn scenario(r mut report&, name String&) ? Failed {
         case "profile" { try profiled(r) }
         case "apicaps" { try apicaps(r) }
         case "listing" { try listed(r) }
+        case "agentdiag" { try agentdiag(r) }
         case "memoryplaced" { try memoryplaced(r) }
         case "tbaa" { try tbaa(r) }
         case "opvis" { try opvis(r) }
@@ -2139,6 +2140,7 @@ test "olang api lists a module's interface changes, and explain -caps what each 
 # source it comes from between its instructions, LLVM's remarks beneath them (a loop vectorized, a call inlined) - and
 # what has no code says why; a generic's instances each in turn; -quick's per module; a name of no function refused;
 # the listing's objects apart from a plain build's, whose IR holds no line tables
+test "olang check writes JSON diagnostics with certain fixes; help agent prints the card; doc takes std/os (B26)" { assert passed("agentdiag") }
 test "olang explain -asm and -ir show a function's code with its source lines and LLVM's remarks" { assert passed("listing") }
 
 fn listed(r mut report&) ? Failed {
@@ -2187,6 +2189,25 @@ fn listed(r mut report&) ? Failed {
     }
     try r.expect(sh(dir, "\"$OLANG\" help explain > out.txt 2>&1") == 0 and outOf(dir).Contains("  -asm") and
                  outOf(dir).Contains("  -quick"), "help explain", dir)
+}
+
+fn agentdiag(r mut report&) ? Failed {
+    dir :~ fresh("agentdiag")
+    try os.WriteFile($dir + "/w.olang", "fn main() {\n    x := 0\n    while x < 3 { x += 1 }\n}\n") catch os.Error { error Failed.Check }
+    try r.expect(sh(dir, "\"$OLANG\" check w.olang > out.txt 2>&1") == 1, "check: errors give status 1", dir)
+    out :~ outOf(dir)
+    for want in Array<String&>["{\"diagnostics\":[{\"file\":\"w.olang\",\"line\":3,\"column\":5,\"endLine\":3,\"endColumn\":10,\"rule\":\"S9\""
+            "\"fixes\":[{\"file\":\"w.olang\",\"line\":3,\"column\":5,\"endLine\":3,\"endColumn\":10,\"replacement\":\"for\",\"certainty\":\"certain\"}]"
+            "\"kind\":\"help\"", "\"errors\":1}\n"] {
+        try r.expect(out.Contains(want), $"check: " + $want, dir)
+    }
+    try os.WriteFile($dir + "/t.olang", "fn main() {\n    m := Map<String, I64>()\n    for e in m: Println(e.Key + e.Value)\n}\n") catch os.Error { error Failed.Check }
+    try r.expect(sh(dir, "\"$OLANG\" check t.olang > out.txt 2>&1") == 1 and outOf(dir).Contains("\"replacement\":\"$e.Value\"")
+                 "check: text joined with a value says '$' as a fix", dir)
+    try os.WriteFile($dir + "/ok.olang", "fn main() { Println(\"x\") }\n") catch os.Error { error Failed.Check }
+    try r.expect(sh(dir, "\"$OLANG\" check ok.olang > out.txt 2>&1") == 0 and outOf(dir) == "{\"diagnostics\":[],\"errors\":0}\n", "check: a program with no errors", dir)
+    try r.expect(sh(dir, "\"$OLANG\" help agent > out.txt 2>&1") == 0 and outOf(dir).StartsWith("# olang card for agents\n"), "help agent prints the card", dir)
+    try r.expect(sh(dir, "\"$OLANG\" doc std/os > out.txt 2>&1") == 0 and outOf(dir).StartsWith("module std/os\n"), "doc std/os names a std module", dir)
 }
 
 fn apicaps(r mut report&) ? Failed {
