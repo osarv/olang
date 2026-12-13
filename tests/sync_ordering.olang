@@ -1,0 +1,65 @@
+# sync_ordering: real-machine checks of SPEC 6.8.1 - a mutex, a CAS spinlock with plain data behind it, and flag publish/ack must never lose an update or show stale plain data (4 tasks, 10^6 operations each).
+import "std/sync"
+
+type Box struct(a I64, b I64) {
+    a
+    b
+}
+
+fn inc(m mut sync.Mutex<Box>&, k I64) {
+    for _ in range k { m.With(fn(c mut Box&) { c.a = c.a + 1
+        c.b = c.b + 2 }) }
+}
+
+# spinlock built from CAS with plain data behind it
+type Spin struct() {
+    lock Array<I64> = Array<I64>(1, 0)
+    data Array<I64> = Array<I64>(2, 0)
+}
+fn spin(s mut Spin&, k I64) {
+    for _ in range k {
+        for s.lock[0].AtomicCompareSwap(0, 1) != 0 { }
+        s.data[0] = s.data[0] + 1
+        s.data[1] = s.data[1] + 2
+        s.lock[0].AtomicStore(0)
+    }
+}
+
+# message passing chain: writer publishes plain data via flag, reader asserts it never sees stale data
+type Chan struct() {
+    flag Array<I64> = Array<I64>(1, 0)
+    d Array<I64> = Array<I64>(8, 0)
+    bad Array<I64> = Array<I64>(1, 0)
+}
+fn wr(c mut Chan&, k I64) {
+    for i in range k {
+        for j in range 8 { c.d[j] = i + 1 }
+        c.flag[0].AtomicStore(i + 1)
+        for c.flag[0].AtomicLoad() != 0 - (i + 1) { }
+    }
+}
+fn rd(c mut Chan&, k I64) {
+    for i in range k {
+        for c.flag[0].AtomicLoad() != i + 1 { }
+        for j in range 8 { if c.d[j] != i + 1: c.bad[0] = c.bad[0] + 1 }
+        c.flag[0].AtomicStore(0 - (i + 1))
+    }
+}
+
+test "mutex counter, 4 tasks" {
+    m mut sync.Mutex<Box>& = sync.Mutex<Box>(Box(0, 0))
+    join { for _ in range 4 { spawn inc(m, 250000) } }
+    r := m.Get()
+    assert r.a == 1000000 and r.b == 2000000
+}
+test "CAS spinlock, 4 tasks" {
+    s mut Spin& = Spin()
+    join { for _ in range 4 { spawn spin(s, 250000) } }
+    assert s.data[0] == 1000000 and s.data[1] == 2000000
+}
+test "flag publish/ack" {
+    c mut Chan& = Chan()
+    join { spawn wr(c, 200000)
+        spawn rd(c, 200000) }
+    assert c.bad[0] == 0
+}
