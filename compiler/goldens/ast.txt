@@ -2166,7 +2166,7 @@ de7aedc8bf904e88 ef1c70cbd07110ce checks/cases/x2result.olang
 be8ad4d232250c0f 27a643a2486a0b88 checks/cases/zeroeffect.olang
 ac0cb24df228eac5 f61d05370fb77327 checks/cases/zerofails.olang
 94ae6b408242df2d edd6508fd3a5c47c checks/cases/zeroshared.olang
-493ceab24f84d647 f30539cc4c40daa7 checks/checks.olang
+1fc8fc4ea8bef755 ae3f403bab2dee88 checks/checks.olang
 3636f5eb375a6811 bcb9314b919c0940 checks/fixtures/agree/agree.olang
 403c0d2e6952d5d4 75dbd629a7691d6a checks/fixtures/agree/bfrand.olang
 7a26040b03756cbb fa82568af3784ac0 checks/fixtures/agree/math.olang
@@ -2189,8 +2189,8 @@ e2a74415223918eb d5bf631aa8535840 checks/fixtures/benchrun/u.olang
 d22fa625ab3340f4 d5a01c2e4873f4d0 checks/fixtures/bits/bf16sign.olang
 81f618925816e943 a7dc53d518d6f160 checks/fixtures/bits/bits.olang
 7a4c3deaf852ff16 7b21e84c361013a6 checks/fixtures/capscope/capscope.olang
-dc95ef34e20b30d2 2ece46f2b077ee67 checks/fixtures/cases/extend.olang
-439b48f68d44c88a 1467233de82ecd0f checks/fixtures/cases/extuse.olang
+cd1c711b22830664 2ece46f2b077ee67 checks/fixtures/cases/extend.olang
+7a444403a0b8db18 1467233de82ecd0f checks/fixtures/cases/extuse.olang
 722947bc46671c97 b9f00a1a6a9c5a90 checks/fixtures/cases/good.olang
 3d148799b5fe85f7 c4a694f64baca684 checks/fixtures/cases/isnoalias.olang
 4f250167e0163d37 f5175585bdb523a6 checks/fixtures/cases/isother.olang
@@ -2402,8 +2402,8 @@ c3ad44b6663d515e 99ebb60269a54299 checks/fixtures/freeing/walkcopy.olang
 ae3a0de2333f6243 e3a66d6a4d617c0b checks/fixtures/generators/exitst.olang
 472059463d2035a6 0930fc1df671e642 checks/fixtures/generators/reentry.olang
 21b6635accc9cf39 63f40e7b91d9d985 checks/fixtures/generators/reentryt.olang
-1f457cefeabb3f61 5a00531584daf0b7 checks/fixtures/generators/views.olang
-e51eedd687947880 3039020d255f3638 checks/fixtures/generators/walks.olang
+4ccf0fd238d07258 d2259ac506b56394 checks/fixtures/generators/views.olang
+3b6fb44f02a395db eceb68006b17a981 checks/fixtures/generators/walks.olang
 4154eda13162bd31 84e855eec60d0f6f checks/fixtures/http/server.olang
 0b4084d13bf29d98 5b708f05a76e07ea checks/fixtures/incremental/deep.olang
 4accb5f85606649c 39e269f4acf38cd4 checks/fixtures/incremental/gen.olang
@@ -2606,7 +2606,7 @@ e2e32b6bf736edf4 784014215b57dffc checks/fixtures/weak/good.olang
 04e97771ffce0416 b42f809c72da28ce compiler/build.olang
 86b0f621e0dc4ecd 18563bad732426e1 compiler/cabi.olang
 7058f80ed1bd6dff 008b9215f8d67d49 compiler/cells.olang
-7f4c0ded8ed733dc fa151e58d990b570 compiler/check.olang
+5a47dbd55554f230 6bf3b571ac69bb99 compiler/check.olang
 adff471e17dc2601 3bffd2e1416d97c2 compiler/cond.olang
 153c4e2daca74910 01734d643f38feea compiler/definit.olang
 184fa0a4045ebcbe f3992c9e8a9e049b compiler/diag.olang
@@ -2632,7 +2632,7 @@ c57ed09cf7ebd444 753a9b4b322f4966 compiler/lsp.olang
 4ae3a7800c5bae72 4a85f96276950cab compiler/mcp.olang
 7c216c1ebf6c50cf 86511305c2a0065b compiler/measure.olang
 bf15419e4f5eb677 6ce9d8b8acf11311 compiler/mir.olang
-dfec85f0185a8227 b6fd0accce117a67 compiler/msgs.olang
+dc84809a8f617cd4 a7788a3511f32bff compiler/msgs.olang
 fbc0f3f80ef75028 8227321fb6924197 compiler/names.olang
 fc66faef5211dbff c53586495967b646 compiler/needs.olang
 3413eebc906e8793 a1be4111ef62bcb1 compiler/notebook.olang
@@ -2885,7 +2885,7 @@ b5b7285913400284 b6b891437556d5e7 tests/fnrel.olang
 da8537698c2bd44a c620431f0e8526af tests/follow.olang
 e743d197a5150b26 3eaf045f8a0bacb0 tests/freshref.olang
 f4ebfee9d08f1b94 8ab2ea8ad0cc809c tests/genenums.olang
-9d445f032c2ce537 c03ace9b70677922 tests/generators.olang
+48ecba8b0b70506c df4273bbc259ce59 tests/generators.olang
 c3154015ef1cc50e e1777a72e9172179 tests/geom/measure.olang
 f4210a439844ee95 64594afbcc5ce1a2 tests/geom/rect.olang
 6f377ad68087b253 efcc42b94e7d08e5 tests/globalstart.olang
@@ -2919,7 +2919,7 @@ af5affca68c4be03 07f59572dd940313 tests/nestref.olang
 fd8299c96209066c accb11e9f4c99369 tests/nll.olang
 e723f730631121f0 ff7bf115abcb7156 tests/nulltest.olang
 dc88d344844b98d7 77c0e3136b3a48e7 tests/packed.olang
-cc3b795d7ff4543f 987087dd384c96f7 tests/paramdefaults.olang
+8ec38eb7d7533e92 24df662ca8e12693 tests/paramdefaults.olang
 df468bf6cad9feab 744691e2602f3b6c tests/place.olang
 8f560a1f364f74c0 ab16ec381fbfaba4 tests/power.olang
 de02e0c3dcc1ce5f b178dced344afa75 tests/promises.olang
@@ -2935,7 +2935,7 @@ b5ef26df71c5e9d8 7d463a2ea7512fb5 tests/reflect.olang
 5075b8937e6628c4 d03918c8432a449e tests/reflmod.olang
 3d5f36715ff3e78e 0fb70749f4f4b958 tests/refltextindex.olang
 835ba0f57f4caddd ecb456b1ad53bae7 tests/runner.olang
-0745a12b95f1d351 c9c5de286aa0acf3 tests/shared.olang
+a9e2e3164c5ad0dc 71b1f5e163730439 tests/shared.olang
 fedf29f537a70133 c205b1e16386ced7 tests/slicehoist.olang
 2a85cf6c6aa50975 63a9fb9b67c9368a tests/slotfacts.olang
 c452c9cb509c23e1 76ad53a3573a5846 tests/structpat.olang

@@ -28,7 +28,7 @@ fn spans(t String&) Iterator<String&> {
     }
 }
 
-fn (t String&) Halves() Iterator<String&> {
+fn halves(t String&) Iterator<String&> {
     yield t[0:t.Len() / 2]
     yield t[t.Len() / 2:]
 }
@@ -98,7 +98,7 @@ fn main() {
         kept.Push(w)
         if w == "delta": break
     }
-    for h in text.Halves(): kept.Push(h)
+    for h in halves(text): kept.Push(h)
     churn()
     for w in kept: io.PutLn(w)!
     io.PutLn("count " + $spans(text).Count(fn(w) { return w.Len() > 4 }))!
