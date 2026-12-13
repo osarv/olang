@@ -44868,24 +44868,35 @@ carried code that runs openssl and sh. They are now inside `if TestBuild { }`; `
 three tests, and the module in an ordinary build has 18 functions instead of 23. The claim still reads UNKNOWN only for
 the C functions that may load code (OpenSSL, getaddrinfo), which an assume line accepts.
 
-## A by-value parameter grown and handed back builds where the result goes (2026-12-13)
+## 2026-12-13: a by-value parameter grown and handed back whole lives where the result goes (O26a, R3; a bug, found by Votum's analyzer)
 
-Votum's analyzer crashed with "out of memory" asking for a 2^63-byte chunk: a by-value `spec.Claim` given
-`c.Params = Vec<String>()` and pushed to, then returned. The minimal shape, `fn f(v Vec<I64>) Vec<I64> { v.Push(1);
-return v }`, failed under `-sanitize` ("use after scope closed") and with `-free late` too, so it was placement, not early
-freeing. The scope pass gave a by-value parameter's own storage the body's block (B(0), O4b's table), so `Push`'s
-receiver - where the Vec lives, where its buffer grows - was that block; its references were V(p), which the return
-asks the caller to keep, so nothing saw that the grown buffer was in a block closing as the copy left. A local in the
-same place is moved by O26a (`w := v; w.Push(1); return w` was right all along); a by-value parameter had no such move,
-and a store of it (`keep.Push(v)`, `out.Push(v)`) was right only because a store copies deep (QCE).
+Votum's analyzer stopped with "out of memory" copying a claim (a struct of texts and Vec<String>s) on one line of the
+Odysx mesh vows, and not on others: whether it did depended on how long a define was, a sign of reading storage that
+had been given back. Reduced: `fn f(c C, n I64) C { for i in range n: c.M.Push("x" + $i); return c }` - a by-value
+parameter the body grows and hands back whole. The scope pass placed a local the function returns whole where the
+result goes (O26a, `decide`/`letMoved`), but a parameter is declared by no Let, so it never was: its own storage stayed
+in the frame, `Push` grew `c.M` in the frame's scope, and the return handed the caller a value whose buffer the frame's
+closing gave back (garbage under `-free late`, caught by `-sanitize`; the call `b := f(a, n)` then copying `b.M`
+read a reused chunk's length). R3 makes a by-value parameter's copy where it is kept only when a reference to it
+outlives the call; returned whole by value it was not "kept". Now `Scoper.paramsReturned`, as the body is entered: a
+by-value parameter the flow analysis finds returned directly (O26a's flDirect), holding storage, not already lifted by
+R3, lives in the result term - its copy made there at entry (R3's entry copy, Plan.Stored), so what the body grows it
+by is built there. A function with no result scope (its result holds no reference and is no arena value) is left as it
+was. Regression: checks/fixtures/freeing/paramgrown.olang (built, `-free late`, `-sanitize` and the evaluator agree:
+"0 65122"; the old compiler printed garbage under `-free late` and stopped under `-sanitize`), and keptparams' `grown`.
 
-The fix gives the parameter O26a's move: `scope.paramsReturned` runs O26a's flow over the body for each by-value
-parameter the body writes (assigned, stored into, lent writably - `paramWritten`, shared with D9b's walk) and holds no
-destructor, isn't a run-time array and isn't lifted by R3; one returned gets the result scope as its storage term,
-`Plan.Stored` and `Plan.RetFrame`, so builds through it go there. Lowering's `retFrame` now takes a parameter as it takes
-a local: its slot stays in the frame (no entry copy), its parts' builds go to the result scope (fieldStor); where
-something names its slot past the body it falls back to R3's entry copy. A parameter only read, or written and not
-returned, is untouched - its growth still ends with the call. Decided: the result scope rather than V(p), as O26a does,
-so the caller's argument scope does not grow for what only the result holds. tests/paramgrow (a Vec, a struct's Vec
-field pushed and given a new Vec, a loop of 2000 calls, a return on one path) fails under `-sanitize` before and passes
-built, `-sanitize`, `-debug -sanitize`, `-free late` and under OLANG_EVALUATE; `-memory -check` passes the repro.
+## 2026-12-13: a by-value parameter handed back keeps its slot in the frame; one flowing into the result moves too (O26a)
+
+A second session fixed the same bug from the minimal shape `fn f(v Vec<I64>) Vec<I64> { v.Push(1); return v }` (also
+`-sanitize` "use after scope closed", and with `-free late`, so placement, not early freeing) and merged after the entry
+above. The two are one `Scoper.paramsReturned` now, which differs from the entry above in two ways. A parameter handed
+back only whole, by value, gets `Plan.RetFrame` as a returned local does, and lowering's `retFrame` takes a parameter as
+it takes a local: its slot stays in the frame and only its parts' builds go to the result scope (fieldStor) - no deep
+copy at every call's entry, which the entry above made of every by-value parameter returned whole, even one only read
+(`fn id(v Vec<I64>) Vec<I64> { return v }`); where something names its slot past the body, or it is an array of a
+run-time length, R3's entry copy stays. And a parameter that flows into what is returned rather than being it (O26a's
+`fl` beside `flDirect`, as `decide` takes for a local) moves as well. D9b's walk for a parameter written shares the
+helper `paramWritten`. tests/paramgrow (a Vec, a struct's Vec field pushed and given a new Vec, a by-value receiver
+chained, a loop of 2000 calls, a return on one path) failed under `-sanitize` before either fix; it passes built,
+`-sanitize`, `-debug -sanitize`, `-free late` and under OLANG_EVALUATE (evaldiff), with the freeing, earlyfree and
+scopesan scenarios.

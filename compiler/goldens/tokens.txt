@@ -2166,7 +2166,7 @@ de7aedc8bf904e88 662badc9c4b34dab checks/cases/x2result.olang
 be8ad4d232250c0f d9e5a463d0b6875d checks/cases/zeroeffect.olang
 ac0cb24df228eac5 494276e48e18f7fa checks/cases/zerofails.olang
 94ae6b408242df2d 30ea45a10a2424d8 checks/cases/zeroshared.olang
-4a8df69ea5c2259d 60d45ad72e258649 checks/checks.olang
+493ceab24f84d647 4e6e56a5a11a2e05 checks/checks.olang
 3636f5eb375a6811 737569dbddb4fa8a checks/fixtures/agree/agree.olang
 403c0d2e6952d5d4 efb54136ad6286dc checks/fixtures/agree/bfrand.olang
 7a26040b03756cbb 11ac830c3b4509ca checks/fixtures/agree/math.olang
@@ -2351,6 +2351,7 @@ de6a836aa03cfd43 d5064a4c6c7f1cd1 checks/fixtures/freeing/owncalls.olang
 b1f846fd4e058a4e 62f1dbe551b67e08 checks/fixtures/freeing/ownervecs.olang
 c58d9bf6a7777b32 4e9e49acc0f351a2 checks/fixtures/freeing/owntrees.olang
 efb6d8584c9317d4 01612d29cc86a7cd checks/fixtures/freeing/ownvalues.olang
+026a049cb21f6e23 b4ab20a12a15836e checks/fixtures/freeing/paramgrown.olang
 633072645e71ec01 2c4a3d8e7ba0355b checks/fixtures/freeing/poptexts.olang
 5bc4b9a975232e37 1bfa63154bbf9217 checks/fixtures/freeing/pushjoin.olang
 f832c0a0f4905bf0 6f2204f3def5bc17 checks/fixtures/freeing/pushtexts.olang
@@ -2643,7 +2644,7 @@ aab3407a3541d000 df3996d76bfb8a28 compiler/parse.olang
 c994e737dcb487f7 4742d8fc08fb1087 compiler/records.olang
 399e96bfa7bf5c52 63760107ac0cbf6d compiler/runtime.olang
 2511dd84a1c09780 a2670faf0064a349 compiler/scan.olang
-9562fc3fc8f759e8 e3a7d78933e9e625 compiler/scope.olang
+40876da46cac3a55 01ed53d673fcb3b4 compiler/scope.olang
 07d4a759e99433b4 355bb58805a9e180 compiler/session.olang
 5a240fe6da4da6db 59f0b23b4d247b37 compiler/source.olang
 9bee4e94ca053127 882c3c1eac35e714 compiler/spin.olang
@@ -2901,7 +2902,7 @@ b92b9f9009878c79 41432e584c1a2460 tests/heldfields.olang
 432084bd41b5333d cdcb187a535b881c tests/intwidths.olang
 9cbc2798ee9d36ea 6f0c917139e800a2 tests/kept.olang
 bd1df528c36cb55e 6a3fef9c995f8785 tests/keptfacts.olang
-ad0ff028eab883f0 ab0a596a388a43f1 tests/keptparams.olang
+3d3fde8ccdda1194 e43060f8c9472f83 tests/keptparams.olang
 4c4d9485d7579430 2975a77a6c229a11 tests/keyenummod.olang
 3253d9e1f272b7f0 04f2480b059d1b45 tests/keyenums.olang
 bdf5b334f0bf18be a699da29080c2b37 tests/lanes.olang

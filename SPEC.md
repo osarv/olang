@@ -7853,11 +7853,12 @@ body is checked, O10c, keeps it) (`i := g.infos[k]; return View(g.mem, g.count(i
 what is built from it holds what it holds, which must live where the result does. A local that can hold nothing and
 whose storage nothing can name - a number, a `Bool` - is never moved, whatever the result is.
 
-A **by-value parameter** the body writes - grows (`v.Push(x)`), stores into or gives a new value to a part of (`c.items =
-Vec<String>()`), lends writably - and returns as a local is returned follows it too, for what is built through it: what
-the body builds into it is built in the result scope, never in the body's own block, which closes as the returned copy
-leaves (`fn f(v Vec<I64>) Vec<I64> { v.Push(1); return v }`). Its own slot stays in the frame as a returned local's does,
-where nothing names it past the body; what the caller gave it stays where the caller built it (O4b).
+A **by-value parameter** the function returns, as a local is returned, follows it too: what the body builds into it -
+grows (`v.Push(x)`), stores into, gives a new value to a part of (`c.items = Vec<String>()`) - is built in the result
+scope, never in the body's own block, which closes as the returned copy leaves (`fn f(v Vec<I64>) Vec<I64> {
+v.Push(1); return v }`). One every `return` gives whole, by value, whose storage nothing names past the body, keeps its
+own slot in the frame as such a local does; any other has its copy made in the result scope as the body is entered
+(O28). What the caller gave it stays where the caller built it (O4b).
 
 A **reference** local the function returns follows it too, where what it names is **built here**: one declared by `:=`
 or with a bare `&`, whose initializer is a temporary - a call's result built where it is put, a constructor's instance,

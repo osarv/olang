@@ -54,6 +54,12 @@
 | ok - a write through a reference into a list, read back after an arena churn
 | ok - ':~' of a new value declares a reference to it, held in the block - at run time and while compiling
 | ok - ':~' of a new value with a destructor ends it once, as its block closes
+=== test tests/atomics_litmus.olang
+| status 0
+| ok - SB: store buffering never shows both loads missing both stores
+| ok - MP: a plain write before an atomic store is seen by whoever sees the store
+| ok - LB: load buffering never has each load see the other task's later store
+| ok - IRIW: two readers never disagree about the order of two independent atomic stores
 === test tests/axes.olang
 | status 0
 | ok - Matrix.Slice: rows, columns and the rest
@@ -525,6 +531,7 @@
 | ok - vecs: keeps a parameter where a reference parameter reaches
 | ok - bindings: keeps a match binding past its clause
 | ok - slices: hands back a slice of a run-time array parameter's copy
+| ok - grown: hands back a parameter it grew, its parts built where the result goes
 === test tests/keyenummod.olang
 | status 0
 | ok - a module walks its own functions, private ones too, through an import of itself
@@ -1541,6 +1548,11 @@
 === test tests/structpat.olang
 | status 0
 | ok - Point: S13i: struct patterns take a struct apart by its fields, at run time and while compiling
+=== test tests/sync_ordering.olang
+| status 0
+| ok - mutex counter, 4 tasks
+| ok - CAS spinlock, 4 tasks
+| ok - flag publish/ack
 === test tests/textfields.olang
 | status 0
 | ok - C2a: text and array defaults of a constructor's fields read back as written

@@ -4553,19 +4553,20 @@ fn (s mut Scoper&) runArrayParam(b typed.Body&) Bool {
     return false
 }
 
-# O26a for a by-value parameter: one the body writes - grows, stores into, lends writably - and returns lives, for what
-# it builds, where the result goes. Its slot stays the frame's (Plan.RetFrame, as a returned local's), but a build
-# through it - a Vec's growth, a field given a new value - goes to the result scope, never to the body's block, which
-# closes as the returned copy leaves (a `v.Push(1); return v` read the grown buffer after its scope gave it back)
+# O26a for a parameter: a by-value parameter the body hands back (`fn f(c C) C { c.v.Push(x); return c }`), or that
+# flows into what it hands back, lives where the result goes, so what the body grows it by - a Vec's growth, a field
+# given a new value - is built there; in the frame, the return handed back storage the frame's closing gave back. One
+# handed back only whole, by value, keeps its slot in the frame where nothing names it past the body (Plan.RetFrame,
+# lowering's retFrame, as a returned local's: no copy at entry); any other has its copy made there as the body is
+# entered (R3's entry copy)
 fn (s mut Scoper&) paramsReturned(b typed.Body&) {
-    if b.Root is null or b.Of != typed.BodyOf.Fn or s.genBody(s.Id): return
+    if b.Root is null or b.Gen or s.genBody(s.Id): return
     rt := s.resultTerm(0)
     if not rt.Runs() or isBlockTerm(rt): return
-    w walked
-    collectBlock(b.Root, w)
     for l in b.Params {
         i := I64(l)
-        if not s.paramOwn(i) or s.arenaValue(b.Locals[i].Ty) or s.paramLift(i) != Term.None or not s.paramWritten(w, i): continue
+        ty := b.Locals[i].Ty
+        if s.paramLift(i) != Term.None or not s.paramOwn(i) or not (s.holds(ty) or s.ownsStorage(ty)): continue
         s.flowStart(l, 0)
         s.flCaps = false
         s.flowRun(b.Root!.Stmts, 0)
@@ -4573,9 +4574,10 @@ fn (s mut Scoper&) paramsReturned(b typed.Body&) {
         if not flHas(s.flDirect, i) and not flHas(s.fl, i): continue
         s.stors[i] = rt
         s.plan.Stored[i] = s.scopeOf(rt)
-        s.plan.RetFrame[i] = true
+        s.plan.RetFrame[i] = flHas(s.flDirect, i) and not flHas(s.flOther, i) and not s.arenaValue(ty)
         s.buildsInto(rt, b.Locals[i].Sp, b.File, b.Locals[i].Sp)
     }
+    s.flMode = 0
 }
 
 # whether the body writes parameter l's own storage: assigned, stored into, or borrowed writably (a method's receiver)
