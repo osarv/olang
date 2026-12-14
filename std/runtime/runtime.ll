@@ -5038,6 +5038,9 @@ declare i64 @strlen(ptr)
 declare ptr @getenv(ptr)
 declare ptr @__errno_location()
 declare i32 @stat(ptr, ptr)
+declare i32 @lstat(ptr, ptr)
+declare ptr @getpwuid(i32)
+declare ptr @getgrgid(i32)
 declare ptr @opendir(ptr)
 declare ptr @readdir(ptr)
 declare i32 @closedir(ptr)
@@ -5311,12 +5314,24 @@ entry:
   ret i32 %r20
 }
 
-; stat(path) into out: out[0] the kind (1 a file, 2 a directory, 0 anything else), out[1] the size in bytes,
-; out[2] the modification time in nanoseconds since the epoch; 0, or -1 when stat fails (errno says why)
-define i32 @__olang_stat(ptr %path, ptr %out) {
+; stat(path) into out (eight words): out[0] the kind (1 a file, 2 a directory, 0 anything else), out[1] the size in bytes,
+; out[2] the modification time in nanoseconds since the epoch, out[3] the permission bits (st_mode & 07777, setuid,
+; setgid and sticky among them), out[4] the owner's user id, out[5] the group id, out[6] 1 when what is there is a
+; symbolic link (only lstat sees one), out[7] 0; follow 1 is stat(2), 0 lstat(2); returns 0, or -1 when it fails
+; (errno says why)
+define i32 @__olang_statx(ptr %path, ptr %out, i32 %follow) {
 entry:
   %st = alloca [@@STAT_BYTES@@ x i8], align 16
-  %rc = call i32 @stat(ptr %path, ptr %st)
+  %isf = icmp ne i32 %follow, 0
+  br i1 %isf, label %dostat, label %dolstat
+dostat:
+  %rc1 = call i32 @stat(ptr %path, ptr %st)
+  br label %joined
+dolstat:
+  %rc2 = call i32 @lstat(ptr %path, ptr %st)
+  br label %joined
+joined:
+  %rc = phi i32 [ %rc1, %dostat ], [ %rc2, %dolstat ]
   %ok = icmp eq i32 %rc, 0
   br i1 %ok, label %have, label %fail
 have:
@@ -5332,9 +5347,16 @@ have:
   %nsec.p = getelementptr i8, ptr %st, i64 @@STAT_MTIM_NSEC@@
   %nsec.v = load i64, ptr %nsec.p
   %nsec = add i64 %nsec.v, 0
+  %uid.p = getelementptr i8, ptr %st, i64 @@STAT_UID@@
+  %uid.v = load i32, ptr %uid.p
+  %uid = zext i32 %uid.v to i64
+  %gid.p = getelementptr i8, ptr %st, i64 @@STAT_GID@@
+  %gid.v = load i32, ptr %gid.p
+  %gid = zext i32 %gid.v to i64
   %fmt = and i64 %mode, 61440 ; S_IFMT
   %isreg = icmp eq i64 %fmt, 32768 ; S_IFREG
   %isdir = icmp eq i64 %fmt, 16384 ; S_IFDIR
+  %islnk = icmp eq i64 %fmt, 40960 ; S_IFLNK
   %k1 = select i1 %isdir, i64 2, i64 0
   %kind = select i1 %isreg, i64 1, i64 %k1
   store i64 %kind, ptr %out
@@ -5344,9 +5366,63 @@ have:
   %t = add i64 %ns, %nsec
   %o2 = getelementptr i64, ptr %out, i64 2
   store i64 %t, ptr %o2
+  %perm = and i64 %mode, 4095 ; 07777
+  %o3 = getelementptr i64, ptr %out, i64 3
+  store i64 %perm, ptr %o3
+  %o4 = getelementptr i64, ptr %out, i64 4
+  store i64 %uid, ptr %o4
+  %o5 = getelementptr i64, ptr %out, i64 5
+  store i64 %gid, ptr %o5
+  %lnk = zext i1 %islnk to i64
+  %o6 = getelementptr i64, ptr %out, i64 6
+  store i64 %lnk, ptr %o6
+  %o7 = getelementptr i64, ptr %out, i64 7
+  store i64 0, ptr %o7
   ret i32 0
 fail:
   ret i32 -1
+}
+
+; stat(path) into out, a symbolic link followed (see __olang_statx)
+define i32 @__olang_stat(ptr %path, ptr %out) {
+entry:
+  %r = call i32 @__olang_statx(ptr %path, ptr %out, i32 1)
+  ret i32 %r
+}
+
+; lstat(path) into out: a symbolic link itself, not what it names (see __olang_statx)
+define i32 @__olang_lstat(ptr %path, ptr %out) {
+entry:
+  %r = call i32 @__olang_statx(ptr %path, ptr %out, i32 0)
+  ret i32 %r
+}
+
+; the name of user (kind 0) or group (kind 1) id into buf, as __olang_arg gives an entry: its length, or -1 when the
+; id has no name (the first field of struct passwd and struct group is the name, in glibc, musl and libSystem alike)
+define i64 @__olang_idname(i64 %kind, i64 %id, ptr %buf, i64 %cap) {
+entry:
+  %isgrp = icmp eq i64 %kind, 1
+  %id32 = trunc i64 %id to i32
+  br i1 %isgrp, label %grp, label %usr
+usr:
+  %pw = call ptr @getpwuid(i32 %id32)
+  br label %got
+grp:
+  %gr = call ptr @getgrgid(i32 %id32)
+  br label %got
+got:
+  %rec = phi ptr [ %pw, %usr ], [ %gr, %grp ]
+  %none = icmp eq ptr %rec, null
+  br i1 %none, label %fail, label %have
+have:
+  %name = load ptr, ptr %rec
+  %nn = icmp eq ptr %name, null
+  br i1 %nn, label %fail, label %copy
+copy:
+  %len = call i64 @__olang_copy_cstr(ptr %name, ptr %buf, i64 %cap)
+  ret i64 %len
+fail:
+  ret i64 -1
 }
 
 ; the names in directory "path" - "." and ".." left out, each followed by a NUL, in the order the directory
