@@ -4948,6 +4948,8 @@ extern {
     fn __olang_env(name Array<U8>, buf Array<U8>, cap I64) I64
     fn __olang_err() I32
     fn __olang_stat(path Array<U8>, out Array<I64>) I32
+    fn __olang_lstat(path Array<U8>, out Array<I64>) I32
+    fn __olang_idname(kind I64, id I64, buf Array<U8>, cap I64) I64
     fn __olang_dir(path Array<U8>, buf Array<U8>, cap I64) I64
     fn __olang_realpath(path Array<U8>, buf Array<U8>, cap I64) I64
     fn __olang_spawn(args Array<U8>, count I64, stdin I32, stdout I32, stderr I32, dir Array<U8>) I32
@@ -4984,12 +4986,18 @@ fn (m mut Machine&) runtimeFn(fi I64, name String&, args mir.Range, ty types.Typ
             m.putBytes(fi, x(1), buf, buf.Len())
         }
         case "__olang_err" { v = I64(m.lastErr) }
-        case "__olang_stat" {
-            out := Array<I64>(3)
-            v = I64(__olang_stat(m.bytesOf(fi, x(0)), out))
-            b := Array<U8>(24)
-            for k in range 24: b[k] = U8((out[k / 8] >> (8 * (k % 8))) & 0xFF)
-            m.putBytes(fi, x(1), b, 24)
+        case "__olang_stat", "__olang_lstat" {
+            out := Array<I64>(8)
+            path := m.bytesOf(fi, x(0))
+            v = I64(__olang_stat(path, out) if name == "__olang_stat" else __olang_lstat(path, out))
+            b := Array<U8>(64)
+            for k in range 64: b[k] = U8((out[k / 8] >> (8 * (k % 8))) & 0xFF)
+            m.putBytes(fi, x(1), b, 64)
+        }
+        case "__olang_idname" {
+            buf := Array<U8>(m.intArg(fi, x(3)))
+            v = __olang_idname(m.intArg(fi, x(0)), m.intArg(fi, x(1)), buf, buf.Len())
+            m.putBytes(fi, x(2), buf, buf.Len())
         }
         case "__olang_dir", "__olang_realpath" {
             buf := Array<U8>(m.intArg(fi, x(2)))

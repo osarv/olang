@@ -35,6 +35,8 @@ extern {
     fn __olang_env(name Array<U8>, buf Array<U8>, cap I64) I64
     fn __olang_err() I32
     fn __olang_stat(path Array<U8>, out Array<I64>) I32
+    fn __olang_lstat(path Array<U8>, out Array<I64>) I32
+    fn __olang_idname(kind I64, id I64, buf Array<U8>, cap I64) I64
     fn __olang_dir(path Array<U8>, buf Array<U8>, cap I64) I64
     fn __olang_realpath(path Array<U8>, buf Array<U8>, cap I64) I64
     fn __olang_spawn(args Array<U8>, count I64, stdin I32, stdout I32, stderr I32, dir Array<U8>) I32
@@ -769,32 +771,81 @@ type FileKind enum {
 }
 
 # what Stat finds at a path: its kind, its size in bytes, and when it was last modified, in nanoseconds since the
-# Unix epoch - the resolution the file system keeps, which is what telling which of two files is newer needs
-type FileInfo struct(Kind FileKind, Size I64, ModTime I64) {
+# Unix epoch - the resolution the file system keeps, which is what telling which of two files is newer needs - and, where
+# the system keeps them, who owns it and who may do what:
+#   Mode   the permission bits - rwx for owner, group and other as the octal 700, 070 and 007 (448, 56 and 7), with
+#          setuid 4000, setgid 2000 and sticky 1000 (2048, 1024, 512) above them: the number whose octal digits `stat -c
+#          %a` prints and chmod sets, so chmod 640 gives 416. Windows keeps no such
+#          bits: msvcrt makes 666 or 444 (the read-only attribute, 438 or 292) of them, the execute bits set for a program or a
+#          directory, the same for owner, group and other - best effort, not an access check
+#   Owner  the owning user's id, Group the owning group's id; -1 on Windows, which has no ids of this kind
+#   IsLink whether what was found is a symbolic link itself - only Lstat ever finds one (Windows: never)
+type FileInfo struct(Kind FileKind, Size I64, ModTime I64, Mode I64 = -1, Owner I64 = -1, Group I64 = -1, IsLink Bool = false) {
     Kind
     Size
     ModTime
+    Mode
+    Owner
+    Group
+    IsLink
+}
+
+# the words of out, which a runtime stat fills, as a FileInfo
+fn FileInfo.fromStat(out Array<I64>&) FileInfo {
+    kind := FileKind.OTHER
+    if out[0] == 1: kind = FileKind.FILE
+    if out[0] == 2: kind = FileKind.DIR
+    return FileInfo(kind, out[1], out[2], out[3], out[4], out[5], out[6] == 1)
 }
 
 # what is at "path", following a symbolic link to what it names
 fn FileInfo.Stat(path String&) FileInfo ? Error {
-    out := Array<I64>(3)
+    out := Array<I64>(8)
     try check(__olang_stat($path + "\0", out), path)
-    kind := FileKind.OTHER
-    if out[0] == 1: kind = FileKind.FILE
-    if out[0] == 2: kind = FileKind.DIR
-    return FileInfo(kind, out[1], out[2])
+    return FileInfo.fromStat(out)
 }
+
+# what is at "path" itself: a symbolic link there is reported as one (Link, Kind OTHER, Size the length of its target's
+# name), not followed - and so a link to an unreachable place is found where Stat fails. Windows has no such call: there
+# Lstat is Stat
+fn FileInfo.Lstat(path String&) FileInfo ? Error {
+    out := Array<I64>(8)
+    try check(__olang_lstat($path + "\0", out), path)
+    return FileInfo.fromStat(out)
+}
+
+# the name the user or group with id "id" has in the system's user database (kind 0 a user, 1 a group)
+fn nameOf(kind I64, id I64) String ? Error {
+    if id < 0: error Error.NotFound($"id " + $id)
+    n := __olang_idname(kind, id, Array<U8>(0), 0)
+    if n < 0: error Error.NotFound($"id " + $id)
+    text := Array<U8>(n)
+    got := __olang_idname(kind, id, text, n)
+    if got != n: error Error.NotFound($"id " + $id)
+    return String(text)
+}
+
+# the owner's name, as `stat -c %U` gives it; NotFound where the id has no name (and always on Windows)
+fn (i FileInfo&) OwnerName() String ? Error { return try nameOf(0, i.Owner) }
+
+# the owning group's name, as `stat -c %G` gives it; NotFound where the id has no name (and always on Windows)
+fn (i FileInfo&) GroupName() String ? Error { return try nameOf(1, i.Group) }
+
+# the name of the user with id "id" in the system's user database; NotFound where there is none (always on Windows)
+fn UserName(id I64) String ? Error { return try nameOf(0, id) }
+
+# the name of the group with id "id" in the system's group database; NotFound where there is none (always on Windows)
+fn GroupName(id I64) String ? Error { return try nameOf(1, id) }
 
 # whether anything is at "path" - a symbolic link counts only when what it names is there
 fn Exists(path String&) Bool {
-    out := Array<I64>(3)
+    out := Array<I64>(8)
     return __olang_stat($path + "\0", out) == 0
 }
 
 # whether "path" names a directory, directly or through a symbolic link
 fn IsDir(path String&) Bool {
-    out := Array<I64>(3)
+    out := Array<I64>(8)
     return __olang_stat($path + "\0", out) == 0 and out[0] == 2
 }
 
@@ -1150,6 +1201,109 @@ test "Stat gives the kind, the size, and the modification time to the nanosecond
     notDir := false
     try FileInfo.Stat("build/os_files/s.txt/x") catch Error.NotDir { notDir = true } catch { }
     assert notDir
+}
+
+# what the system's own stat program says about "path": mode in octal, owner id, group id, owner name, group name -
+# the values the tests below compare FileInfo with, read from the machine, not assumed
+fn statLine(path String&) String {
+    fmt := "-f" if TargetOs == "macos" else "-c"
+    format := "%Lp %u %g %Su %Sg" if TargetOs == "macos" else "%a %u %g %U %G"
+    r := try Output.Exec("stat", fmt, format, path) catch default Output(-1, "", "")
+    return String(r.Stdout.Trim()) if r.Status == 0 else ""
+}
+
+# a number's octal digits, as chmod takes them
+fn octalText(n I64) String {
+    if n == 0: return "0"
+    text := ""
+    rest := n
+    for rest > 0 {
+        text = $(rest % 8) + text
+        rest = rest / 8
+    }
+    return text
+}
+
+# an octal number's digits as its value
+fn octal(digits String&) I64 {
+    n I64 = 0
+    for c in digits: n = n * 8 + (I64(c) - 48)
+    return n
+}
+
+test "Stat gives the permission bits, the owner and the group, as the system's stat program prints them" {
+    if TargetOs == "windows": return
+    assert Run("rm -rf build/os_files/pm && mkdir -p build/os_files/pm && printf x > build/os_files/pm/f") == 0
+    # one mode after another: each read back as set, and as the machine's stat says
+    for mode in Array<I64>[416, 384, 493, 292, 0, 2541, 1517, 1023] {
+        assert Run("chmod " + $octalText(mode) + " build/os_files/pm/f") == 0
+        info := try FileInfo.Stat("build/os_files/pm/f") catch default FileInfo(FileKind.OTHER, -1, -1)
+        assert info.Kind == FileKind.FILE
+        assert info.Mode == mode, $info.Mode
+        line := statLine("build/os_files/pm/f")
+        words := line.Split(" ")
+        assert words.Len() == 5
+        assert info.Mode == octal(words[0]) and info.Owner == (try words[1].ParseInt() catch default -2)
+        assert info.Group == (try words[2].ParseInt() catch default -2)
+        assert (try info.OwnerName() catch default "?") == words[3]
+        assert (try info.GroupName() catch default "?") == words[4]
+        assert not info.IsLink
+    }
+    d := try FileInfo.Stat("build/os_files/pm") catch default FileInfo(FileKind.OTHER, -1, -1)
+    assert d.Kind == FileKind.DIR and d.Mode >= 0
+}
+
+test "Stat follows a symbolic link and Lstat does not" {
+    if TargetOs == "windows": return
+    assert Run("rm -rf build/os_files/ln && mkdir -p build/os_files/ln && printf hello > build/os_files/ln/t") == 0
+    assert Run("chmod 600 build/os_files/ln/t && ln -s t build/os_files/ln/l && ln -s nowhere build/os_files/ln/dangling") == 0
+    followed := try FileInfo.Stat("build/os_files/ln/l") catch default FileInfo(FileKind.DIR, -1, -1)
+    assert followed.Kind == FileKind.FILE and followed.Size == 5 and followed.Mode == 384 and not followed.IsLink
+    itself := try FileInfo.Lstat("build/os_files/ln/l") catch default FileInfo(FileKind.FILE, -1, -1)
+    assert itself.IsLink and itself.Kind == FileKind.OTHER
+    assert itself.Size == 1 or TargetOs == "macos"           # the length of the name "t" it holds
+    target := try FileInfo.Lstat("build/os_files/ln/t") catch default FileInfo(FileKind.DIR, -1, -1)
+    assert not target.IsLink and target.Kind == FileKind.FILE and target.Mode == 384
+    # a link to nothing: Stat fails, Lstat finds the link
+    missing := false
+    try FileInfo.Stat("build/os_files/ln/dangling") catch Error.NotFound { missing = true } catch { }
+    assert missing
+    dangling := try FileInfo.Lstat("build/os_files/ln/dangling") catch default FileInfo(FileKind.FILE, -1, -1)
+    assert dangling.IsLink and not Exists("build/os_files/ln/dangling")
+    gone := false
+    try FileInfo.Lstat("build/os_files/ln/none") catch Error.NotFound { gone = true } catch { }
+    assert gone
+}
+
+test "Stat shows a change of owner and group where this user may make one" {
+    if TargetOs == "windows" or TargetOs == "android": return
+    me := try Output.Exec("id", "-u") catch default Output(-1, "", "")
+    if me.Stdout.Trim() != "0": return                      # chown to another user is root's
+    assert Run("rm -rf build/os_files/ow && mkdir -p build/os_files/ow && printf x > build/os_files/ow/f") == 0
+    # the user and group with id 1 are not root's: daemon on Linux (macOS: daemon too)
+    assert Run("chown 1:1 build/os_files/ow/f") == 0
+    info := try FileInfo.Stat("build/os_files/ow/f") catch default FileInfo(FileKind.OTHER, -1, -1)
+    assert info.Owner == 1 and info.Group == 1
+    line := statLine("build/os_files/ow/f")
+    words := line.Split(" ")
+    assert words.Len() == 5 and (try info.OwnerName() catch default "?") == words[3] and (try info.GroupName() catch default "?") == words[4]
+    assert (try UserName(1) catch default "?") == words[3]
+    root := try FileInfo.Stat("/") catch default FileInfo(FileKind.OTHER, -1, -1)
+    assert root.Owner == 0 and (try root.OwnerName() catch default "?") == "root" or TargetOs == "macos"
+    # an id nobody has
+    nobody := false
+    try UserName(4000000) catch Error.NotFound { nobody = true } catch { }
+    assert nobody
+}
+
+test "Stat on Windows says what it does not know" {
+    if TargetOs != "windows": return
+    assert Run("mkdir build\\os_files") >= 0
+    info := try FileInfo.Stat("build/os_files") catch default FileInfo(FileKind.OTHER, -1, -1)
+    assert info.Kind == FileKind.DIR and info.Owner == -1 and info.Group == -1 and not info.IsLink and info.Mode >= 0
+    named := true
+    try info.OwnerName() catch Error.NotFound { named = false } catch { }
+    assert not named
 }
 
 test "MkDir and MkDirAll make directories" {

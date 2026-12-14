@@ -518,9 +518,11 @@ none:
   ret i32 0
 }
 
-; stat(path) into out as runtime.ll's __olang_stat: msvcrt's struct _stat64 - st_mode (16 bits) at 6, st_size at 24,
-; st_mtime (seconds) at 40
-define i32 @__olang_stat(ptr %path, ptr %out) {
+; stat(path) into out as runtime.ll's __olang_statx: msvcrt's struct _stat64 - st_mode (16 bits) at 6, st_size at 24,
+; st_mtime (seconds) at 40. Windows keeps no user or group ids and has no lstat (a symbolic link is followed, none is
+; reported): the owner and group words are -1, "not known here"; the permission word is what msvcrt makes of the
+; read-only attribute (0666 or 0444, the execute bits set for a program or a directory, copied to owner, group and other)
+define i32 @__olang_statx(ptr %path, ptr %out, i32 %follow) {
 entry:
   %st = alloca [64 x i8], align 16
   %rc = call i32 @_stat64(ptr %path, ptr %st)
@@ -545,9 +547,38 @@ have:
   %t = mul i64 %sec, 1000000000
   %o2 = getelementptr i64, ptr %out, i64 2
   store i64 %t, ptr %o2
+  %perm = and i64 %mode, 4095
+  %o3 = getelementptr i64, ptr %out, i64 3
+  store i64 %perm, ptr %o3
+  %o4 = getelementptr i64, ptr %out, i64 4
+  store i64 -1, ptr %o4
+  %o5 = getelementptr i64, ptr %out, i64 5
+  store i64 -1, ptr %o5
+  %o6 = getelementptr i64, ptr %out, i64 6
+  store i64 0, ptr %o6
+  %o7 = getelementptr i64, ptr %out, i64 7
+  store i64 0, ptr %o7
   ret i32 0
 fail:
   ret i32 -1
+}
+
+define i32 @__olang_stat(ptr %path, ptr %out) {
+entry:
+  %r = call i32 @__olang_statx(ptr %path, ptr %out, i32 1)
+  ret i32 %r
+}
+
+define i32 @__olang_lstat(ptr %path, ptr %out) {
+entry:
+  %r = call i32 @__olang_statx(ptr %path, ptr %out, i32 0)
+  ret i32 %r
+}
+
+; Windows has no user or group names to look an id up in: always -1
+define i64 @__olang_idname(i64 %kind, i64 %id, ptr %buf, i64 %cap) {
+entry:
+  ret i64 -1
 }
 
 ; the absolute path of "path" (_fullpath: no symbolic links to resolve), or -1
