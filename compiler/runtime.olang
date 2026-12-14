@@ -18,20 +18,22 @@ import "target"
 Archs Array<String&> = Array<String&>["x86_64", "aarch64"]
 FactNames Array<String&> = Array<String&>["STAT_BYTES", "STAT_MODE", "STAT_SIZE", "STAT_MTIM_SEC", "STAT_MTIM_NSEC"
     "DIRENT_NAME", "SPAWN_FILE_ACTIONS_BYTES", "PTHREAD_ATTR_BYTES", "JMP_BUF_BYTES", "SIGACTION_BYTES"
-    "SIGACTION_FLAGS", "FFI_DEFAULT_ABI", "UC_PC", "UC_FP", "UC_SP"]
+    "SIGACTION_FLAGS", "FFI_DEFAULT_ABI", "UC_PC", "UC_FP", "UC_SP", "STAT_UID", "STAT_GID"]
+# STAT_UID, STAT_GID: where struct stat holds st_uid and st_gid (glibc x86-64 28 and 32, glibc AArch64 24 and 28,
+# libSystem 16 and 20; Windows has none, windows.ll reading its own _stat64)
 # UC_PC, UC_FP, UC_SP (B20): where a signal's ucontext_t holds the interrupted pc, frame pointer and stack pointer -
 # x86-64's uc_mcontext.gregs[REG_RIP], [REG_RBP], [REG_RSP]; AArch64's uc_mcontext.pc, regs[29], sp
-FactX86 Array<I64> = Array<I64>[144, 24, 48, 88, 96, 19, 80, 56, 200, 152, 136, 2, 168, 120, 160]
-FactArm Array<I64> = Array<I64>[128, 16, 48, 88, 96, 19, 80, 64, 312, 152, 136, 1, 440, 416, 432]
+FactX86 Array<I64> = Array<I64>[144, 24, 48, 88, 96, 19, 80, 56, 200, 152, 136, 2, 168, 120, 160, 28, 32]
+FactArm Array<I64> = Array<I64>[128, 16, 48, 88, 96, 19, 80, 64, 312, 152, 136, 1, 440, 416, 432, 24, 28]
 # B12f: x86-64 Windows (mingw-w64 over msvcrt) - the glibc row where the runtime's Windows part (windows.ll) stands in
 # for the structure (stat, posix_spawn's actions, sigaction, pthread_attr_t), else mingw's own: struct dirent's d_name at
 # 8, msvcrt's jmp_buf of 256 bytes, libffi's FFI_WIN64, and a CONTEXT's Rip, Rbp and Rsp
-FactWin Array<I64> = Array<I64>[144, 24, 48, 88, 96, 8, 80, 56, 256, 152, 136, 1, 248, 160, 152]
+FactWin Array<I64> = Array<I64>[144, 24, 48, 88, 96, 8, 80, 56, 256, 152, 136, 1, 248, 160, 152, 0, 0]
 # B12g: aarch64 macOS (libSystem): its struct stat (st_mode's 16 bits at 4, read with st_nlink above them and masked),
 # struct dirent's d_name at 21, posix_spawn_file_actions_t a pointer, pthread_attr_t of 64 bytes, a jmp_buf of 192;
 # sigaction is glibc's row, the runtime's macOS part translating it (macos.ll); libffi's FFI_SYSV. A signal's context
 # holds its registers behind a pointer, which the profiler does not follow there: no place for them
-FactMac Array<I64> = Array<I64>[144, 4, 96, 48, 56, 21, 8, 64, 192, 152, 136, 1, 0, 0, 0]
+FactMac Array<I64> = Array<I64>[144, 4, 96, 48, 56, 21, 8, 64, 192, 152, 136, 1, 0, 0, 0, 16, 20]
 
 # a runtime file that is not there or cannot be read as a runtime file: said already
 type Bad error { Unreadable }
@@ -536,7 +538,7 @@ test "B12f: the runtime for Windows is the x86-64 one with windows.ll's function
     assert w.Contains("define internal ptr @mmap(") and not w.Contains("declare ptr @mmap(")
     assert w.Contains("call ptr @_errno()") and not w.Contains("@__errno_location(") and not w.Contains("@stderr")
     assert w.Contains("call i32 @_setjmp(ptr %jb, ptr null)") and w.Contains("alloca [256 x i8]")
-    assert w.Contains("define i32 @__olang_stat(") and not w.Contains("@@STAT_MODE@@")
+    assert w.Contains("define i32 @__olang_stat(") and w.Contains("define i64 @__olang_idname(") and not w.Contains("@@STAT_MODE@@")
     # one definition of each function windows.ll replaces
     assert w.Split("define i32 @__olang_err()").Len() == 2 and w.Split("define i32 @pthread_mutex_lock(").Len() == 2
 }

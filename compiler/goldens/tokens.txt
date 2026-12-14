@@ -2638,9 +2638,9 @@ adff471e17dc2601 918380bf03fece7d compiler/cond.olang
 4c59c949cb7d95b2 4eddc7d96c7f2c99 compiler/diag.olang
 8eecc7e6e624f53a 744bfcc1480f0aa4 compiler/diagmsg.olang
 8f499e1810ae7e76 1272adc731c4069e compiler/doc.olang
-4711de4bde62fe59 6a71c52b7ad0593b compiler/effects.olang
+c7e9b395076b458f e27ad94431a30143 compiler/effects.olang
 9efa43c94022ebfd bf64546a22592651 compiler/emit.olang
-a9e72359d09c57a5 ce97d9de94ad2aa5 compiler/eval.olang
+3136c9a0e8eb5473 0de984012af6390c compiler/eval.olang
 70f484aaa14bc8a9 611c55e32386ce0f compiler/explain.olang
 7536a7ec14e38796 82df260344954d5d compiler/facts.olang
 eefaed92769b2b0a e564f906e54e7492 compiler/fetch.olang
@@ -2668,7 +2668,7 @@ bdc696a7ce5512cf 7d1c01e6268cfb9c compiler/olang.olang
 7601a21002df9198 ae5049d965566643 compiler/profile.olang
 272d6a55c40bf259 518aad2a229bf084 compiler/prompt.olang
 c994e737dcb487f7 4742d8fc08fb1087 compiler/records.olang
-399e96bfa7bf5c52 63760107ac0cbf6d compiler/runtime.olang
+a862dd715a1b1739 906ebe88f2c6daea compiler/runtime.olang
 2511dd84a1c09780 a2670faf0064a349 compiler/scan.olang
 40876da46cac3a55 01ed53d673fcb3b4 compiler/scope.olang
 cb88057ecfc26264 f689c5281fdd6251 compiler/session.olang
@@ -2698,7 +2698,7 @@ fabae779f9a4bdd7 95b08450803b2fd4 compiler/tools/diaggold.olang
 f8f003fca3efebb2 76df305882c8ff29 compiler/tools/diaggold_capture.olang
 f7120d51fcb91c74 50e0f8d32a4d0677 compiler/tools/drvdiff.olang
 5ae1355bcb93f45f db44332853492896 compiler/tools/dump.olang
-3f8e339169e665b3 4c71b25b2340d766 compiler/tools/evaldiff.olang
+caf8f5b8fccde304 3037f9021313cd0f compiler/tools/evaldiff.olang
 f346cce1f71db7d9 7315e5669bde713a compiler/tools/fmt.olang
 2bf531e33ecf0b04 49d84ed4ba1dc63d compiler/tools/layoutdiff.olang
 e5d9bb146e4b1569 da4533027b407e71 compiler/tools/layoutgold.olang
@@ -2858,7 +2858,7 @@ e23a590c28d782c1 96f7b343ee199ef4 std/json.olang
 221b8519dc86705d dfed119dd3db340c std/list.olang
 cd22406ed67f637d 10f51663c144a4c5 std/net.olang
 e9aa94e405345e7a 4927fbcc42dcb6a9 std/order.olang
-14432b5cf4b2d96b 4c81d5b1f6a367cc std/os.olang
+ef68b0bac7dc1ace cf15e7cad3ae02af std/os.olang
 17c08f79ab55afc4 3582f78520a746d0 std/pair.olang
 9d995dd756c4cc2e d364af9020e66b92 std/plot.olang
 486b1fa8f129183e af7394930939f3d8 std/png.olang
