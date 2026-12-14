@@ -1,0 +1,33 @@
+import "std/io"
+import lt "retplacelt"
+
+# a function handing back a copy of a place it reads through its parameter (`return l.Fs[i]`) builds the copy where
+# its result goes: a caller's temporary of it is its own block's, let go with its turn - never kept in the scope of the
+# parameter's referent (the copy, a Vec's buffer, was 12 KB a call kept to the program's end)
+N I64 = 100000
+
+fn factOf(l lt.L&, i I64) lt.F { return l.Fs[i] }
+
+fn isX(l lt.L&, i I64) Bool { return factOf(l, i).Name == "n7" }
+
+fn kids(l lt.L&, i I64) I64 {
+    f := factOf(l, i)
+    return f.Kids.Len()
+}
+
+fn main() {
+    l := lt.L()
+    for i in range 10 {
+        f := lt.F()
+        f.Name = "n" + $i
+        for k in range 1000: f.Kids.Push(k)
+        l.Fs.Push(f)
+    }
+    hits :~ 0
+    total :~ 0
+    for i in range N {
+        if isX(l, i % 10): hits ~ hits + 1
+        total ~ total + kids(l, i % 10)
+    }
+    io.PutLn($hits + " " + $total)!
+}

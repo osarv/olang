@@ -5697,6 +5697,20 @@ fn (s mut Scoper&) dropViewed(x typed.Expr&, xs mut Vec<I64>&) {
     for k in out: xs.Push(k)
 }
 
+# a place read other than of a local - a field or an element a parameter's referent holds - that lowering copies where
+# the result goes (lower's retOwns, retCopies) as a body handing back no view (D9h) does: the copy is what is handed
+# back, built there, and the storage it reads need not outlive the call (a caller's temporary of it is its own block's)
+fn (s mut Scoper&) copiedPlace(x typed.Expr&) Bool {
+    y :~ s.unAway(x)
+    if y != typed.Expr.Read or y.p == typed.Lvalue.Local: return false
+    t := s.P.T.Result(s.B!.Ty)
+    if y.Type() != t or s.P.T.KindOf(s.P.T.Repr(t)) == types.Kind.Array or not s.ownsUnshared(t): return false
+    match s.B!.Of {
+        case typed.BodyOf.Fn(inst) { return (try s.P.L.ViewResults.Get(inst) catch default I64(0)) <= 0 }
+        case _ { return false }
+    }
+}
+
 fn (s mut Scoper&) copiedChoice(x typed.Expr&) Bool {
     y :~ s.unAway(x)
     if y != typed.Expr.Cond and y != typed.Expr.Match: return false
@@ -10093,7 +10107,7 @@ fn (s mut Scoper&) retOne(k I64, x typed.Expr&) {
     dest := s.resultTerm(k)
     # (a choice lowering copies where the result goes - flStmt's dropCopied: the copy is what is handed back, built
     # there, and the storage it reads need not outlive the call)
-    if k == 0 and dest == Term.Var(s.resultVar) and s.copiedChoice(x) {
+    if k == 0 and dest == Term.Var(s.resultVar) and (s.copiedChoice(x) or s.copiedPlace(x)) {
         s.val(x, Term.None)
         s.buildsInto(dest, x.Span(), s.B!.File, x.Span())
         return

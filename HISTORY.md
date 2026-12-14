@@ -44974,3 +44974,14 @@ callers' stores decide them). Checks' `retviewloop` (the report's shape, held fl
 conditional or a match, a nested instance, a Vec beside the text, a local handed back); the old compiler stops in the
 first two. A run traced in gdb (every `__olang_region_or` given storage whose header word is a region or null) finds
 no bad read after the fix where it found one per crash before.
+
+## 2026-12-14: a copy returned from a place a parameter's referent holds is built where the result goes, not in the referent's scope (O8f, gap 19; found by Votum)
+
+`fn factOf(l lt.L&, i I64) lt.F { return l.Fs[i] }` handed back a copy of an element (lowering's retCopies: a place read
+other than a local, by a function handing back no view, D9h), but the scope pass still judged the return as existing
+storage that must outlive the result scope, so each call's result landed by that obligation in the scope of what `l`
+refers to - every turn's copy (a Vec's buffer) kept to the program's end (12 KB a call; Votum's checker passed 11 GB).
+`retOne` now treats such a read as it does a choice lowering copies (`copiedPlace`, beside `copiedChoice`): the copy is
+what is handed back, no obligation is recorded, and the caller's call lands in its own block, let go with its turn.
+Checks' `retplace` (a struct with a Vec read through a parameter, as a temporary and a local, 100,000 calls under 8 MB;
+the old compiler stops out of memory), with `retplacelt` its types; built, -free late, -sanitize and the evaluator agree.
