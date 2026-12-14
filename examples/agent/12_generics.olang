@@ -1,0 +1,19 @@
+# Generics: type parameters follow the name. A function over any type is `fn name<T>(...)`.
+fn firstOr<T>(xs Array<T>&, fallback T) T {
+    if xs.Len() == 0: return fallback
+    return xs[0]
+}
+
+type Pair2<A, B> struct(a A, b B) {
+    a
+    b
+}
+
+fn (p Pair2<A, B>&) First() A { return p.a }
+
+test "generic function and type" {
+    assert firstOr(Array<I64>[4, 5], 0) == 4
+    assert firstOr(Array<I64>[], 9) == 9
+    p := Pair2<I64, String>(1, "x")
+    assert p.First() == 1 and p.b == "x"
+}

@@ -1336,7 +1336,10 @@ fn CapsMode(file String&, cfg mut build.Config&) I32 {
 fn DocMode(files Array<String&>&, word String&, html String&, cfg mut build.Config&) I32 {
     if html == "" {
         d mut diag.Diagnostics& = diag.Diagnostics(diag.ColorWanted())
-        a := Analysis.Analyze(files[0], cfg, d, Map<String&, String&>())
+        # a std module may be named as 'std/os', as the MCP server's doc takes it
+        root :~ files[0]
+        if root.StartsWith("std/") and not root.EndsWith(".olang") and not os.Exists(root): root ~ $StdModule(root)
+        a := Analysis.Analyze(root, cfg, d, Map<String&, String&>())
         if d.Errors() > 0 or a.C is null or a.Sc is null {
             say(d.Render())
             say(d.Summary())
@@ -1693,4 +1696,80 @@ test "positions count UTF-16 units, or UTF-8 bytes, over text beyond ASCII (L1)"
     b := Positions(t, true)
     l3, c3 := b.Pos(14)
     assert l3 == 0 and c3 == 14 and b.Offset(0, 14) == 14
+}
+
+# the diagnostics of an analysis as data (B16, B26): {"diagnostics":[{file, line, column, endLine, endColumn, rule, message,
+# notes:[...], fixes:[...]}], "errors":N}. Lines and columns count from 1, columns in bytes. A fix is an edit a tool may
+# apply as it stands: replace the text from line:column to endLine:endColumn by replacement - given only where it is certain
+fn DiagnosticsJson(a Analysis&, d mut diag.Diagnostics&) String {
+    items := d.Items()
+    b := StringBuilder()
+    b.Push("{\"diagnostics\":[")
+    n I64 = 0
+    for i in range items.Len() {
+        it := items[i]
+        if not it.Error: continue
+        if n > 0: b.PushChar(',')
+        n++
+        located(b, d, it)
+        b.Push(",\"notes\":[")
+        k I64 = 0
+        fixes Vec<diag.Item>
+        for j in range i + 1, items.Len() {
+            nt := items[j]
+            if nt.Error: break
+            if nt.Fix {
+                fixes.Push(nt)
+                continue
+            }
+            if k > 0: b.PushChar(',')
+            k++
+            located(b, d, nt)
+            if nt.Help: b.Push(",\"kind\":\"help\"")
+            b.PushChar('}')
+        }
+        b.Push("],\"fixes\":[")
+        for j in range fixes.Len() {
+            if j > 0: b.PushChar(',')
+            located(b, d, fixes[j], false)
+            b.Push(",\"replacement\":")
+            JsonStr(b, fixes[j].Text)
+            b.Push(",\"certainty\":\"certain\"}")
+        }
+        b.Push("]}")
+    }
+    b.Push($"],\"errors\":" + $n + "}")
+    return b.ToString()
+}
+
+# a diagnostic's place and text as an open JSON object: file, line, column, end (both from 1, columns in bytes), rule,
+# message
+fn located(b mut StringBuilder&, d mut diag.Diagnostics&, it diag.Item&, text Bool = true) {
+    b.Push("{\"file\":")
+    JsonStr(b, d.PathOf(it.File) if it.File >= 0 else "")
+    if it.Start >= 0 {
+        p := Positions(d.TextOf(it.File), true)
+        l1, c1 := p.Pos(it.Start)
+        l2, c2 := p.Pos(it.End if it.End > it.Start else it.Start)
+        b.Push($",\"line\":" + $(l1 + 1) + ",\"column\":" + $(c1 + 1) + ",\"endLine\":" + $(l2 + 1) + ",\"endColumn\":" + $(c2 + 1))
+    } else if it.Line > 0 {
+        b.Push($",\"line\":" + $it.Line)
+    }
+    if it.Rule != "" {
+        b.Push(",\"rule\":")
+        JsonStr(b, it.Rule)
+    }
+    if text {
+        b.Push(",\"message\":")
+        JsonStr(b, it.Text)
+    }
+}
+
+# check FILE (B26): the file's program checked as the compiler does, its diagnostics written as JSON on the standard
+# output - what serve mcp's check returns, with the fixes - and the status 1 where there are errors
+fn CheckMode(file String&, cfg mut build.Config&) I32 {
+    d mut diag.Diagnostics& = diag.Diagnostics(false)
+    a := Analysis.Analyze(file, cfg, d, Map<String&, String&>(), kept = true)
+    say($DiagnosticsJson(a, d) + "\n")
+    return 1 if d.Errors() > 0 else 0
 }

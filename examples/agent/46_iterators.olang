@@ -1,0 +1,7 @@
+# Iterator helpers chain: Iter() starts one; Filter, Map, Sum, Enumerate, Zip, Take.
+test "iterator chains" {
+    xs := Array<I64>[1, 2, 3, 4, 5, 6]
+    evens := xs.Iter().Filter(fn(x): return x % 2 == 0)
+    assert evens.Len() == 3 and evens[0] == 2
+    assert xs.Sum() == 21
+}

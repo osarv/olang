@@ -190,7 +190,7 @@ if TargetOs != "windows" {
         connected := (unchecked or ssl.SSL_set1_host(session, host.ToC()) == 1) and ssl.SSL_connect(session) == 1
         why :~ "" if unchecked else verifyFailure(session)
         mismatch := connected and pinned and not sameDigest(digestOf(session), pin)
-        waitOn(fd, time.Duration.Millis(0))         # reads wait as long as the caller says again
+        waitOn(fd, time.Duration.Millis(0)) # reads wait as long as the caller says again
         if connected and why == "" and not mismatch: return session
         ssl.SSL_free(session)
         ssl.SSL_CTX_free(ctx)
@@ -313,11 +313,11 @@ if TargetOs == "windows" {
     }
 
     secOk U32 = 0
-    secContinue U32 = 0x00090312                   # SEC_I_CONTINUE_NEEDED
-    secIncomplete U32 = 0x80090318                 # SEC_E_INCOMPLETE_MESSAGE
-    secExpired U32 = 0x00090317                    # SEC_I_CONTEXT_EXPIRED: the server's close_notify
-    secRenegotiate U32 = 0x00090321                # SEC_I_RENEGOTIATE: a handshake message after the handshake
-    secIncompleteCreds U32 = 0x00090320            # SEC_I_INCOMPLETE_CREDENTIALS: a client certificate asked for
+    secContinue U32 = 0x00090312        # SEC_I_CONTINUE_NEEDED
+    secIncomplete U32 = 0x80090318      # SEC_E_INCOMPLETE_MESSAGE
+    secExpired U32 = 0x00090317         # SEC_I_CONTEXT_EXPIRED: the server's close_notify
+    secRenegotiate U32 = 0x00090321     # SEC_I_RENEGOTIATE: a handshake message after the handshake
+    secIncompleteCreds U32 = 0x00090320 # SEC_I_INCOMPLETE_CREDENTIALS: a client certificate asked for
     # ISC_REQ_ REPLAY_DETECT, SEQUENCE_DETECT, CONFIDENTIALITY, ALLOCATE_MEMORY, EXTENDED_ERROR, STREAM,
     # MANUAL_CRED_VALIDATION: the chain is checked here, as OpenSSL's is
     iscFlags U32 = 0x8C11C
@@ -327,7 +327,7 @@ if TargetOs == "windows" {
     bufExtra U64 = 5
     bufTrailer U64 = 6
     bufHeader U64 = 7
-    rawCap I64 = 65536                             # a handshake's flight or a record (at most 16 KB and its framing)
+    rawCap I64 = 65536 # a handshake's flight or a record (at most 16 KB and its framing)
 
     # a TLS session as a stream of bytes, to the server dialed, until it is destroyed (where its holder lets go): the
     # credentials and context handles, the record sizes, the bytes received and not yet decrypted (raw[:rawLen]) and
@@ -428,9 +428,9 @@ if TargetOs == "windows" {
 
     # a second SOCKET for tcp's socket, which closes its own where its holder lets go
     fn duplicate(fd I32) I32 ? Error {
-        info := Array<U8>(628)                     # WSAPROTOCOL_INFOW
+        info := Array<U8>(628) # WSAPROTOCOL_INFOW
         if WSADuplicateSocketW(U64(fd), GetCurrentProcessId(), info) != 0: error Error.Failed
-        s := WSASocketW(-1, -1, -1, info, 0, 0x81)    # FROM_PROTOCOL_INFO; overlapped, not inherited
+        s := WSASocketW(-1, -1, -1, info, 0, 0x81) # FROM_PROTOCOL_INFO; overlapped, not inherited
         if s == 0xFFFFFFFFFFFFFFFF: error Error.Failed
         return I32(s)
     }
@@ -456,11 +456,11 @@ if TargetOs == "windows" {
             error e
         }
         c := Conn(fd, cred, host.ToC())
-        c.SetTimeout(time.Duration.Millis(HandshakeMs))     # a server that stops answering ends the handshake with Timeout
+        c.SetTimeout(time.Duration.Millis(HandshakeMs)) # a server that stops answering ends the handshake with Timeout
         try c.settle(try c.step(true))
         try c.check(host, ca, pin, learn)
-        if QueryContextAttributesA(c.ctx, 4, c.sizes) != secOk: error Error.Failed     # SECPKG_ATTR_STREAM_SIZES
-        c.SetTimeout(time.Duration.Millis(0))                 # reads wait as long as the caller says again
+        if QueryContextAttributesA(c.ctx, 4, c.sizes) != secOk: error Error.Failed # SECPKG_ATTR_STREAM_SIZES
+        c.SetTimeout(time.Duration.Millis(0))                                      # reads wait as long as the caller says again
         return c
     }
 
@@ -533,7 +533,7 @@ if TargetOs == "windows" {
     # the peer's certificate (a CERT_CONTEXT C holds, to be freed), null where there is none
     fn (c Conn&) peerCert() CVoid?& {
         out := Array<CVoid?&>(1)
-        if QueryContextAttributesA(c.ctx, 0x53, out) != secOk: return null     # SECPKG_ATTR_REMOTE_CERT_CONTEXT
+        if QueryContextAttributesA(c.ctx, 0x53, out) != secOk: return null # SECPKG_ATTR_REMOTE_CERT_CONTEXT
         return out[0]
     }
 
@@ -587,13 +587,13 @@ if TargetOs == "windows" {
 
     # the DER form of the last certificate of a chain's first simple chain: the root it was built to
     fn rootOf(chain CVoid?&) Array<U8> {
-        context := bytesAt(chain, 24)                           # CERT_CHAIN_CONTEXT: cChain, rgpChain
+        context := bytesAt(chain, 24) # CERT_CHAIN_CONTEXT: cChain, rgpChain
         if u32At(context, 12) == 0: return Array<U8>(0)
         simple := bytesAt(pointerAt(bytesAt(pointerAt(context, 16), 8), 0), 24)
-        n := I64(u32At(simple, 12))                             # CERT_SIMPLE_CHAIN: cElement, rgpElement
+        n := I64(u32At(simple, 12)) # CERT_SIMPLE_CHAIN: cElement, rgpElement
         if n == 0: return Array<U8>(0)
         last :~ pointerAt(bytesAt(pointerAt(simple, 16), 8 * n), 8 * (n - 1))
-        return derOf(pointerAt(bytesAt(last, 16), 8))           # CERT_CHAIN_ELEMENT: pCertContext
+        return derOf(pointerAt(bytesAt(last, 16), 8)) # CERT_CHAIN_ELEMENT: pCertContext
     }
 
     # why the server's certificate is not to be trusted for "host", "" when it is: its chain built from what the server
@@ -601,22 +601,22 @@ if TargetOs == "windows" {
     # named, the chain must end at one of its certificates, and the system's roots do not count
     fn verifyChain(cert CVoid?&, host String&, ca String&) String ? Error {
         anchors := try anchorsIn(ca)
-        store :~ CertOpenStore(2, 0, 0, 0, null)                # CERT_STORE_PROV_MEMORY
+        store :~ CertOpenStore(2, 0, 0, 0, null) # CERT_STORE_PROV_MEMORY
         if store is null: error Error.Failed
         defer: CertCloseStore(store, 0)
-        sent :~ pointerAt(bytesAt(cert, 40), 32)                # the store of what the server sent
+        sent :~ pointerAt(bytesAt(cert, 40), 32) # the store of what the server sent
         e :~ CertEnumCertificatesInStore(sent, null)
         for e is not null {
-            CertAddCertificateContextToStore(store, e, 4, null)     # CERT_STORE_ADD_ALWAYS
+            CertAddCertificateContextToStore(store, e, 4, null) # CERT_STORE_ADD_ALWAYS
             e ~ CertEnumCertificatesInStore(sent, e)
         }
         for der in anchors {
-            x :~ CertCreateCertificateContext(0x10001, der, U32(der.Len()))   # X509_ASN_ENCODING | PKCS_7_ASN_ENCODING
+            x :~ CertCreateCertificateContext(0x10001, der, U32(der.Len())) # X509_ASN_ENCODING | PKCS_7_ASN_ENCODING
             if x is null: error Error.Failed
             CertAddCertificateContextToStore(store, x, 4, null)
             CertFreeCertificateContext(x)
         }
-        para := Array<U8>(24)                                   # CERT_CHAIN_PARA, no usage asked
+        para := Array<U8>(24) # CERT_CHAIN_PARA, no usage asked
         putU32(para, 0, 24)
         out := Array<CVoid?&>(1)
         if CertGetCertificateChain(null, cert, null, store, para, 0, null, out) == 0: error Error.Failed
@@ -629,17 +629,17 @@ if TargetOs == "windows" {
     # what CertVerifyCertificateChainPolicy's SSL policy says of chain for a server named host, "" for a pass;
     # "anchored" when the root is one of "ca"'s, so an untrusted root is not a failure (SECURITY_FLAG_IGNORE_UNKNOWN_CA)
     fn policy(chain CVoid?&, host String&, anchored Bool) String {
-        name := Array<U8>(2 * host.Len() + 2)                   # UTF-16, NUL-ended: a host name is ASCII
+        name := Array<U8>(2 * host.Len() + 2) # UTF-16, NUL-ended: a host name is ASCII
         for i, ch in host: name[2 * i] = U8(ch)
-        extra := Array<U8>(24)                                  # SSL_EXTRA_CERT_CHAIN_POLICY_PARA
+        extra := Array<U8>(24) # SSL_EXTRA_CERT_CHAIN_POLICY_PARA
         putU32(extra, 0, 24)
-        putU32(extra, 4, 2)                                     # AUTHTYPE_SERVER
+        putU32(extra, 4, 2) # AUTHTYPE_SERVER
         putU32(extra, 8, 0x100 if anchored else 0)
         putU64(extra, 16, addressOf(name))
-        para := Array<U8>(16)                                   # CERT_CHAIN_POLICY_PARA
+        para := Array<U8>(16) # CERT_CHAIN_POLICY_PARA
         putU32(para, 0, 16)
         putU64(para, 8, addressOf(extra))
-        status := Array<U8>(24)                                 # CERT_CHAIN_POLICY_STATUS
+        status := Array<U8>(24) # CERT_CHAIN_POLICY_STATUS
         putU32(status, 0, 24)
         if CertVerifyCertificateChainPolicy(4, chain, para, status) == 0: return "the chain could not be checked"
         code := u32At(status, 4)
@@ -755,113 +755,114 @@ if TargetOs == "windows" {
     }
 }
 
-# --- tests: a local server, openssl's own s_server, with a certificate for "localhost" made for the test ---
-
-# a port nothing listens on: the system's choice, let go of again
-fn freePort() I64 ? net.Error {
-    l := try net.Listener.Listen(try net.Addr.Parse("127.0.0.1:0"))
-    return I64((try l.Addr()).Port)
-}
-
-# where p is, as the host's sh names it - on Windows (under Wine, B12f) the Z: drive is the host's /
-fn hostPath(p String&) String {
-    if TargetOs != "windows": return p
-    full :~ try os.RealPath(p) catch { return p }
-    b := StringBuilder()
-    for ch in full[2:]: b.PushChar('/' if ch == '\\' else ch)
-    return b.ToString()
-}
-
-# cmd run by the host's sh, and whether it succeeded - "background" leaves it running, its output dropped. On Windows
-# (under Wine, B12f) the host's sh is started by Wine's "start /unix" from a script written to dir: it starts in no
-# directory of the test's and is not waited for, so the script goes to the test's directory and writes its status, which
-# is waited for
-fn sh(dir String&, cmd String&, background Bool = false) Bool {
-    if TargetOs != "windows" {
-        if background: return os.Run(cmd + " >/dev/null 2>&1 &") == 0
-        return os.Run(cmd) == 0
+if TestBuild {
+    # --- tests: a local server, openssl's own s_server, with a certificate for "localhost" made for the test ---
+    # a port nothing listens on: the system's choice, let go of again
+    fn freePort() I64 ? net.Error {
+        l := try net.Listener.Listen(try net.Addr.Parse("127.0.0.1:0"))
+        return I64((try l.Addr()).Port)
     }
-    host := hostPath(dir)
-    name :~ "bg.sh" if background else "run.sh"
-    tail :~ " >/dev/null 2>&1 &\n" if background else "\necho $? > " + host + "/status\n"
-    try os.WriteFile(dir + "/" + name, "cd '" + hostPath(".") + "'\n" + cmd + tail) catch { return false }
-    if background: return os.Run("start /unix /bin/sh " + host + "/" + name) == 0
-    try os.Remove(dir + "/status") catch { }
-    os.Run("start /unix /bin/sh " + host + "/" + name)
-    for _ in range 600 {                                # "start" does not wait for a program of the host's
-        status :~ try os.ReadFile(dir + "/status") catch default ""
-        if status.EndsWith("\n"): return status.Trim() == "0"
-        time.Sleep(time.Duration.Millis(100))
+
+    # where p is, as the host's sh names it - on Windows (under Wine, B12f) the Z: drive is the host's /
+    fn hostPath(p String&) String {
+        if TargetOs != "windows": return p
+        full :~ try os.RealPath(p) catch { return p }
+        b := StringBuilder()
+        for ch in full[2:]: b.PushChar('/' if ch == '\\' else ch)
+        return b.ToString()
     }
-    return false
-}
 
-# the first line the server answers a GET with, as seen by a session dialed to "host" - or what the dial failed with
-fn firstLine(host String&, port I64, ca String&, pin String& = "") String {
-    for _ in range 100 {
-        c := try Conn.Dial(host, U16(port), ca, pin) catch net.Error.Refused {
-            time.Sleep(time.Duration(100000000))
-            continue
-        } catch Error.Verify { return "verify" } catch Error.Pin { return "pin" } catch Error.Handshake { return "handshake" } catch { return "failed" }
-        try c.Write("GET / HTTP/1.0\r\n\r\n") catch { return "write failed" }
-        buf := Array<U8>(4096)
-        got :~ try c.Read(buf) catch { return "read failed" }
-        return String(got[:12])
+    # cmd run by the host's sh, and whether it succeeded - "background" leaves it running, its output dropped. On Windows
+    # (under Wine, B12f) the host's sh is started by Wine's "start /unix" from a script written to dir: it starts in no
+    # directory of the test's and is not waited for, so the script goes to the test's directory and writes its status, which
+    # is waited for
+    fn sh(dir String&, cmd String&, background Bool = false) Bool {
+        if TargetOs != "windows" {
+            if background: return os.Run(cmd + " >/dev/null 2>&1 &") == 0
+            return os.Run(cmd) == 0
+        }
+        host := hostPath(dir)
+        name :~ "bg.sh" if background else "run.sh"
+        tail :~ " >/dev/null 2>&1 &\n" if background else "\necho $? > " + host + "/status\n"
+        try os.WriteFile(dir + "/" + name, "cd '" + hostPath(".") + "'\n" + cmd + tail) catch { return false }
+        if background: return os.Run("start /unix /bin/sh " + host + "/" + name) == 0
+        try os.Remove(dir + "/status") catch { }
+        os.Run("start /unix /bin/sh " + host + "/" + name)
+        for _ in range 600 { # "start" does not wait for a program of the host's
+            status :~ try os.ReadFile(dir + "/status") catch default ""
+            if status.EndsWith("\n"): return status.Trim() == "0"
+            time.Sleep(time.Duration.Millis(100))
+        }
+        return false
     }
-    return "never up"
-}
 
-# the fingerprint learned from the server at "port"; the Conn is let go of on return, as the single-threaded server needs
-fn learnedPrint(port I64) String ? Error, net.Error {
-    c := try Conn.DialToLearn("127.0.0.1", port)
-    return c.Fingerprint()
-}
+    # the first line the server answers a GET with, as seen by a session dialed to "host" - or what the dial failed with
+    fn firstLine(host String&, port I64, ca String&, pin String& = "") String {
+        for _ in range 100 {
+            c := try Conn.Dial(host, U16(port), ca, pin) catch net.Error.Refused {
+                time.Sleep(time.Duration(100000000))
+                continue
+            } catch Error.Verify { return "verify" } catch Error.Pin { return "pin" } catch Error.Handshake { return "handshake" } catch { return "failed" }
+            try c.Write("GET / HTTP/1.0\r\n\r\n") catch { return "write failed" }
+            buf := Array<U8>(4096)
+            got :~ try c.Read(buf) catch { return "read failed" }
+            return String(got[:12])
+        }
+        return "never up"
+    }
 
-test "a session to a server whose certificate is trusted and names the host carries bytes both ways" {
-    dir :~ try os.MkTemp("build", "tls")
-    assert sh(dir, "openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost -addext subjectAltName=DNS:localhost -keyout " + dir + "/k.pem -out " + dir + "/c.pem 2>/dev/null")
-    port := try freePort()
-    # a wall-clock limit (timeout) ends the server even if this test dies
-    server := "exec timeout 60 openssl s_server -www -naccept 8 -accept " + $port + " -cert " + dir + "/c.pem -key " + dir
-    assert sh(dir, server + "/k.pem", true)
-    # on every exit, a failed assert included
-    defer: sh(dir, "pkill -f 's_server.*-accept " + $port + " ' 2>/dev/null")
-    first := firstLine("localhost", port, dir + "/c.pem")
-    assert first == "HTTP/1.0 200"
-    assert firstLine("localhost", port, "") == "verify"                    # a certificate nothing trusts
-    assert firstLine("127.0.0.1", port, dir + "/c.pem") == "verify"        # trusted, but not for this name
-    # pinning: the certificate's SHA-256 replaces the chain and name checks, so a name that does not match passes
-    fpCmd := "openssl x509 -in " + dir + "/c.pem -noout -fingerprint -sha256 | cut -d= -f2 | tr -d '\\n'"
-    assert sh(dir, fpCmd + " > " + dir + "/fp")
-    assert sh(dir, fpCmd + " | tr -d : | tr A-F a-f > " + dir + "/fp2")
-    pin := String(try os.ReadFile(dir + "/fp"))
-    assert pin.Len() == 95
-    assert firstLine("127.0.0.1", port, "", pin) == "HTTP/1.0 200"
-    assert firstLine("127.0.0.1", port, "", String(try os.ReadFile(dir + "/fp2"))) == "HTTP/1.0 200"
-    # a pin one byte off: the fresh certificate's own first byte may be 00
-    assert firstLine("localhost", port, "", ("11" if pin[0:2] == "00" else "00") + pin[2:]) == "pin"
-    assert firstLine("localhost", port, "", "abc") == "pin"
-    # trust on first use: learn the fingerprint with no verification, then pin it
-    fp := try learnedPrint(port)
-    assert fp.Len() == 64
-    assert fp == String(try os.ReadFile(dir + "/fp2"))
-    assert firstLine("127.0.0.1", port, "", fp) == "HTTP/1.0 200"
-    try os.RemoveAll(dir)
-}
+    # the fingerprint learned from the server at "port"; the Conn is let go of on return, as the single-threaded server needs
+    fn learnedPrint(port I64) String ? Error, net.Error {
+        c := try Conn.DialToLearn("127.0.0.1", port)
+        return c.Fingerprint()
+    }
 
-test "a session to a port nothing listens at fails with the TCP error" {
-    refused := false
-    try Conn.Dial("127.0.0.1", U16(try freePort()), "") catch net.Error.Refused { refused = true } catch { }
-    assert refused
-}
+    test "a session to a server whose certificate is trusted and names the host carries bytes both ways" {
+        dir :~ try os.MkTemp("build", "tls")
+        assert sh(dir, "openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost -addext subjectAltName=DNS:localhost -keyout " + dir + "/k.pem -out " + dir + "/c.pem 2>/dev/null")
+        port := try freePort()
+        # a wall-clock limit (timeout) ends the server even if this test dies
+        server := "exec timeout 60 openssl s_server -www -naccept 8 -accept " + $port + " -cert " + dir + "/c.pem -key " + dir
+        assert sh(dir, server + "/k.pem", true)
+        # on every exit, a failed assert included
+        defer: sh(dir, "pkill -f 's_server.*-accept " + $port + " ' 2>/dev/null")
+        first := firstLine("localhost", port, dir + "/c.pem")
+        assert first == "HTTP/1.0 200"
+        assert firstLine("localhost", port, "") == "verify"             # a certificate nothing trusts
+        assert firstLine("127.0.0.1", port, dir + "/c.pem") == "verify" # trusted, but not for this name
+        # pinning: the certificate's SHA-256 replaces the chain and name checks, so a name that does not match passes
+        fpCmd := "openssl x509 -in " + dir + "/c.pem -noout -fingerprint -sha256 | cut -d= -f2 | tr -d '\\n'"
+        assert sh(dir, fpCmd + " > " + dir + "/fp")
+        assert sh(dir, fpCmd + " | tr -d : | tr A-F a-f > " + dir + "/fp2")
+        pin := String(try os.ReadFile(dir + "/fp"))
+        assert pin.Len() == 95
+        assert firstLine("127.0.0.1", port, "", pin) == "HTTP/1.0 200"
+        assert firstLine("127.0.0.1", port, "", String(try os.ReadFile(dir + "/fp2"))) == "HTTP/1.0 200"
+        # a pin one byte off: the fresh certificate's own first byte may be 00
+        assert firstLine("localhost", port, "", ("11" if pin[0:2] == "00" else "00") + pin[2:]) == "pin"
+        assert firstLine("localhost", port, "", "abc") == "pin"
+        # trust on first use: learn the fingerprint with no verification, then pin it
+        fp := try learnedPrint(port)
+        assert fp.Len() == 64
+        assert fp == String(try os.ReadFile(dir + "/fp2"))
+        assert firstLine("127.0.0.1", port, "", fp) == "HTTP/1.0 200"
+        try os.RemoveAll(dir)
+    }
 
-test "a handshake with a server that never answers ends after HandshakeMs" {
-    if TargetOs == "windows": return
-    l := try net.Listener.Listen(try net.Addr.Resolve("127.0.0.1:0"))
-    port := (try l.Addr()).Port                 # connections queue in the backlog, never accepted or answered
-    start := time.Now()
-    failed := false
-    try Conn.Dial("127.0.0.1", port, "") catch Error.Handshake { failed = true } catch { }
-    assert failed
-    assert time.Since(start) < time.Duration.Millis(HandshakeMs + 5000)
+    test "a session to a port nothing listens at fails with the TCP error" {
+        refused := false
+        try Conn.Dial("127.0.0.1", U16(try freePort()), "") catch net.Error.Refused { refused = true } catch { }
+        assert refused
+    }
+
+    test "a handshake with a server that never answers ends after HandshakeMs" {
+        if TargetOs == "windows": return
+        l := try net.Listener.Listen(try net.Addr.Resolve("127.0.0.1:0"))
+        port := (try l.Addr()).Port # connections queue in the backlog, never accepted or answered
+        start := time.Now()
+        failed := false
+        try Conn.Dial("127.0.0.1", port, "") catch Error.Handshake { failed = true } catch { }
+        assert failed
+        assert time.Since(start) < time.Duration.Millis(HandshakeMs + 5000)
+    }
 }

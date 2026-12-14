@@ -1,0 +1,15 @@
+# Arrays have a fixed length known at construction; slices are views `a[1:3]`; a matrix is an array of arrays.
+test "slices and rows" {
+    a := Array<I64>[10, 20, 30, 40]
+    mid := a[1:3]
+    assert mid.Len() == 2 and mid[0] == 20
+    grid := Array<Array<I64>>[Array<I64>[1, 2], Array<I64>[3, 4]]
+    assert grid[1][0] == 3
+    assert a.Sum() == 100 and a.Max()! == 40
+}
+
+test "sorting an array" {
+    a := Array<I64>[3, 1, 2]
+    a.Sort(fn(x I64, y I64) Bool { return x < y })
+    assert a == Array<I64>[1, 2, 3]
+}

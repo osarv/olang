@@ -22,6 +22,11 @@ K4. Inputs have the documented sizes (keys 32 bytes, ChaCha nonces 12, XChaCha n
     public keys 32, Ed25519 seeds 32). These are stated as the callers' duty (requires), not checked by the functions.
 K5. Verify refuses a signature that is not 64 bytes long.
 K6. X25519's shared secret through Shared is never all zero (Shared refuses a small-order public key).
+K8. Every crypto function returns: for every input its requires allow, every run comes back (with a result or a
+    named error), so whether the code after a call runs never depends on the key (needed for the data-flow promises,
+    /mnt/project-files/votum/design/stops-not-key-dependent.md).
+K9. A sha256.Hasher always holds a 64-byte block buffer with fewer than 64 bytes waiting in it and an 8-word state,
+    whatever was pushed before; a Poly1305 state is made only from a 32-byte one-time key.
 K7. Constant time on secrets (documented for chacha, x25519, ed25519) - WANTED but not stated: Votum's `consttime`
     row is planned, not built (gap G1).
 

@@ -1,0 +1,4 @@
+# check: fail unknown type 'Option'
+# also: there is no Option: absence is an error
+fn f(x I64) Option<I64> { return null }
+fn main() { }

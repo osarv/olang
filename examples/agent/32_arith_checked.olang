@@ -1,0 +1,8 @@
+import "std/arith"
+
+# When overflow must be caught, call arith: it fails instead of wrapping.
+test "checked arithmetic" {
+    assert arith.Add(I64(1), I64(2))! == 3
+    r := try arith.Add(I64.Max, I64(1)) catch arith.Error default 0 - 1
+    assert r == 0 - 1
+}

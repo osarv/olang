@@ -1,0 +1,14 @@
+import "std/sync"
+
+# Shared state across tasks lives in a Mutex; join waits for every spawned task.
+fn bump(m mut sync.Mutex<I64>&, n I64) {
+    for _ in range n: m.Update(fn(v I64) I64 { return v + 1 })
+}
+
+test "tasks share a mutex" {
+    m mut sync.Mutex<I64>& = sync.Mutex(I64(0))
+    join {
+        for _ in range 4: spawn bump(m, 1000)
+    }
+    assert m.Get() == 4000
+}

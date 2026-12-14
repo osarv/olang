@@ -1,0 +1,12 @@
+# Parse numbers out of text: ParseInt and ParseFloat fail, so catch with a default or propagate.
+fn sumLine(line String&) I64 ? ParseError {
+    total I64 = 0
+    for part in line.Split(","): total += try part.Trim().ParseInt()
+    return total
+}
+
+test "sum a comma separated line" {
+    assert sumLine("1, 2, 3")! == 6
+    r := try sumLine("1, x") catch ParseError default 0 - 1
+    assert r == 0 - 1
+}

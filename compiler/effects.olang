@@ -2386,7 +2386,7 @@ fn capOf(name String&) I64 {
 
 fileNames := Array<String&>["open", "openat", "creat", "fopen", "mkdir", "rmdir", "remove", "unlink", "rename", "link", "symlink"
     "readlink", "realpath", "opendir", "chdir", "getcwd", "truncate", "chmod", "access", "mkstemp", "mkdtemp"
-    "__olang_stat", "__olang_dir", "__olang_realpath", "__olang_mkdtemp"]
+    "__olang_stat", "__olang_lstat", "__olang_idname", "__olang_dir", "__olang_realpath", "__olang_mkdtemp"]
 netNames := Array<String&>["socket", "connect", "bind", "listen", "accept", "accept4", "getaddrinfo"]
 procNames := Array<String&>["fork", "vfork", "execv", "execve", "execvp", "posix_spawn", "posix_spawnp", "system", "kill"
     "waitpid", "__olang_spawn", "__olang_exec"]

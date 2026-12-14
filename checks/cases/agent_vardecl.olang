@@ -1,0 +1,4 @@
+# check: fail olang has no 'var'
+fn main() {
+    var z I64 = 2
+}

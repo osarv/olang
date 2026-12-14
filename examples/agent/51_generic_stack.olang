@@ -1,0 +1,22 @@
+# A generic container: a struct over T with methods; Pop fails on an empty stack, so it declares an error.
+type StackError error { Empty }
+
+type Stack<T> struct() {
+    items Vec<T> = Vec<T>()
+}
+
+fn (s mut Stack<T>&) Push(x T) { s.items.Push(x) }
+
+fn (s mut Stack<T>&) Pop() T ? StackError {
+    if s.items.Len() == 0: error StackError.Empty
+    return s.items.Pop()!
+}
+
+test "generic stack" {
+    s := Stack<I64>()
+    s.Push(1)
+    s.Push(2)
+    assert s.Pop()! == 2 and s.Pop()! == 1
+    e := try s.Pop() catch StackError.Empty default 0 - 1
+    assert e == 0 - 1
+}

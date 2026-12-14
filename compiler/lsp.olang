@@ -589,6 +589,7 @@ fn (w mut worker&) diagnostic(b mut StringBuilder&, a session.Analysis&, d mut d
     for j in range i + 1, items.Len() {
         nt := items[j]
         if nt.Error: break
+        if nt.Fix: continue
         if rel.Len() > 0: rel.PushChar(',')
         nreal := a.RealOfFile(nt.File) if nt.File >= 0 else $real
         np := session.Positions(w.textOf(a, nreal), w.s.Utf8)

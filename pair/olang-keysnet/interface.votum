@@ -7,6 +7,9 @@ language olang
 
 module std/sha256
 type Hasher struct()
+    state Array<U32>
+    buf Array<U8>
+    used I64
     fn (h mut Hasher&) Push(data Array<U8>&)
     fn (h Hasher&) Sum() Array<U8>
 fn Sum(data Array<U8>&) Array<U8>

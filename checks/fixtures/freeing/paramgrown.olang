@@ -1,0 +1,34 @@
+# O26a for a by-value parameter: one the body grows and hands back whole (`fn f(c C) C { c.v.Push(x); return c }`)
+# lives where the result goes, its copy made there as the call is entered. It was built in the frame, so what it grew
+# by was given back as the call returned and read after (Votum's analyzer, 2026-12-13: "out of memory" copying a
+# claim, or reading another claim's text, depending on what was allocated meanwhile)
+N I64 = 2000
+
+type Bag struct(n I64) {
+    n
+    names Vec<String> = Vec<String>()
+    nums Vec<I64> = Vec<I64>()
+}
+
+fn grown(c Bag, k I64) Bag {
+    if k % 3 == 0: return c
+    for i in range k % 7 {
+        c.names.Push("name " + $i + " of " + $k)
+        c.nums.Push(i * k)
+    }
+    return c
+}
+
+fn main() {
+    bad := 0
+    total := 0
+    for k in range N {
+        b := grown(Bag(k), k)
+        junk := Vec<String>()
+        for i in range 20: junk.Push("junk junk junk junk junk junk " + $i)
+        for x in b.names { if not x.StartsWith("name "): bad += 1 }
+        for x in b.nums: total += x
+        total += junk.Len() - 20
+    }
+    Print($bad + " " + $total + "\n")
+}

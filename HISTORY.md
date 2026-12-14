@@ -44849,3 +44849,110 @@ the Listener closes (the holder knows when to call RemoveUnix); `Local`, `Remote
 socket. Windows 10 has AF_UNIX but it is untried: both calls fail with Failed there. The interface and its vows were
 written blind by a separate thread (/mnt/project-files/votum/unixsock). The compile-time evaluator does not run the
 round-trip test, as with TCP's (Accept blocks in C for a task; evaldiff lists it).
+
+## std/http no longer puts headers in curl's arguments (2026-12-12)
+
+Votum's flow check on std/http (pair/olang-keysnet GAPS G4) listed that header fields, API keys included, were curl
+command-line arguments, readable in /proc/PID/cmdline. Curl cannot read its configuration and a `--data-binary @-` body
+from one standard input, and std/os had no way to make a private file, so `os.File.CreateNew` (O_EXCL, 0600) was added:
+the body goes to such a file under TMPDIR (or /tmp) and the headers to `--config -`. Observed on this machine: a request
+held open on a local listener showed `--data-binary @/tmp/olang-http-N-0 --config -` and neither secret in any process's
+arguments, the file was mode 600 and gone afterwards; a header with a quote, backslash and tab and a body with NUL bytes
+round-trip in the std/http test.
+
+## std/tls: the test helpers leave the library build (2026-12-12)
+
+Votum's "std/tls never starts programs" found `system` through tls.sh > os.Run: the test helpers (sh, hostPath,
+freePort, firstLine, learnedPrint) and the tests sat at the top level of std/tls.olang, so every build of the module
+carried code that runs openssl and sh. They are now inside `if TestBuild { }`; `olang test std/tls.olang` runs the same
+three tests, and the module in an ordinary build has 18 functions instead of 23. The claim still reads UNKNOWN only for
+the C functions that may load code (OpenSSL, getaddrinfo), which an assume line accepts.
+
+## 2026-12-13: a by-value parameter grown and handed back whole lives where the result goes (O26a, R3; a bug, found by Votum's analyzer)
+
+Votum's analyzer stopped with "out of memory" copying a claim (a struct of texts and Vec<String>s) on one line of the
+Odysx mesh vows, and not on others: whether it did depended on how long a define was, a sign of reading storage that
+had been given back. Reduced: `fn f(c C, n I64) C { for i in range n: c.M.Push("x" + $i); return c }` - a by-value
+parameter the body grows and hands back whole. The scope pass placed a local the function returns whole where the
+result goes (O26a, `decide`/`letMoved`), but a parameter is declared by no Let, so it never was: its own storage stayed
+in the frame, `Push` grew `c.M` in the frame's scope, and the return handed the caller a value whose buffer the frame's
+closing gave back (garbage under `-free late`, caught by `-sanitize`; the call `b := f(a, n)` then copying `b.M`
+read a reused chunk's length). R3 makes a by-value parameter's copy where it is kept only when a reference to it
+outlives the call; returned whole by value it was not "kept". Now `Scoper.paramsReturned`, as the body is entered: a
+by-value parameter the flow analysis finds returned directly (O26a's flDirect), holding storage, not already lifted by
+R3, lives in the result term - its copy made there at entry (R3's entry copy, Plan.Stored), so what the body grows it
+by is built there. A function with no result scope (its result holds no reference and is no arena value) is left as it
+was. Regression: checks/fixtures/freeing/paramgrown.olang (built, `-free late`, `-sanitize` and the evaluator agree:
+"0 65122"; the old compiler printed garbage under `-free late` and stopped under `-sanitize`), and keptparams' `grown`.
+
+## 2026-12-13: a by-value parameter handed back keeps its slot in the frame; one flowing into the result moves too (O26a)
+
+A second session fixed the same bug from the minimal shape `fn f(v Vec<I64>) Vec<I64> { v.Push(1); return v }` (also
+`-sanitize` "use after scope closed", and with `-free late`, so placement, not early freeing) and merged after the entry
+above. The two are one `Scoper.paramsReturned` now, which differs from the entry above in two ways. A parameter handed
+back only whole, by value, gets `Plan.RetFrame` as a returned local does, and lowering's `retFrame` takes a parameter as
+it takes a local: its slot stays in the frame and only its parts' builds go to the result scope (fieldStor) - no deep
+copy at every call's entry, which the entry above made of every by-value parameter returned whole, even one only read
+(`fn id(v Vec<I64>) Vec<I64> { return v }`); where something names its slot past the body, or it is an array of a
+run-time length, R3's entry copy stays. And a parameter that flows into what is returned rather than being it (O26a's
+`fl` beside `flDirect`, as `decide` takes for a local) moves as well. D9b's walk for a parameter written shares the
+helper `paramWritten`. tests/paramgrow (a Vec, a struct's Vec field pushed and given a new Vec, a by-value receiver
+chained, a loop of 2000 calls, a return on one path) failed under `-sanitize` before either fix; it passes built,
+`-sanitize`, `-debug -sanitize`, `-free late` and under OLANG_EVALUATE (evaldiff), with the freeing, earlyfree and
+scopesan scenarios.
+
+## 2026-12-13: std/jni - calls into Java a checker can read
+
+The Odysx app reached Java by copying a function pointer out of the JNIEnv table with libc calls on integer addresses
+(`wmemmove(f, word(env) + 8 * k, 2)`) and calling it. That works, but nothing reading the program can tell which entry
+a call is, or whether the "env" is one Java handed over, so Votum read every such call as a call of unknown code and
+could prove no device or data-flow promise of the app (Votum's proof/JNI.md). The NDK's jni.h also showed the app's
+table held one wrong number: GetStringUTFRegion is entry 221, the app's 220 is GetStringRegion (UTF-16 into a buffer
+sized for UTF-8).
+
+std/jni offers the entries the app uses as functions; each calls a runtime function of its own named for the entry
+(`__olang_jni_FindClass` calls entry 6), defined once in runtime.ll. The runtime keeps the thread's env itself:
+`jni.Enter(env)` in a native method, `jni.FromActivity(activity)` in ANativeActivity_onCreate (the JavaVM at 8, the
+env at 16, the activity object at 24); a thread Java did not start is attached from the JavaVM on its first call
+(GetJavaVM finds the JavaVM from an env), and `jni.Detach` lets go only of a thread the runtime attached (ART aborts on
+detaching a thread Java started). Program memory crosses only as arrays (names as text, jvalues as `Array<U64>`, byte
+regions whole), so a checker sees what each call reads and writes. Entries that hand back pointers into Java's memory,
+DefineClass and RegisterNatives are left out. The compile-time evaluator refuses these calls (no JVM while compiling).
+Checked by Votum's tools/jnitrace: every entry called from Java in OpenJDK (x86_64) and from an olang task's thread.
+## 2026-12-13: a declared type's methods are its own module's, enforced for every type (M19; a memory-safety hole, found by Votum)
+
+M19 has always said that a method of a declared type is declared in that type's module, but the checker enforced it
+only for error types (T20's `errorMethod`); for structs, enums and the prelude's generic types such as `Vec` and `Map`
+any module could declare a method, and one with the name of the type's own method replaced it for every call outside
+the type's module. Votum's length-of thread found it: `fn (v Vec<I64>&) Len() I64 { return 100000000 }` in a user
+module made `for x in v` over a one-element Vec run 100000000 times, reading past the buffer, and exit 0. A loop or a
+builtin must never be steered by a user's method, and the language never meant to allow one, so the rule is now
+checked as written: `Checker.foreignMethod` (from `inheritClash`) refuses a method whose receiver is a declared type of
+another module, with M19's existing message and a help line ("write a function taking it instead"). The prelude's
+files are separate modules but one library (M19d) - `std/prelude/columns.olang` declares `Vec`'s `ToColumns` - so a
+prelude module may declare a method of another prelude module's type. A narrower fix (refusing only a name the type
+already declares) was considered and not taken: it would still let a module add a method to a type it did not
+declare, which M19 and T31's argument for structural satisfaction rest on not happening. Callers migrated to functions:
+tests/generators.olang `Twice`, tests/paramdefaults.olang `last`, tests/shared.olang `dkPushSmall`; in Votum,
+proof/vocab.olang `find` and tools/libtrace.olang `kindsOf`. Regression: checks' m19veclenoverride (the loop case),
+m19foreignstruct (replacing a std struct's method) and m19foreignnew (adding one to Map).
+
+## Diagnostics for agents (2026-12-13)
+
+From a trial of twenty programs written as a model writes them from other languages' habits (Oscar's research thread,
+`olang help agent`'s card is its answer): the compiler's first-attempt errors said nothing, or the wrong thing, for the
+commonest habits. Fixed in messages only - no syntax or meaning changed. Parse hints (parse.olang `hint`, the same
+mechanism as L18/S1b's): `import std/io` (M3, fix: the quoted path), `struct Foo` and `impl Foo` (D4, D7), `while`
+(S9, fix: `for`), `let`/`var`/`const` and `mut x := v` (D3; `let y = 2` parses as a local named `let` of type `y`, so the
+checker says it at the unknown type - `val U8 = 0` is legal, which is why the parser does not), `match` arms with `=>`
+(S12), `fn(I64) I64` types (T2), `spawn { }` and `t := spawn f()` (P1), `Vec::new()`, `&mut self` (D7). Checker:
+`case Circle(r)` with the enum's name left off was said as "case Circle of Shape is not covered" though written - now
+S12 "a case is written with its enum's name", with the fix, and the uncovered error is not said again for it; `m[k] = v`
+on a Map says `Put`/`Update`; an unknown `Option`, `Result`, `Box`, `Text`, `int`, `HashMap`, `List` says what olang
+writes; `for k, v in m` over a Map (k the index, v the entry - unchanged) says so when `k + v` is joined as text instead of
+sending the reader to `$v`; `x I64 = $a + $b` says the two are joined as text. A diagnostic may now carry a fix (diag
+`Fix`, `Item.Fix`): an edit certain enough to apply as it stands, never shown by Render or the LSP. `olang check FILE`
+(B26) writes the diagnostics as JSON with them, as `serve mcp`'s check does; `olang help agent` and the MCP resource
+`olang://agent-card` print docs/agent-card.md, embedded in the compiler; `olang doc std/os` names a std module. Not done:
+a warning for `"hi $x"` (legal code never warns), and reporting more than one parse error. Regression: checks'
+`agent_*` cases and the `agentdiag` scenario; mcp.olang's scripted session.

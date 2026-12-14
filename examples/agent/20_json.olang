@@ -1,0 +1,23 @@
+# `x!` is the short form of a call that must not fail here: it stops the program if it does. `try x catch E default v` handles it.
+import "std/json"
+
+# Parse JSON text into a tree and ask for parts with At; every ask can fail (a missing key, a wrong kind), so `try`.
+# json reads and writes the capitalised (exported) fields
+type User struct(Name String, Age I64) {
+    Name
+    Age
+}
+
+test "parse and read a JSON tree" {
+    doc := json.Json.Parse("{\"users\": [{\"name\": \"ada\"}]}")!
+    name := doc.At("users")!.At(0)!.At("name")!.AsStr()!
+    assert name == "ada"
+    bad := try json.Json.Parse("{oops") catch json.Error default json.Json.Null
+    assert bad.IsNull()
+}
+
+test "decode into a struct and encode back" {
+    u := json.Decode<User>("{\"Name\": \"bo\", \"Age\": 7}")!
+    assert u.Name == "bo" and u.Age == 7
+    assert json.Encode(u) == "{\"Name\":\"bo\",\"Age\":7}"
+}

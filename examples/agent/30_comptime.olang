@@ -1,0 +1,12 @@
+# Anything computable while compiling is: a top-level constant is baked, an assert on it is decided at build time.
+fn fib(n I64) I64 {
+    if n < 2: return n
+    return fib(n - 1) + fib(n - 2)
+}
+
+Fib20 I64 = fib(20)
+assert Fib20 == 6765
+
+test "a baked constant" {
+    assert Fib20 == 6765
+}

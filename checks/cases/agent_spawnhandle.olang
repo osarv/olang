@@ -1,0 +1,5 @@
+# check: fail 'spawn' runs a call inside a 'join' block
+fn f() I64 { return 1 }
+fn main() {
+    t := spawn f()
+}

@@ -5,6 +5,7 @@ language means is `SPEC.md`, what is settled is `settled.md` and why is `HISTORY
 
 | file | what it is |
 |---|---|
+| `agent-card.md` | a one-page card teaching a model olang before its first line (syntax, ownership, errors, loops, habits from other languages that fail); every example compiles; `AGENTS.md` points to it |
 | `settled.md` | the settled decisions, current state only, one entry per area (Syntax, Types, Generics, Errors, Memory and scopes, Concurrency, Modules, Compile-time evaluation, std, Codegen, the port); read the entries for the area you touch; new and revised decisions are recorded here |
 | `ideas.md` | language features from other languages to work through one at a time: generators, reflection, units of measure, SIMD vectors, arbitrary widths, embedding files, `errdefer`, contracts, doc tests - none decided yet |
 | `survey.md` | features from other languages olang lacks, and what an announcement needs beyond the language (2026-10-24, for review): a ranked shortlist with recommendations, candidates by area with verdicts, a readiness checklist, and what newcomers will find unusual |

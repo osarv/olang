@@ -47,7 +47,7 @@ Scenarios := Array<String&>["fix", "strheld", "reuseall", "fuzz", "testfuzz", "b
                      "s18c", "regions", "manyifs", "enumwords", "twolists", "opvis", "static", "remotebad", "nestdeep"
                      "nestparse", "catchcontinue", "words", "diag", "sidebyside", "cinterop", "embed", "earlyfree", "freeing", "widealign", "definit"
                      "profile", "apicaps", "listing", "memoryplaced", "scopefind", "twins", "weakmods", "clones", "fieldset"
-                     "prompt", "promptkeys", "spinner", "jupyter", "notebook", "checkedbuild", "linkinline", "racetests", "dwarf"
+                     "agentdiag", "prompt", "promptkeys", "spinner", "jupyter", "notebook", "checkedbuild", "linkinline", "racetests", "dwarf"
                      "nodump", "cdiffer"]
 
 # what runs side by side: every scenario, a scenario with parts as its parts ("strheld/order") and then itself, which
@@ -486,6 +486,7 @@ fn scenario(r mut report&, name String&) ? Failed {
         case "profile" { try profiled(r) }
         case "apicaps" { try apicaps(r) }
         case "listing" { try listed(r) }
+        case "agentdiag" { try agentdiag(r) }
         case "memoryplaced" { try memoryplaced(r) }
         case "tbaa" { try tbaa(r) }
         case "opvis" { try opvis(r) }
@@ -749,6 +750,11 @@ fn freeing(r mut report&) ? Failed {
     try r.expect(sh(dir, "(ulimit -v 8192 && ./build/recvroot) > out.txt 2>&1") == 0 and outOf(dir) == "7252 7\n", "recvroot under 8 MB", dir)
     try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=200 recvroot.olang > out.txt 2>&1") == 0 and outOf(dir) == "7252 7\n", "recvroot interpreted", dir)
     try late(r, dir, "recvroot", "200", "7252 7\n")
+    # (paramgrown: a by-value parameter grown and handed back whole lives where the result goes, its copy made there at
+    # entry - built in the frame, what it grew by was given back as the call returned; Votum's analyzer, 2026-12-13;
+    # built, -free late, -sanitize and the evaluator agree)
+    try late(r, dir, "paramgrown", "200", "0 65122\n")
+    try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=200 paramgrown.olang > out.txt 2>&1") == 0 and outOf(dir) == "0 65122\n", "paramgrown interpreted", dir)
     # (owncalls: an owner's value lent writably to a method building into it, through a view of two globals' values -
     # View.lines and Store.ids decided sole, their calls building in the value's region (RegionKind 4), `Truncate` in none; built,
     # under 8 MB, -free late, -sanitize and the evaluator agree)
@@ -2134,6 +2140,7 @@ test "olang api lists a module's interface changes, and explain -caps what each 
 # source it comes from between its instructions, LLVM's remarks beneath them (a loop vectorized, a call inlined) - and
 # what has no code says why; a generic's instances each in turn; -quick's per module; a name of no function refused;
 # the listing's objects apart from a plain build's, whose IR holds no line tables
+test "olang check writes JSON diagnostics with certain fixes; help agent prints the card; doc takes std/os (B26)" { assert passed("agentdiag") }
 test "olang explain -asm and -ir show a function's code with its source lines and LLVM's remarks" { assert passed("listing") }
 
 fn listed(r mut report&) ? Failed {
@@ -2182,6 +2189,25 @@ fn listed(r mut report&) ? Failed {
     }
     try r.expect(sh(dir, "\"$OLANG\" help explain > out.txt 2>&1") == 0 and outOf(dir).Contains("  -asm") and
                  outOf(dir).Contains("  -quick"), "help explain", dir)
+}
+
+fn agentdiag(r mut report&) ? Failed {
+    dir :~ fresh("agentdiag")
+    try os.WriteFile($dir + "/w.olang", "fn main() {\n    x := 0\n    while x < 3 { x += 1 }\n}\n") catch os.Error { error Failed.Check }
+    try r.expect(sh(dir, "\"$OLANG\" check w.olang > out.txt 2>&1") == 1, "check: errors give status 1", dir)
+    out :~ outOf(dir)
+    for want in Array<String&>["{\"diagnostics\":[{\"file\":\"w.olang\",\"line\":3,\"column\":5,\"endLine\":3,\"endColumn\":10,\"rule\":\"S9\""
+            "\"fixes\":[{\"file\":\"w.olang\",\"line\":3,\"column\":5,\"endLine\":3,\"endColumn\":10,\"replacement\":\"for\",\"certainty\":\"certain\"}]"
+            "\"kind\":\"help\"", "\"errors\":1}\n"] {
+        try r.expect(out.Contains(want), $"check: " + $want, dir)
+    }
+    try os.WriteFile($dir + "/t.olang", "fn main() {\n    m := Map<String, I64>()\n    for e in m: Println(e.Key + e.Value)\n}\n") catch os.Error { error Failed.Check }
+    try r.expect(sh(dir, "\"$OLANG\" check t.olang > out.txt 2>&1") == 1 and outOf(dir).Contains("\"replacement\":\"$e.Value\"")
+                 "check: text joined with a value says '$' as a fix", dir)
+    try os.WriteFile($dir + "/ok.olang", "fn main() { Println(\"x\") }\n") catch os.Error { error Failed.Check }
+    try r.expect(sh(dir, "\"$OLANG\" check ok.olang > out.txt 2>&1") == 0 and outOf(dir) == "{\"diagnostics\":[],\"errors\":0}\n", "check: a program with no errors", dir)
+    try r.expect(sh(dir, "\"$OLANG\" help agent > out.txt 2>&1") == 0 and outOf(dir).StartsWith("# olang card for agents\n"), "help agent prints the card", dir)
+    try r.expect(sh(dir, "\"$OLANG\" doc std/os > out.txt 2>&1") == 0 and outOf(dir).StartsWith("module std/os\n"), "doc std/os names a std module", dir)
 }
 
 fn apicaps(r mut report&) ? Failed {
@@ -2770,8 +2796,7 @@ fn cgreview(r mut report&) ? Failed {
 # a review of the type checker (2026-10-09): what only several modules show. A case named after "is", "as" or in a
 # pattern is resolved through its alias chain and is the case of that module's own enum, visible from here; and a
 # name refused across the boundary - a private case, error word, method or type, an alias reused by a lambda - is one
-# error, not the start of several; and an import used only for a method it declares for another module's type is used
-# (M5a)
+# error, not the start of several; and a method declared for another module's type is refused (M19), once
 test "the type checker's review fixes, across modules" { assert passed("typereview") }
 
 # prog.olang must not build, with exactly one error: one saying "want"
@@ -2786,9 +2811,9 @@ fn typereview(r mut report&) ? Failed {
     os.Run("cp -r checks/fixtures/cases/* " + $os.Quote(dir))
     try r.expect(sh(dir, "\"$OLANG\" build good.olang > out.txt 2>&1 && ./build/good > out.txt") == 0, "good", dir)
     try r.expect(outOf(dir) == "14 1 3 true 4\n", "good output", dir)
-    # M5a: an import used only for a method it declares for another module's type is used
-    try r.expect(sh(dir, "\"$OLANG\" build extuse.olang > out.txt 2>&1 && ./build/extuse > out.txt") == 0, "extuse", dir)
-    try r.expect(outOf(dir) == "8\n", "extuse output", dir)
+    # M19: a module may not declare a method for another module's type - extend.olang's is refused, once, and the call
+    # of it in extuse.olang is no second error
+    try oneError(r, dir, "extuse", "error[M19]: a method of lib.Rec is declared in that type's module")
     try oneError(r, dir, "isother", "error[E32]: lib.Other.Dir.North is no case of Dir")
     try oneError(r, dir, "matchother", "a pattern here names a case of")
     try oneError(r, dir, "isprivate", "error[M6a]: case")

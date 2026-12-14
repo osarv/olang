@@ -531,6 +531,8 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   in the compiler.
 - **Methods are declared with a receiver clause and called only as methods (M19, the user's call).** A method may not
   share a field's name. Built-in types get methods only from the prelude (M19d). Overloading by receiver only (M21).
+  A declared type's methods are its own module's, for every kind of declared type (the prelude's files count as one
+  module, 2026-12-13): no other module adds or replaces one.
 - **A number written as a literal is a receiver like any other value (E13c, 2026-10-18, the user: "2.0.Sqrt() should
   be valid code. Don't make an exception for floats like that").** `2.0.Sqrt()`, `255.Format(16)` take the literal's
   own type (T6a); another type is a conversion (`F32(2).Sqrt()`).
@@ -940,7 +942,8 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
 - **A returned local lives where the result goes (O26a).** A value or reference local the function returns, or that
   flows into what it returns, lives in the result scope (Go's escape analysis, static), including through a returned
   lambda's captures; one returned only whole, by value, whose storage nothing names past the body keeps its own slot
-  in the frame (Plan.RetFrame, freeing gap 19, 2026-11-15). A constructor field given a conditional or a match is the
+  in the frame (Plan.RetFrame, freeing gap 19, 2026-11-15). **A by-value parameter the body returns** follows it (below):
+  returned only whole, its slot stays in the frame (RetFrame) and its growth goes to the result scope. A constructor field given a conditional or a match is the
   instance's slot (C2d, E28). **A call's writable reference result lands in a parameter's derived scope** where its
   obligations say (O18c, oann's learnerarg, 2026-11-15), a field so landed in going back where its callers cannot show
   what that asks. **A getter's writable reference to a global** is the program's scope wherever the call stands: a callee
@@ -1015,7 +1018,10 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   one body, no change to how it is called, so it works through function values. A match binding kept past its clause
   has its copy made where it is kept, as a local. A generator's parameter and one holding a destructor value keep their
   frame. compiler/'s and bench's IR are unchanged. The caller building a fresh argument there directly (the copy
-  left out) is not built: an optimization.
+  left out) is not built: an optimization. A by-value parameter the body hands back whole, holding storage, lives
+  where the result goes as a returned local does (O26a, `Scoper.paramsReturned`), so what the body grows it by outlives
+  the frame (2026-12-13, found by Votum): handed back only whole with its slot named nowhere past the body, its slot
+  stays in the frame (RetFrame); else its copy is made there at entry (R3).
 - **Tasks' storage at the join's level (O28, P2, P4a, D16e, E31b; R4 of docs/refusals.md, 2026-11-09, mine within the
   user's decisions).** Storage declared inside a join that a task is handed, calls through or captured (an argument, a
   lambda and its captures, a clause's captures, a closure held in an instance, an enum payload) is built at the join
@@ -1634,7 +1640,7 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   Println/Scanln do - `io.PutLn`, `io.PutErrLn`, `Writer.PutLn`; the nouns stay (`Reader.Line`, `io.Lines`).
   tools/putln_rename.
 - **Libraries:** `std/os`, `std/json` (immutable recursive enum tree), `std/http` (over curl), `std/csv`, `std/stats`, `std/plot` (SVG charts, 2026-11-14: line, scatter, histogram, heatmap on a `Plot` value built by calls, `Svg()`/`Save`, `Display()` for notebooks; errors `plot.Error`),
-  `std/rand`, `std/time` (`time.LocalOffset(wall)` seconds east of UTC with daylight saving, through localtime and strftime `%z`; `time.Date.Local(wall)`), `std/filepath`, `std/cancel`, `std/chan`, `std/ffi` (libffi), `std/sync` (`Mutex<T>` reached
+  `std/rand`, `std/time` (`time.LocalOffset(wall)` seconds east of UTC with daylight saving, through localtime and strftime `%z`; `time.Date.Local(wall)`), `std/filepath`, `std/cancel`, `std/chan`, `std/ffi` (libffi), `std/jni` (calls into Java: one runtime function per JNI entry, `__olang_jni_NAME`, the env kept per thread by the runtime and never by the program, arrays the only memory crossing; 2026-12-13, so a checker reads each call by name), `std/sync` (`Mutex<T>` reached
   only in `m.With(fn(v mut T&) { })`, `RWLock`, `Once`), `std/net` (blocking TCP, UDP and unix domain sockets: `Listener.ListenUnix(path)` makes the file 0600, replaces a stale socket file, never a plain file; `Conn.DialUnix(path)`; `RemoveUnix(path)`; Linux and macOS, Failed on Windows; no network port), `std/set`, `std/deque`, `std/pool` (a slotmap of generational handles: `Add`, `try p.Get(h)`/`Ref`/`RefMut`/`Remove` failing with `pool.Error.Stale`; the user 2026-11-08),
   `std/heap`, `std/utf8`, `std/base64`, `std/hex`, `std/sha256`, `std/crc32`, `std/flags`, `std/regex` (RE2's syntax,
   linear time) - survey items 7-8, the user: "Yes all of that", 2026-10-24; names mine, by the user's naming rule.
@@ -1797,3 +1803,4 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   reference manual (rules numbered `<prefix><n>`; EBNF grammar) - no narrative, no history, and no mention of
   CLAUDE.md, Claude, or the design process. A language change is made spec-first: write the rule in `SPEC.md`,
   implement so the code conforms, then record the *why* here (and in HISTORY.md).
+- **std/http keeps secrets out of curl's arguments (2026-12-12):** the header fields reach curl as a configuration on its standard input (`--config -`, values quoted for it) and a request body in a file made with `os.File.CreateNew` (owner-only 0600, O_EXCL so nothing at the path is followed or reused), removed when the request ends; arguments show in every user's process list. `File.CreateNew(path)` fails with `Error.Exists` when anything is at `path`.

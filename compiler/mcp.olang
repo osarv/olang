@@ -13,6 +13,7 @@ import "build"
 import "explain"
 import "doc"
 import "session"
+import "agentcard"
 
 # the tools, as tools/list describes them
 Tools String& = ("[{\"name\":\"check\",\"description\":\"Check an olang file as the compiler does (its program loaded, " + $
@@ -67,11 +68,12 @@ fn handle(line String&, cfg mut build.Config&, exe String&) {
         b := StringBuilder()
         b.Push("{\"protocolVersion\":")
         session.JsonStr(b, version)
-        b.Push(",\"capabilities\":{\"tools\":{\"listChanged\":false}},\"serverInfo\":{\"name\":\"olang\",\"version\":\"0\"}," + $
+        b.Push(",\"capabilities\":{\"tools\":{\"listChanged\":false},\"resources\":{\"listChanged\":false}},\"serverInfo\":{\"name\":\"olang\",\"version\":\"0\"}," + $
                "\"instructions\":")
         session.JsonStr(b, "Tools for the olang language: check a file's diagnostics, explain an item or a rule, a " + $
                         "module's documentation, format, and run a file's tests. Paths are relative to the server's " + $
-                        "working directory.")
+                        "working directory. Read the resource olang://agent-card before writing olang: one page " + $
+                        "on the language's shape and the habits from other languages that fail.")
         b.PushChar('}')
         send(reply(id, b.ToString()))
         return
@@ -83,6 +85,25 @@ fn handle(line String&, cfg mut build.Config&, exe String&) {
     }
     if method == "tools/list" {
         send(reply(id, $"{\"tools\":" + $Tools + "}"))
+        return
+    }
+    if method == "resources/list" {
+        send(reply(id, "{\"resources\":[{\"uri\":\"olang://agent-card\",\"name\":\"olang card for agents\",\"description\":\"" + $
+                       "One page to read before writing olang: the shape of a program, errors, enums and match, loops, collections, " + $
+                       "concurrency, and the habits from other languages that fail here.\",\"mimeType\":\"text/markdown\"}]}"))
+        return
+    }
+    if method == "resources/read" {
+        uri :~ try msg["params"]["uri"].AsStr() catch json.Error default ""
+        if uri != "olang://agent-card" {
+            send(errorReply(id, -32002, $"no resource " + $uri))
+            return
+        }
+        b := StringBuilder()
+        b.Push("{\"contents\":[{\"uri\":\"olang://agent-card\",\"mimeType\":\"text/markdown\",\"text\":")
+        session.JsonStr(b, agentcard.Card)
+        b.Push("}]}")
+        send(reply(id, b.ToString()))
         return
     }
     if method == "tools/call" {
@@ -149,57 +170,14 @@ fn run(name String&, file String&, hasText Bool, text String&, item String&, cfg
 
 # check's result: the diagnostics rendered as the compiler writes them, and as data
 fn checkResult(a session.Analysis&, d mut diag.Diagnostics&) String {
-    items := d.Items()
-    b := StringBuilder()
-    b.Push("{\"diagnostics\":[")
-    n I64 = 0
-    for i in range items.Len() {
-        it := items[i]
-        if not it.Error: continue
-        if n > 0: b.PushChar(',')
-        n++
-        located(b, a, d, it)
-        b.Push(",\"notes\":[")
-        k I64 = 0
-        for j in range i + 1, items.Len() {
-            nt := items[j]
-            if nt.Error: break
-            if k > 0: b.PushChar(',')
-            k++
-            located(b, a, d, nt)
-            if nt.Help: b.Push(",\"kind\":\"help\"")
-            b.PushChar('}')
-        }
-        b.Push("]}")
-    }
-    b.Push($"],\"errors\":" + $n + "}")
+    b := session.DiagnosticsJson(a, d)
+    n := d.Errors()
     text :~ "no errors" if n == 0 else $d.Render() + $d.Summary()
     r := StringBuilder()
     r.Push("{\"content\":[{\"type\":\"text\",\"text\":")
     session.JsonStr(r, text)
-    r.Push($"}],\"structuredContent\":" + $b.ToString() + ",\"isError\":false}")
+    r.Push($"}],\"structuredContent\":" + $b + ",\"isError\":false}")
     return r.ToString()
-}
-
-# a diagnostic's place and text as an open JSON object: file, line, column, end (both from 1, columns in bytes), rule,
-# message
-fn located(b mut StringBuilder&, a session.Analysis&, d mut diag.Diagnostics&, it diag.Item&) {
-    b.Push("{\"file\":")
-    session.JsonStr(b, d.PathOf(it.File) if it.File >= 0 else "")
-    if it.Start >= 0 {
-        p := session.Positions(d.TextOf(it.File), true)
-        l1, c1 := p.Pos(it.Start)
-        l2, c2 := p.Pos(it.End if it.End > it.Start else it.Start)
-        b.Push($",\"line\":" + $(l1 + 1) + ",\"column\":" + $(c1 + 1) + ",\"endLine\":" + $(l2 + 1) + ",\"endColumn\":" + $(c2 + 1))
-    } else if it.Line > 0 {
-        b.Push($",\"line\":" + $it.Line)
-    }
-    if it.Rule != "" {
-        b.Push(",\"rule\":")
-        session.JsonStr(b, it.Rule)
-    }
-    b.Push(",\"message\":")
-    session.JsonStr(b, it.Text)
 }
 
 # test's result: what the run printed, and each test's outcome from its "ok - " and "FAIL - " lines
@@ -292,6 +270,9 @@ test "olang serve mcp answers a scripted session: tools/list, check, explain, do
     lines.Push(callLine(7, "format", $"{\"file\":\"" + $good + "\"}"))
     lines.Push(callLine(8, "test", $"{\"file\":\"" + $good + "\"}"))
     lines.Push(callLine(9, "nothing", "{}"))
+    lines.Push("{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"resources/list\"}\n")
+    lines.Push("{\"jsonrpc\":\"2.0\",\"id\":11,\"method\":\"resources/read\",\"params\":{\"uri\":\"olang://agent-card\"}}\n")
+    lines.Push(callLine(12, "check", $"{\"file\":\"" + $bad + "\",\"text\":\"fn main() {\\n    x := 0\\n    while x < 3 { x += 1 }\\n}\\n\"}"))
     out := try os.Output.Exec(compilerUnderTest(), "serve", "mcp", input = lines.ToString()) catch os.Error { unreachable "olang serve mcp did not run" }
     assert out.Status == 0, out.Stderr
     got := Map<String&, String&>()
@@ -308,4 +289,7 @@ test "olang serve mcp answers a scripted session: tools/list, check, explain, do
     assert (got.Get("7")!).Contains("return 2 * n"), got.Get("7")!
     assert (got.Get("8")!).Contains("\"passed\":1,\"failed\":0"), got.Get("8")!
     assert (got.Get("9")!).Contains("no tool nothing")
+    assert (got.Get("10")!).Contains("\"uri\":\"olang://agent-card\""), got.Get("10")!
+    assert (got.Get("11")!).Contains("olang card for agents"), got.Get("11")!
+    assert (got.Get("12")!).Contains("\"fixes\":[{") and (got.Get("12")!).Contains("\"replacement\":\"for\""), got.Get("12")!
 }

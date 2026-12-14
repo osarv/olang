@@ -1,0 +1,27 @@
+# `for` is the only loop keyword: over a range, over a collection, with an index, or on a condition alone.
+test "for loops" {
+    total I64 = 0
+    for i in range 5: total += i # 0..4
+    assert total == 10
+    xs := Array<I64>[10, 20, 30]
+    sum I64 = 0
+    for x in xs: sum += x
+    assert sum == 60
+    for i, x in xs: assert xs[i] == x # index and element
+    n I64 = 0
+    for n < 3: n++ # a condition alone is the while loop
+    assert n == 3
+    k I64 = 0
+    for {
+        k++
+        if k == 4: break
+    }
+    assert k == 4
+}
+
+test "comprehensions" {
+    squares := Array<I64>[i * i for i in range 5]
+    assert squares == Array<I64>[0, 1, 4, 9, 16]
+    evens := Array<I64>[i for i in range 10 if i % 2 == 0]
+    assert evens.Len() == 5
+}

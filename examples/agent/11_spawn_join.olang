@@ -1,0 +1,16 @@
+# Concurrency: `join:` waits for every `spawn` inside it; `spawn x = f()` stores a task's result in x.
+fn square(n I64) I64 { return n * n }
+
+fn both() I64 {
+    a I64 = 0
+    b I64 = 0
+    join {
+        spawn a = square(3)
+        spawn b = square(4)
+    }
+    return a + b
+}
+
+test "spawn two tasks and join" {
+    assert both() == 25
+}

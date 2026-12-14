@@ -1,5 +1,6 @@
 # Http - HTTP and HTTPS requests, made by running the curl program (std/os's Exec): curl must be installed and on PATH.
-# Nothing goes through a shell - the method, the headers and the URL reach curl as arguments of its own - and curl's
+# Nothing goes through a shell - the method and the URL reach curl as arguments of its own, the header fields on its
+# standard input and a request body in a file only the user can read (arguments show in every user's process list) - and curl's
 # own configuration file is not read, so a request is the same on every machine but for curl's version and the proxy
 # the environment names (curl honours https_proxy and no_proxy).
 #
@@ -12,6 +13,7 @@
 # followed (ten at most), and only http and https URLs are fetched, redirected to or not.
 
 import "os"
+import "time"
 
 # why no response arrived
 type Error error {
@@ -95,23 +97,29 @@ fn Response.Send(method String&, url String&, headers Array<Header>&, body Array
         args.Push(method)
     }
     typed := false
-    for h in headers {
+    config := StringBuilder()                       # the header fields go to curl on its standard input, not as arguments
+    for h in headers {                              # (those are readable by every user of the machine)
         if h.Name.Len() == 0 or not h.Name.Every(fn(c Char) Bool { return c > ' ' and c != ':' and c < 0x7F }) {
             error Error.Invalid
         }
         if h.Value.Some(fn(c Char) Bool { return c == '\r' or c == '\n' or c == 0 }) { error Error.Invalid }
         typed = typed or sameName(h.Name, "Content-Type")
-        args.Push("-H")
-        args.Push($h.Name + ": " + $h.Value)
+        config.Push("header = \"" + quoted($h.Name + ": " + $h.Value) + "\"\n")
     }
     sending Bool = not head and method != "GET"
+    bodyFile String = ""
     if sending {
+        if not typed: config.Push("header = \"Content-Type:\"\n")   # curl would otherwise say a form was sent
+        bodyFile = try privateFile(body)
         args.Push("--data-binary")
-        args.Push("@-")
-        if not typed {
-            args.Push("-H")
-            args.Push("Content-Type:")             # curl would otherwise say a form was sent
-        }
+        args.Push("@" + bodyFile)
+    }
+    defer {
+        if bodyFile.Len() > 0: try os.Remove(bodyFile) catch { }
+    }
+    if config.Len() > 0 {
+        args.Push("--config")
+        args.Push("-")
     }
     if timeoutMs > 0 {
         args.Push("--max-time")
@@ -120,11 +128,39 @@ fn Response.Send(method String&, url String&, headers Array<Header>&, body Array
     args.Push("--url")
     args.Push(url)
     if url.Has(0) { error Error.Invalid }      # no command line can carry a zero byte
-    run os.Output& = try os.Output.Exec(...args.ToArray(), input = body if sending else "")
+    run os.Output& = try os.Output.Exec(...args.ToArray(), input = config.ToString())
         catch os.Error.NotFound, os.Error.Denied { error Error.NoCurl }
         catch os.Error { error Error.Failed }
     if run.Status != 0: try transportError(run.Status)
     return try Response.response(run.Stderr, run.Stdout)
+}
+
+# text as a curl configuration file's quoted value takes it: backslash, quote and tab escaped
+fn quoted(text String&) String {
+    out := StringBuilder()
+    for c in text {
+        if c == '\\': out.Push("\\\\")
+        else if c == '"': out.Push("\\\"")
+        else if c == '\t': out.Push("\\t")
+        else: out.PushChar(c)
+    }
+    return out.ToString()
+}
+
+# a file made new, readable by its owner alone, holding body - where curl reads a request body that must not show in
+# its arguments; the caller removes it. Its name is tried again when something is at it already.
+fn privateFile(body Array<U8>&) String ? Error {
+    dir := try os.Env("TMPDIR") catch default "/tmp"
+    for attempt in range 100 {
+        path := dir + "/olang-http-" + $time.Now() + "-" + $attempt
+        f := try os.File.CreateNew(path) catch os.Error.Exists { continue } catch os.Error { error Error.Failed }
+        try f.Write(body) catch {
+            try os.Remove(path) catch { }
+            error Error.Failed
+        }
+        return path
+    }
+    error Error.Failed
 }
 
 # the Error curl's exit status names
@@ -256,6 +292,11 @@ if TestBuild {
         echo := try Response.Post($base + "/echo", "application/json", "{\"a\":1}", Header("X-Ask", "yes"))
         assert echo.Body == "{\"a\":1}" and (try echo.Header("X-Seen") catch default "") == "yes"
         assert (try echo.Header("X-Type") catch default "") == "application/json"
+        odd := try Response.Post($base + "/echo", "text/plain", "x", Header("X-Ask", "a\"b\\c\td"))
+        assert (try odd.Header("X-Seen") catch default "") == "a\"b\\c\td"      # quoted for curl's configuration
+        raw := Array<U8>[0, 255, 10, 13, 0]
+        binary := try Response.Send("PUT", $base + "/echo", Array<Header>(0), raw)
+        assert binary.Body.Len() == 5
         put := try Response.Send("PUT", $base + "/echo", Array<Header>(0), "data")
         assert put.Body == "data" and (try put.Header("X-Method") catch default "") == "PUT"
         assert (try put.Header("X-Type") catch default "") == "-"                 # curl's form type left out

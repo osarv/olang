@@ -1,0 +1,4 @@
+# agentcard - docs/agent-card.md, the one page an agent reads before it writes olang, carried inside the compiler so
+# 'olang help agent' and the MCP server's agent-card resource print it wherever olang is installed (B26).
+
+Card String& = String(embed "../docs/agent-card.md")

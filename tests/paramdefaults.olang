@@ -10,7 +10,7 @@ fn next() I64 {
 
 fn label(n I64, m I64 = n + 1, s String = $n + "/" + $m) String { return s }
 
-fn (v Vec<I64>&) last(i I64 = v.Len() - 1) I64 { return v[i] }
+fn last(v Vec<I64>&, i I64 = v.Len() - 1) I64 { return v[i] }
 
 fn total(xs Array<I64>&, n I64 = xs.Len()) I64 {
     t I64 = 0
@@ -51,8 +51,8 @@ test "a receiver and a reference parameter read by a default" {
     v := Vec<I64>()
     v.Push(3)
     v.Push(7)
-    assert v.last() == 7
-    assert v.last(0) == 3
+    assert last(v) == 7
+    assert last(v, 0) == 3
     assert total([1, 2, 3]) == 6
     assert total([1, 2, 3], 2) == 3
 }

@@ -3,7 +3,7 @@ votum 1
 # ---------------------------------------------------------------- secrets (S1-S4)
 
 # S1: keys and seeds handed to the crypto functions
-data cryptokey: parameter 1 of std/sha256.Hmac, std/chacha.HChaCha, std/chacha.Block, std/chacha.XorStream, std/chacha.Mac, std/chacha.Seal, std/chacha.Open, std/chacha.XSeal, std/chacha.XOpen, std/x25519.X25519, std/x25519.Public, std/x25519.Shared, std/ed25519.Public, std/ed25519.Sign
+data cryptokey: parameter 1 of std/sha256.Hmac, std/chacha.HChaCha, std/chacha.Block, std/chacha.XorStream, std/chacha.Poly, std/chacha.Mac, std/chacha.Seal, std/chacha.Open, std/chacha.XSeal, std/chacha.XOpen, std/x25519.X25519, std/x25519.Public, std/x25519.Shared, std/ed25519.Public, std/ed25519.Sign
 # S1: secrets the crypto functions make
 data madesecret: result of std/x25519.X25519, std/x25519.Shared, std/chacha.HChaCha, std/chacha.Block
 # S1: messages opened

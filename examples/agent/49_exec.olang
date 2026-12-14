@@ -1,0 +1,7 @@
+import "std/os"
+
+# Run a program without a shell; Run gives the exit status.
+test "run a command" {
+    assert os.Run("true") == 0
+    assert os.Run("exit 3") == 3
+}

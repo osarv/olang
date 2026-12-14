@@ -1,0 +1,18 @@
+import "std/os"
+
+# Files: ReadFile and WriteFile fail with os.Error, so use try; main may be `fn main() ?`.
+test "write then read a file" {
+    path := "/tmp/olang_example_21.txt"
+    os.WriteFile(path, "line one\nline two\n".Bytes())!
+    text := os.ReadFile(path)!
+    lines := text.Split("\n")
+    assert lines[0] == "line one" and lines.Len() == 3
+    assert os.Exists(path)
+    os.Remove(path)!
+    assert not os.Exists(path)
+}
+
+test "a missing file is an error" {
+    r := try os.ReadFile("/tmp/olang_no_such_file") catch os.Error default "none"
+    assert r == "none"
+}

@@ -1,0 +1,4 @@
+# check: fail unknown type 'Text'
+# also: write 'String'
+fn f(x Text) { }
+fn main() { }

@@ -1,0 +1,12 @@
+import "std/os"
+
+# Command-line arguments: os.Args() lists them, the program first.
+fn firstArg() String {
+    args :~ os.Args()
+    return $args[1] if args.Len() > 1 else "none"
+}
+
+test "arguments exist" {
+    assert os.Args().Len() >= 1
+    assert firstArg().Len() > 0
+}

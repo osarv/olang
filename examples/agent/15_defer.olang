@@ -1,0 +1,11 @@
+# `defer:` runs a statement when the scope closes, however it is left.
+fn work(log mut Vec<String>&) {
+    defer: log.Push("closed")
+    log.Push("working")
+}
+
+test "defer runs last" {
+    log := Vec<String>()
+    work(log)
+    assert log.Len() == 2 and log[0] == "working" and log[1] == "closed"
+}

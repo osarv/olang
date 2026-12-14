@@ -1,0 +1,7 @@
+import "std/url"
+
+test "parse a URL" {
+    u := url.Url.Parse("https://example.com:8080/a/b?x=1#top")!
+    assert u.Host == "example.com" and u.PortNumber()! == 8080
+    assert u.Path == "/a/b"
+}

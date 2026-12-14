@@ -1,0 +1,20 @@
+# An enum with payloads, matched with `match`/`case`. A case names its type: `case Shape.Circle(r)`; every case must be covered.
+type Shape enum {
+    Circle(r F64)
+    Rect(w F64, h F64)
+    Empty
+}
+
+fn area(s Shape&) F64 {
+    match s {
+        case Shape.Circle(r): return 3.0 * r * r
+        case Shape.Rect(w, h): return w * h
+        case Shape.Empty: return 0.0
+    }
+}
+
+test "match an enum" {
+    assert area(Shape.Rect(2.0, 3.0)) == 6.0
+    assert area(Shape.Empty) == 0.0
+    assert area(Shape.Circle(1.0)) == 3.0
+}

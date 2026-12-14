@@ -217,6 +217,18 @@ type Diag enum {
     BareDefer
     KeywordAsName
     KeywordFieldRead
+    CaseNeedsEnum
+    ImportUnquoted
+    StructFirst
+    ImplBlock
+    LetDecl
+    WhileLoop
+    MatchArrow
+    MutDecl
+    FnTypeUnnamed
+    SpawnForm
+    PathColons
+    AmpReceiver
     DestructInBody
     TrailingComma
     NeedlessGroup
@@ -249,6 +261,7 @@ type Diag enum {
     NameClashesWithImport
     UnknownType
     UnknownTypeMeant
+    UnknownTypeHabit
     UnknownNumberType
     UnknownName
     UnknownNameMeant
@@ -604,6 +617,7 @@ type Diag enum {
     OperandNotInt
     OperandNotNumber
     TextPlusValue
+    TextJoinNotSum
     TextPlusChars
     TupleNotAValue
     LiteralExprNoValue
@@ -1223,6 +1237,18 @@ fn BlockNotClosed(n I64, tok String&) r.Msg { return r.Msg(Diag.BlockNotClosed, 
 fn Nesting(n I64) r.Msg { return r.Msg(Diag.Nesting, "L21", "nested more than " + $n + " levels deep - split it into locals or functions") }
 fn KeywordAsName(tok String&) r.Msg { return r.Msg(Diag.KeywordAsName, "L9", $tok + " is a keyword, not a name", "", "choose another") }
 fn KeywordFieldRead(tok String&) r.Msg { return r.Msg(Diag.KeywordFieldRead, "L9a", $tok + " is a keyword, not a name", "a field named by one is reached only after '.', never by the name alone") }
+fn ImportUnquoted(path String&) r.Msg { return r.Msg(Diag.ImportUnquoted, "M3", "an import path is quoted text", "", "write 'import \"" + $path + "\"'") }
+fn StructFirst(name String&) r.Msg { return r.Msg(Diag.StructFirst, "D4", "a struct is declared 'type " + $name + " struct(...)', not 'struct " + $name + "'", "'type' comes first, then the name, its '<T>' parameters and the kind", "write 'type " + $name + " struct(x I64) { x }', and its methods as 'fn (v " + $name + "&) Name() { }'") }
+fn ImplBlock() r.Msg { return r.Msg(Diag.ImplBlock, "D7", "olang has no 'impl' block: a method is a function with its receiver first", "", "write 'fn (v Type&) Name() { }' - 'fn (v mut Type&) Name() { }' where it changes v") }
+fn LetDecl(word String&) r.Msg { return r.Msg(Diag.LetDecl, "D3", "olang has no '" + $word + "': a local is declared by ':=' or by its type", "", "write 'x := value' (the type is inferred) or 'x Type = value'") }
+fn WhileLoop() r.Msg { return r.Msg(Diag.WhileLoop, "S9", "olang has no 'while': 'for' is its only loop", "", "write 'for CONDITION { ... }'") }
+fn MatchArrow() r.Msg { return r.Msg(Diag.MatchArrow, "S12", "a match arm starts with 'case'", "an arm is 'case PATTERN: statement' or 'case PATTERN { ... }', and an enum's case is written with the enum's name", "write 'case Shape.Circle(r): ...'") }
+fn MutDecl() r.Msg { return r.Msg(Diag.MutDecl, "D3", "'mut' is not written before a name", "a local declared by ':=' can be changed; 'mut' marks a writable reference type, 'mut T&'", "write 'x := value'") }
+fn FnTypeUnnamed() r.Msg { return r.Msg(Diag.FnTypeUnnamed, "T2", "a function type names its parameters", "", "write 'fn&(x I64) I64'") }
+fn SpawnForm() r.Msg { return r.Msg(Diag.SpawnForm, "P1", "'spawn' runs a call inside a 'join' block and stores its result in a target declared before it", "there is no 'spawn { ... }' and no thread handle", "write 'x I64 = 0' and then 'join { spawn x = f() }'") }
+fn PathColons() r.Msg { return r.Msg(Diag.PathColons, "", "olang has no '::'", "a type is built by its name, 'Vec<I64>()', and a function of a type is reached by '.', 'Type.Name()'", "write 'Vec<I64>()' for 'Vec::new()'") }
+fn AmpReceiver() r.Msg { return r.Msg(Diag.AmpReceiver, "D7", "a receiver is written 'name Type&', not '&self'", "there is no address-of: a reference type is 'T&', and 'mut T&' where it is written through", "write 'fn (s mut Type&) Name() { }'") }
+fn CaseNeedsEnum(name String&, ty String&, written String&) r.Msg { return r.Msg(Diag.CaseNeedsEnum, "S12", "'" + $name + "' is a case of " + $ty + ", and a case is written with its enum's name", "a bare name in a pattern is no case", "write '" + $written + "'") }
 fn DestructInBody() r.Msg { return r.Msg(Diag.DestructInBody, "C7", "'destruct' follows the constructor's body", "", "close the body first: 'type T unique struct(...) { ... } destruct { ... }'") }
 fn NeedlessGroup() r.Msg { return r.Msg(Diag.NeedlessGroup, "L18c", "these parentheses group nothing", "parentheses group only a function type holding a comma of its own, as an item of a list", "write this without them") }
 fn TrailingComma(tok String&) r.Msg { return r.Msg(Diag.TrailingComma, "L18a", "a comma before " + $tok + " separates nothing - remove it") }
@@ -1254,6 +1280,25 @@ fn ReexportCycle(tok String&) r.Msg { return r.Msg(Diag.ReexportCycle, "M17", "r
 fn ImportReachedTwice(tok String&) r.Msg { return r.Msg(Diag.ImportReachedTwice, "M16", $tok + " reaches a file another import of this module already reaches") }
 fn NameClashesWithImport(tok String&) r.Msg { return r.Msg(Diag.NameClashesWithImport, "M20", $tok + " is an import's alias in this module - rename one of them") }
 fn UnknownType(tok String&) r.Msg { return r.Msg(Diag.UnknownType, "T2", "unknown type " + $tok) }
+fn UnknownTypeHabit(tok String&, help String&) r.Msg { return r.Msg(Diag.UnknownTypeHabit, "T2", "unknown type " + $tok, "", help) }
+
+# what olang writes for a type other languages name, "" for a name that is no such habit
+fn TypeHabit(name String&) String {
+    return match name {
+        case "Text", "string", "str", "Str", "text": "write 'String'"
+        case "int", "long", "Int", "Integer", "isize", "Long": "write 'I64' (or I32, I16, I8: the width is part of the name)"
+        case "uint", "usize", "ulong": "write 'U64' (or U32, U16, U8)"
+        case "float", "double", "Float", "Double": "write 'F64' (or F32)"
+        case "boolean", "bool", "Boolean": "write 'Bool'"
+        case "HashMap", "Dict", "Dictionary", "map", "BTreeMap", "TreeMap": "write 'Map<K, V>'"
+        case "List", "ArrayList", "list", "vector", "Vector", "slice": "write 'Vec<T>' (a growing list) or 'Array<T>' (a fixed length)"
+        case "Option", "Optional", "Maybe": "there is no Option: absence is an error ('try m.Get(k)' fails with Missing) or a 'T?&' reference that may be null"
+        case "Result": "a function that can fail ends its signature with '?': 'fn f() I64 ? SomeError', and the caller writes 'try'"
+        case "Box", "Rc", "Arc", "Cell", "RefCell": "nothing is boxed or counted: values live in scopes and the compiler checks every reference"
+        case _: ""
+    }
+}
+
 fn UnknownTypeMeant(tok String&, text String&) r.Msg { return r.Msg(Diag.UnknownTypeMeant, "T2", "unknown type " + $tok + " - did you mean '" + $text + "'?") }
 fn UnknownTypeStd(tok String&, module String&, name String&) r.Msg { return r.Msg(Diag.UnknownTypeStd, "T2", "unknown type " + $tok + " - std/" + $module + " declares it", "a type of another module is reached through its import (M10)", "write 'import \"std/" + $module + "\"' and '" + $module + "." + $name + "'") }
 fn UnknownConstraint(tok String&) r.Msg { return r.Msg(Diag.UnknownConstraint, "G19", "unknown trait " + $tok + " as a constraint", "a type variable needs no constraint: what its body asks of it is what a call must give (G18a)", "write the variable alone ('<T>'), or declare the trait") }
@@ -1493,7 +1538,7 @@ fn ProtocolBothSpellings(ty String&, text1 String&, text2 String&, text3 String&
 fn ProtocolPrivate(tok String&, ty String&, text1 String&, text2 String&) r.Msg { return r.Msg(Diag.ProtocolPrivate, "M6b", $tok + " needs " + $ty + "'s " + $text1 + ", which is private to its module", "", "declare it " + $text2 + " to use it here") }
 fn OverrideSignature(text String&) r.Msg { return r.Msg(Diag.OverrideSignature, "M19e", $text + " does not have the signature of the default it overrides", "", "match it, or choose another name") }
 fn DefaultOutsideTrait(text String&) r.Msg { return r.Msg(Diag.DefaultOutsideTrait, "M19e", "a default of trait " + $text + " is declared in that trait's module") }
-fn MethodOnForeignType(ty String&) r.Msg { return r.Msg(Diag.MethodOnForeignType, "M19", "a method of " + $ty + " is declared in that type's module") }
+fn MethodOnForeignType(ty String&) r.Msg { return r.Msg(Diag.MethodOnForeignType, "M19", "a method of " + $ty + " is declared in that type's module", "", "write a function taking it instead") }
 fn DefaultShadowsRequired(text1 String&, text2 String&) r.Msg { return r.Msg(Diag.DefaultShadowsRequired, "M19e", "trait " + $text1 + " already requires a method " + $text2, "", "choose another name for this default") }
 fn MethodClashesInherited(ty String&, text String&) r.Msg { return r.Msg(Diag.MethodClashesInherited, "T29e", $ty + " inherits a method " + $text + " from its base", "", "choose another name") }
 
@@ -1665,7 +1710,8 @@ fn NegLiteralTooLarge(tok String&) r.Msg { return r.Msg(Diag.NegLiteralTooLarge,
 fn OperandNotBool(tok String&, ty String&) r.Msg { return r.Msg(Diag.OperandNotBool, "E7", $tok + " takes a Bool, found " + $ty) }
 fn OperandNotInt(tok String&, ty String&) r.Msg { return r.Msg(Diag.OperandNotInt, "E8", $tok + " takes an integer, found " + $ty) }
 fn OperandNotNumber(tok String&, ty String&) r.Msg { return r.Msg(Diag.OperandNotNumber, "E6", $tok + " takes numbers, found " + $ty) }
-fn TextPlusValue(ty String&, rendering String&) r.Msg { return r.Msg(Diag.TextPlusValue, "E11b", "'+' joins text, and this is " + $ty, "a value becomes text only through '$'", "write '" + $rendering + "'") }
+fn TextPlusValue(ty String&, rendering String&) r.Msg { return r.Msg(Diag.TextPlusValue, "E11b", "'+' joins text, and this is " + $ty, "in 'for k, v in m' over a Map, k is the slot's index and v the entry" if ty.StartsWith("MapEntry<") else "a value becomes text only through '$'", "write 'for e in m', then 'e.Key' and 'e.Value'" if ty.StartsWith("MapEntry<") else "write '" + $rendering + "'") }
+fn TextJoinNotSum(ty1 String&, ty2 String&) r.Msg { return r.Msg(Diag.TextJoinNotSum, "E11b", "expected " + $ty1 + ", found " + $ty2, "'$a + $b' joins the two as text - '$' makes text, and '+' between text joins it", "add the numbers themselves: 'a + b' (or '$(a + b)' where text is wanted)") }
 fn TextPlusChars(ty String&, x String&) r.Msg { return r.Msg(Diag.TextPlusChars, "E11b", "'+' joins text, and this is " + $ty + ", characters still being written", "", "make it a String first - 'String(" + $x + ")' - or build the text in a StringBuilder") }
 fn TupleNotAValue() r.Msg { return r.Msg(Diag.TupleNotAValue, "D8c", "several results are not one value", "", "destructure them ('a, b := f()'), or pass them as all of a call's arguments") }
 fn LiteralExprNoValue() r.Msg { return r.Msg(Diag.LiteralExprNoValue, "E4a", "this literal expression has no value", "no integer type holds it, from I128's least to U128's greatest") }
@@ -1742,7 +1788,7 @@ fn AsNothing(text String&) r.Msg { return r.Msg(Diag.AsNothing, "E32", "case " +
 fn IsAsNotEnum(ty String&) r.Msg { return r.Msg(Diag.IsAsNotEnum, "E32", "'as' asks for an enum value's payload, and this is " + $ty) }
 fn SliceNeedsLen(ty String&) r.Msg { return r.Msg(Diag.SliceNeedsLen, "E31", "a slice with no end runs to Len(), and " + $ty + " has none") }
 fn AtUndeclared(ty String&) r.Msg { return r.Msg(Diag.AtUndeclared, "E31", $ty + " declares SetAt but not At, which reading x[i] calls") }
-fn SetatUndeclared(ty String&) r.Msg { return r.Msg(Diag.SetatUndeclared, "E31", $ty + " declares At but not SetAt, which x[i] = v calls") }
+fn SetatUndeclared(ty String&) r.Msg { return r.Msg(Diag.SetatUndeclared, "E31", $ty + " has no 'm[k] = v'" if ty.StartsWith("Map<") else $ty + " declares At but not SetAt, which x[i] = v calls", "a Map is written by its methods" if ty.StartsWith("Map<") else "", "write 'm.Put(k, v)', or 'm.Update(k, start, fn(old V) V { ... })' to change an entry; reading is 'try m.Get(k)'" if ty.StartsWith("Map<") else "") }
 fn SetatIndexCount(ty String&, have I64, n I64) r.Msg { return r.Msg(Diag.SetatIndexCount, "E31e", $ty + "'s SetAt takes " + $have + (" index" if have == 1 else " indexes") + ", " + $n + " written", "a store into x[i, j], or through it, gives SetAt every index written, then the value", "write one index per parameter, or declare 'SetAt(i ...I64, v E)'") }
 fn WriteThroughAtNoSetat(ty String&) r.Msg { return r.Msg(Diag.WriteThroughAtNoSetat, "E31", "this writes through x[i] on " + $ty + ", which declares At but not SetAt", "the copy At gives back is never written back", "declare SetAt") }
 fn WriteThroughAtBuilds() r.Msg { return r.Msg(Diag.WriteThroughAtBuilds, "E31, O17", "x[i] gives a copy, and the call can build into what it holds", "it builds where the copy is", "hold the elements by reference, or take it in place ('x.RefMut(i)')") }

@@ -4532,17 +4532,12 @@ fn (s mut Scoper&) run() {
         for l in b!.Params {
             r := s.P.T.Repr(b!.Locals[I64(l)].Ty)
             if s.isRef(r) or s.P.T.KindOf(r) != types.Kind.Array or s.P.T.Length(r) != types.TypeId(0): continue
-            copied := w.Assigned.Has(I64(l)) or w.Written.Has(I64(l))
-            for k in range w.Borrowed.Len() {
-                if w.Borrowed[k] != I64(l): continue
-                bt := w.BorrowedTy[k]
-                if bt == types.TypeId(0) or (s.P.T.PermOf(s.P.T.Repr(bt)) & types.Writable) != 0: copied = true
-            }
-            if copied: s.copied.Put(I64(l), true)
+            if s.paramWritten(w, I64(l)): s.copied.Put(I64(l), true)
         }
     }
     s.verEntry()
     s.blocks.Push(typed.BlockId(0))
+    s.paramsReturned(b!)
     s.stmts(b!.Root!.Stmts)
     s.landHeld()
     try s.blocks.Pop() catch { }
@@ -4554,6 +4549,44 @@ fn (s mut Scoper&) runArrayParam(b typed.Body&) Bool {
     for l in b.Params {
         r := s.P.T.Repr(b.Locals[I64(l)].Ty)
         if not s.isRef(r) and s.P.T.KindOf(r) == types.Kind.Array and s.P.T.Length(r) == types.TypeId(0): return true
+    }
+    return false
+}
+
+# O26a for a parameter: a by-value parameter the body hands back (`fn f(c C) C { c.v.Push(x); return c }`), or that
+# flows into what it hands back, lives where the result goes, so what the body grows it by - a Vec's growth, a field
+# given a new value - is built there; in the frame, the return handed back storage the frame's closing gave back. One
+# handed back only whole, by value, keeps its slot in the frame where nothing names it past the body (Plan.RetFrame,
+# lowering's retFrame, as a returned local's: no copy at entry); any other has its copy made there as the body is
+# entered (R3's entry copy)
+fn (s mut Scoper&) paramsReturned(b typed.Body&) {
+    if b.Root is null or b.Gen or s.genBody(s.Id): return
+    rt := s.resultTerm(0)
+    if not rt.Runs() or isBlockTerm(rt): return
+    for l in b.Params {
+        i := I64(l)
+        ty := b.Locals[i].Ty
+        if s.paramLift(i) != Term.None or not s.paramOwn(i) or not (s.holds(ty) or s.ownsStorage(ty)): continue
+        s.flowStart(l, 0)
+        s.flCaps = false
+        s.flowRun(b.Root!.Stmts, 0)
+        s.flCaps = true
+        if not flHas(s.flDirect, i) and not flHas(s.fl, i): continue
+        s.stors[i] = rt
+        s.plan.Stored[i] = s.scopeOf(rt)
+        s.plan.RetFrame[i] = flHas(s.flDirect, i) and not flHas(s.flOther, i) and not s.arenaValue(ty)
+        s.buildsInto(rt, b.Locals[i].Sp, b.File, b.Locals[i].Sp)
+    }
+    s.flMode = 0
+}
+
+# whether the body writes parameter l's own storage: assigned, stored into, or borrowed writably (a method's receiver)
+fn (s mut Scoper&) paramWritten(w walked&, l I64) Bool {
+    if w.Assigned.Has(l) or w.Written.Has(l): return true
+    for k in range w.Borrowed.Len() {
+        if w.Borrowed[k] != l: continue
+        bt := w.BorrowedTy[k]
+        if bt == types.TypeId(0) or (s.P.T.PermOf(s.P.T.Repr(bt)) & types.Writable) != 0: return true
     }
     return false
 }
