@@ -44956,3 +44956,21 @@ sending the reader to `$v`; `x I64 = $a + $b` says the two are joined as text. A
 `olang://agent-card` print docs/agent-card.md, embedded in the compiler; `olang doc std/os` names a std module. Not done:
 a warning for `"hi $x"` (legal code never warns), and reporting more than one parse error. Regression: checks'
 `agent_*` cases and the `agentdiag` scenario; mcp.olang's scripted session.
+
+## 2026-12-14: a return handing a constructor's instance back as a view makes no store at its site (O8f, D9h; a bug, found in the Odysx mesh)
+
+`n = After(n, t)` in a loop, `After` ending in `return N(t, 1)` for a parameter `t String&`, crashed in
+`__olang_region_settle_in` on the second turn; `m = N.Wrap(xs[1])` crashed once. The two decisions about the return's
+value disagreed again (as `d9hwalkctorfree`'s did, 2026-12-13). Early freeing (`walker.stmt`'s return, gap 17's
+`retCtorOf`) took the instance as copied where the result goes, so `viewCtor` made a store for its text leaf at the
+call's site and the plan a part region there, settled by that text. Lowering's `retView` hands the same value back as
+it is - a view of the arguments, check's ViewResults, its callers copying it where they keep it - so nothing was built
+in the region: the settle read the word before the caller's text (scope storage, no region header) as a region. Here
+the lowering's decision is the one kept: copying at the return as well would copy every such value twice, and the
+callers' copies are the stores. `Free.RetViewCall` runs lowering's walk (`viewWalk`'s eligible parameters,
+`resultViews`' locals) and a return it hands back as a view makes no store at the site; its leaves stay sole (the
+callers' stores decide them). Checks' `retviewloop` (the report's shape, held flat over 300000 turns), `retviewexit`
+(a loop left at a return and a break) and `retviewshapes` (through another function, a slice, both arms of a
+conditional or a match, a nested instance, a Vec beside the text, a local handed back); the old compiler stops in the
+first two. A run traced in gdb (every `__olang_region_or` given storage whose header word is a region or null) finds
+no bad read after the fix where it found one per crash before.
