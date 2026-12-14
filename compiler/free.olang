@@ -3132,7 +3132,10 @@ fn (w mut walker&) stmt(st typed.Stmt&) {
                 # (handed back as that local would be, `s := S(m); return s`: its leaves' values - readOf)
                 if rc is not null {
                     o = w.F.unowned(o)
-                    w.viewCtor(w.F.leaves(x.Type()), rc, x, st.Span())
+                    # (but one handed back as a view of this body's arguments - lowering's retView, `return N(t, 1)` for a
+                    # parameter t - is copied by its callers alone, where they keep it: nothing is built for its leaves at
+                    # the site, no store made there - a region made for one would be settled by storage it never held)
+                    if not w.F.RetViewCall(w.Id, x, rc): w.viewCtor(w.F.leaves(x.Type()), rc, x, st.Span())
                     for lf in w.F.leaves(x.Type()): addTo(o, orig(OPl, lf.PlaceId))
                 }
                 if not w.Final: w.result(o)
@@ -3982,6 +3985,39 @@ fn (w mut walker&) retCtorOf(st typed.Stmt&, x typed.Expr&) typed.Call?& {
     vs := f.viewsOf(b2)
     if vs == 0 or (vs & typed.ViewOther) != 0 or typed.ViewsMoved(c0, vs) or f.freshCtor(c0, b2, w.Id): return null
     return c0
+}
+
+# D9h: whether a return of body b handing back x hands back call c, x's own or one inside it, as it is - a view of what
+# the body's arguments reach, never copied at its site (lower.retView, markViews: its retReads). The same walk as
+# lowering's (lower.viewWalk, resultViews' locals), so that what early freeing makes for a return's value at the site
+# is what lowering builds there
+fn (f mut Free&) RetViewCall(b I64, x typed.Expr&, c typed.Call&) Bool {
+    if f.viewsOf(b) <= 0: return false
+    body :~ f.Bodies[b]
+    t :~ f.T()
+    res := t.Result(body.Ty)
+    if t.IsRef(res) or not typed.HoldsOwned(t, res): return false
+    m I64 = 0
+    for k in range body.Params.Len().Min(typed.ViewBits) {
+        key := pair.Pair(body.File, I64(body.Local(body.Params[k]).Sp.Start))
+        if not f.P.L.ParamWritten.Has(key): m |= I64(1) << k
+    }
+    fr :~ f
+    held Map<I64, I64>
+    u := typed.LocalUses.Uses(t, body)
+    w := typed.ViewWalk(t, body, m, fn(id typed.BodyId) I64 { return fr.viewsOf(I64(id)) }
+                        fn(id typed.LocalId) I64 { return try held.Get(I64(id)) catch default I64(-1) })
+    w.Settle(u, typed.StillParams(t, body, u), held)
+    # (only where check recorded the views of every local so held - lowering keeps every copy otherwise)
+    views := f.viewsOf(b)
+    for i in range body.Locals.Len() {
+        bits := try held.Get(i) catch { continue }
+        if (views & bits) != bits {
+            held.Clear()
+            break
+        }
+    }
+    return w.Roots(x) > 0 and w.CallRoots(c) > 0
 }
 
 # the site of call c0 where it is a constructor viewing what it is given whose instance is copied into struct place p

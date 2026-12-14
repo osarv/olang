@@ -1,0 +1,67 @@
+# check: run
+# O8f, D9h (retviewloop): instances handed back as views of a function's arguments, kept by a local given one each
+# turn - through a function handing back another's view, a slice, both arms of a conditional or a match, an instance
+# holding another, one holding a Vec beside its text, a local handed back
+import "std/os"
+
+type N struct(textIn String, atIn I64) {
+    text String = textIn
+    at I64 = atIn
+}
+
+fn After(held N&, t String&) N { return N(t, held.at + 1) }
+
+fn Through(h N&, t String&) N { return After(h, t) }
+
+fn Head(held N&, t String&) N { return N(t[0:1], held.at + 1) }
+
+fn Pick(held N&, t String&, c Bool) N { return N(t, 1) if c else N(held.text, 2) }
+
+fn Matched(held N&, t String&) N {
+    return match held.at {
+        case 0: N(t, 1)
+        case _: N(held.text, 0)
+    }
+}
+
+fn Local(held N&, t String&) N {
+    x := N(t, held.at + 1)
+    return x
+}
+
+type M struct(innerIn N, tagIn String) {
+    inner N = innerIn
+    tag String = tagIn
+}
+
+fn Step(m M&, t String&) M { return M(N(t, m.inner.at + 1), m.inner.text) }
+
+type R struct(nameIn String, itemsIn Vec<String>) {
+    name String = nameIn
+    items Vec<String> = itemsIn
+}
+
+fn Renamed(r R&, t String&) R { return R(t, r.items) }
+
+fn main() {
+    ws := Vec<String>()
+    for i in range 8: ws.Push($"word" + $i)
+    a, b, c, d, e, f := N("", 0), N("", 0), N("", 0), N("", 0), N("", 0), N("", 0)
+    nm M = M(N("", 0), "")
+    r R = R("", Vec<String>())
+    r.items.Push("x")
+    for i in range ws.Len() {
+        a = Through(a, ws[i])
+        b = Head(b, ws[i])
+        c = Pick(c, ws[i], i % 2 == 0)
+        d = Matched(d, ws[i])
+        e = Local(e, ws[i])
+        nm = Step(nm, ws[i])
+        r = Renamed(r, ws[i])
+        f = Through(f, ["p", "q"][i % 2])
+    }
+    if a.text != "word7" or a.at != 8 or b.text != "w" or b.at != 8: os.Exit(1)
+    if c.text != "word6" or c.at != 2 or d.text != "word6" or d.at != 0: os.Exit(2)
+    if e.text != "word7" or nm.inner.text != "word7" or nm.tag != "word6" or nm.inner.at != 8: os.Exit(3)
+    if r.name != "word7" or r.items.Len() != 1 or r.items[0] != "x" or f.text != "q": os.Exit(4)
+}
