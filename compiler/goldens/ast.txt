@@ -2191,7 +2191,7 @@ de7aedc8bf904e88 ef1c70cbd07110ce checks/cases/x2result.olang
 be8ad4d232250c0f 27a643a2486a0b88 checks/cases/zeroeffect.olang
 ac0cb24df228eac5 f61d05370fb77327 checks/cases/zerofails.olang
 94ae6b408242df2d edd6508fd3a5c47c checks/cases/zeroshared.olang
-29acb1f1f73ecc47 48dcbb253ff17645 checks/checks.olang
+171699339a5581e5 70cc3ce039575a29 checks/checks.olang
 3636f5eb375a6811 bcb9314b919c0940 checks/fixtures/agree/agree.olang
 403c0d2e6952d5d4 75dbd629a7691d6a checks/fixtures/agree/bfrand.olang
 7a26040b03756cbb fa82568af3784ac0 checks/fixtures/agree/math.olang
@@ -2670,7 +2670,7 @@ bdc696a7ce5512cf cea0f283cdc00ab9 compiler/olang.olang
 c994e737dcb487f7 ff7ee9dcb20ad303 compiler/records.olang
 a862dd715a1b1739 452e27b9ae6dd79b compiler/runtime.olang
 2511dd84a1c09780 1ce6031eaa59f5c2 compiler/scan.olang
-40876da46cac3a55 4564f6eb308a382b compiler/scope.olang
+f2fa39246129513c 54d15da1930954fc compiler/scope.olang
 cb88057ecfc26264 b9232a110ddeae9b compiler/session.olang
 5a240fe6da4da6db e84af040edacca63 compiler/source.olang
 9bee4e94ca053127 837a4be40276ab63 compiler/spin.olang

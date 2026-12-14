@@ -1,0 +1,9 @@
+# retplace's types, a module of their own: a function making a type its module declares is that type's builder (D19a)
+type F struct() {
+    Name String = ""
+    Kids Vec<I64> = Vec<I64>()
+}
+
+type L struct() {
+    Fs Vec<F> = Vec<F>()
+}
