@@ -34,6 +34,8 @@ Expected Array<String&> = Array<String&>[
     "std/net.olang: names are resolved through the C library, numbers read as they are - a struct of pointers to C (B3e)"
     # B3e, X17: the session is dialed through net's getaddrinfo, handed a struct holding pointers the interpreter cannot pass to C
     "std/tls.olang: a session to a server whose certificate is trusted and names the host carries bytes both ways - a struct of pointers to C (B3e)"
+    # X13: JNI's functions are reached through the JNIEnv's table of C function pointers, which only C's code stands behind
+    "std/jni.olang: a range below 0 is refused before Java is asked, and nothing copied reads as empty - a C function the interpreter cannot find in this process (X13a)"
     # a file with a test skipped runs its others named by words, which its test binary sees as its arguments too
     "std/os.olang: Args gives the program's own name first - the words naming the tests to run are arguments (B7a)"
     # what a program measures of its own process is the interpreting compiler's there (O8b, O8d: the built runtime's pool)
