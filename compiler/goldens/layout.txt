@@ -3803,7 +3803,7 @@ std/http:Response	40 8	%"std/http:Response"	{ i32, { i64, ptr }, { i64, ptr } }	
 std/http:Response&	8 8	ptr	-	-
 std/io:Error	4 4	i32	-	-
 std/io:Lines&	8 8	ptr	-	-
-std/os:FileInfo	24 8	%"std/os:FileInfo"	{ i32, i64, i64 }	fields 0,8,16
+std/os:FileInfo	56 8	%"std/os:FileInfo"	{ i32, i64, i64, i64, i64, i64, i1 }	fields 0,8,16,24,32,40,48
 std/os:FileKind	4 4	i32	-	-
 std/os:Error	4 4	i32	-	-
 std/os:Output	40 8	%"std/os:Output"	{ i32, { i64, ptr }, { i64, ptr } }	fields 0,8,24

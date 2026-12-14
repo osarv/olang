@@ -1990,6 +1990,10 @@
 | ok - io.Reader reads a File, taken by reference
 | ok - io.Lines follows a file another descriptor is still writing
 | ok - Stat gives the kind, the size, and the modification time to the nanosecond
+| ok - Stat gives the permission bits, the owner and the group, as the system's stat program prints them
+| ok - Stat follows a symbolic link and Lstat does not
+| ok - Stat shows a change of owner and group where this user may make one
+| ok - Stat on Windows says what it does not know
 | ok - MkDir and MkDirAll make directories
 | ok - ReadDir, Rename and Remove
 | ok - Link gives a file a second name, and fails where the name is taken
