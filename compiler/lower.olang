@@ -7341,7 +7341,7 @@ fn (ln mut lowering&) viewCand(u typed.LocalUses&, i I64) Bool {
     l := ln.B.Locals[i]
     k := l.Kind
     if k != typed.LocalKind.Var and k != typed.LocalKind.Hidden and k != typed.LocalKind.Held and k != typed.LocalKind.Binding: return false
-    if l.Unset or ln.escapes(u, i) or u.Ret[i] or u.WrOther[i] or u.Whole[i] or not ln.lendsKeep(u, i): return false
+    if l.Unset or ln.escapes(u, i) or u.Ret[i] or u.WrOther[i] or u.Whole[i] or u.StoredAs[i] or not ln.lendsKeep(u, i): return false
     for k2 in range u.StoreAt.Len() {
         if u.StoreAt[k2] == i: return false
     }
@@ -7352,7 +7352,7 @@ fn (ln mut lowering&) viewCand(u typed.LocalUses&, i I64) Bool {
 
 # why local i holds no views (OLANG_VIEWDUMP)
 fn (ln mut lowering&) whyNot(u typed.LocalUses&, i I64) String {
-    return $(" escapes" + $ln.escWhy(u, i) if ln.escapes(u, i) else "") + $(" returned" if u.Ret[i] else "") + $(" written" if u.WrOther[i] else "") + $(" assigned" if u.Whole[i] else "") + $(" lent" if not ln.lendsKeep(u, i) else "")
+    return $(" escapes" + $ln.escWhy(u, i) if ln.escapes(u, i) else "") + $(" stored as it is" if u.StoredAs[i] else "") + $(" returned" if u.Ret[i] else "") + $(" written" if u.WrOther[i] else "") + $(" assigned" if u.Whole[i] else "") + $(" lent" if not ln.lendsKeep(u, i) else "")
 }
 
 # whether every writable lend of local i whole goes to a body keeping its parts as they are (a walk's Next, which

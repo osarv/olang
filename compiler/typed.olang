@@ -950,6 +950,9 @@ type LocalUses struct(T types.Table&, B Body&) {
     RetView Vec<Bool>
     RetRefs Vec<Bool>
     RetWhole Vec<Bool>      # Ret but a reference read out of a part of it
+    # a held local whose read is the value a store puts in a place (check.writeBack's `v[i].f = name(t)`): what it holds
+    # taken there as it is, no copy made of it - so never a view of storage that place may outlive (lower.viewCand)
+    StoredAs Vec<Bool>
     # the calls given a local's storage - or, GiveRefs, only the references a value read out of it holds - beyond RefAt
     # and LendAt: a fixed array converted or a part sliced, a local outlasting its task's join given a spawned call, a
     # value holding references given by value, and the calls closed into it from the locals carrying it (Link)
@@ -1008,6 +1011,7 @@ fn LocalUses.Over(t types.Table&, b Body&, root Block?&) LocalUses {
         u.EscRefs.Push(false)
         u.RetView.Push(false)
         u.RetRefs.Push(false)
+        u.StoredAs.Push(false)
         u.RetWhole.Push(false)
     }
     for l in b.Locals { u.declDepth.Push(0 if l.Kind == LocalKind.Param else I64.Max) }
@@ -1411,6 +1415,8 @@ fn (u mut LocalUses&) stmt(st Stmt&) {
         case Stmt.Let(_, l, x) { u.let(l, x) }
         case Stmt.Assign(_, p, x) {
             u.assign(p, x)
+            h := u.heldRead(x)
+            if h >= 0: u.StoredAs[h] = true
             u.expr(x, Ctx.Esc if u.T.IsRef(p.Type()) else Ctx.Store)
         }
         case Stmt.Eval(_, x), Stmt.Reraise(_, x, _) { u.expr(x, Ctx.Op) }
@@ -1570,6 +1576,18 @@ fn (u mut LocalUses&) rootOf(p Lvalue&) I64 {
         case Lvalue.Elem(_, _, e): u.rootOf(e.Base)
         case Lvalue.Payload(_, _, py): u.rootOf(py.Base)
         case Lvalue.Deref(_, _, r): u.refLocal(r)
+        case _: -1
+    }
+}
+
+# the held local (LocalKind.Held) whose whole value x reads, -1 for any other value (StoredAs)
+fn (u LocalUses&) heldRead(x Expr&) I64 {
+    return match x {
+        case Expr.Read(_, _, p, _): match p {
+            case Lvalue.Local(_, _, id): I64(id) if u.B.Local(id).Kind == LocalKind.Held else -1
+            case _: -1
+        }
+        case Expr.Away(_, _, y): u.heldRead(y)
         case _: -1
     }
 }

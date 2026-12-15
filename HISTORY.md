@@ -44985,3 +44985,19 @@ refers to - every turn's copy (a Vec's buffer) kept to the program's end (12 KB 
 what is handed back, no obligation is recorded, and the caller's call lands in its own block, let go with its turn.
 Checks' `retplace` (a struct with a Vec read through a parameter, as a temporary and a local, 100,000 calls under 8 MB;
 the old compiler stops out of memory), with `retplacelt` its types; built, -free late, -sanitize and the evaluator agree.
+
+## 2026-12-15: a view call's value stored through an element's write-back is copied (D9h; found by Votum after O8f)
+
+`ns[i].Name = name(t)`, where `name` hands back a view of what it is given (`return t.Text`, D9h: its callers copy),
+left the stored text naming `t`'s storage: check.writeBack holds a store's value in a held local (evaluation order:
+the value before the element is taken in place, E31b), the store takes that local's value as it is, and lowering's
+viewLocals judged the held local one that may hold views in place of the copy - nothing recorded the store. When `t`
+was let go at the end of its turn the element's text was storage given back; later texts were built over it (Votum's
+formula reader read every name as `)` or `e`). O8f's `copiedPlace` (2026-12-14) only exposed it: before, Votum's
+`tokAt` result was kept in the parser's scope by its obligation, so `t` outlived the stored view by accident.
+`typed.LocalUses.StoredAs` now marks a held local whose read a store takes as it is, and `viewCand` keeps such a local
+from holding views, so the view call copies where its result goes. Checks' `writebackview` (200 stores through
+`ns[i]`, the plain and the conditional-in-the-callee forms; the old compiler read 3 of 200 names back right, -sanitize
+and the evaluator stopped); built, -free late, -sanitize and the evaluator agree. Left open: the store's value a
+conditional of such calls (`ns[i].Name = name(t) if c else other(t)`) - the held local is no candidate now, but the
+scope pass builds the calls' copies in the held local's block (not fresh, so not built where its one use puts it).

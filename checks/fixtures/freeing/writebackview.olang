@@ -1,0 +1,42 @@
+import "std/io"
+
+# a store into an element's field, `ns[i].Name = name(t)`, takes the value of a call handing back a view of what it is
+# given (D9h) through the held local the write-back makes (check.writeBack): the store keeps it as it is, so the view is
+# copied - never left naming t's text, let go with t at the end of its turn (the names read back as later ones)
+N I64 = 1000
+
+type Tok struct(Kind I64, Text String) {
+    Kind
+    Text
+}
+
+type Node struct() {
+    Name String = ""
+}
+
+fn name(t Tok&) String { return t.Text }
+
+fn nameOr(k I64, t Tok&) String {
+    if k != 0: return String(t.Text)
+    return t.Text + "."
+}
+
+fn add(ns mut Vec<Node>&, i I64) {
+    t := Tok(1, "word" + $i)
+    ns.Push(Node())
+    if i % 2 == 0 {
+        ns[ns.Len() - 1].Name = name(t)
+    } else {
+        ns[ns.Len() - 1].Name = nameOr(i, t)
+    }
+}
+
+fn main() {
+    ns :~ Vec<Node>()
+    for i in range N: add(ns, i)
+    same :~ 0
+    for i in range N {
+        if ns[i].Name == "word" + $i or ns[i].Name == "word" + $i + ".": same ~ same + 1
+    }
+    io.PutLn($same + " " + ns[N - 1].Name)!
+}
