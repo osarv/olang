@@ -2191,7 +2191,7 @@ de7aedc8bf904e88 662badc9c4b34dab checks/cases/x2result.olang
 be8ad4d232250c0f d9e5a463d0b6875d checks/cases/zeroeffect.olang
 ac0cb24df228eac5 494276e48e18f7fa checks/cases/zerofails.olang
 94ae6b408242df2d 30ea45a10a2424d8 checks/cases/zeroshared.olang
-86474ff65d972908 1b46e75ef3d4d2f9 checks/checks.olang
+f59219d0e29bacf9 ba349c7f29266db6 checks/checks.olang
 3636f5eb375a6811 737569dbddb4fa8a checks/fixtures/agree/agree.olang
 403c0d2e6952d5d4 efb54136ad6286dc checks/fixtures/agree/bfrand.olang
 7a26040b03756cbb 11ac830c3b4509ca checks/fixtures/agree/math.olang
@@ -2424,6 +2424,7 @@ c3ad44b6663d515e 22c912e473e0d910 checks/fixtures/freeing/walkcopy.olang
 2c6548643beb8349 e9c3369786158b0c checks/fixtures/freeing/walkref.olang
 17071c5d36fc6b6d 000f1747e537d55e checks/fixtures/freeing/widenlocal.olang
 6c9ea3df3be8e077 6b2575c6ade305ea checks/fixtures/freeing/writeback.olang
+012fd2545c2920d9 fafe0b0ba69cc576 checks/fixtures/freeing/writebackcond.olang
 cb16d26a812981f0 ad23d576f742d2fe checks/fixtures/freeing/writebackview.olang
 6bde66a6f0ea6c17 847436f5187cffe4 checks/fixtures/freeing/zerofill.olang
 2a72b778d2934116 5468b4eb4a57057f checks/fixtures/generators/exits.olang
@@ -2673,7 +2674,7 @@ bdc696a7ce5512cf 7d1c01e6268cfb9c compiler/olang.olang
 c994e737dcb487f7 4742d8fc08fb1087 compiler/records.olang
 a862dd715a1b1739 906ebe88f2c6daea compiler/runtime.olang
 2511dd84a1c09780 a2670faf0064a349 compiler/scan.olang
-f2fa39246129513c e8fd4cf7f7763dcf compiler/scope.olang
+4e28c7ff04e448cc f128b373116705d9 compiler/scope.olang
 cb88057ecfc26264 f689c5281fdd6251 compiler/session.olang
 5a240fe6da4da6db 59f0b23b4d247b37 compiler/source.olang
 9bee4e94ca053127 882c3c1eac35e714 compiler/spin.olang
