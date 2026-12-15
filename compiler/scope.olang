@@ -3927,6 +3927,37 @@ fn (s mut Scoper&) ownsStorage(t types.TypeId) Bool { return s.arenaValue(t) or 
 # whether x is a call giving an array value, built in its result scope (T7b) - where the value goes
 fn (s mut Scoper&) arenaCall(x typed.Expr?&) Bool { return x is not null and s.arenaValue(x.Type()) and typed.Call.Of(s.unAway(x)) is not null }
 
+# whether x is a conditional or value match choosing among calls giving array values, new values and constants, one call
+# at least (`name(t) if c else other(t)`): each call's value built where the choice's goes, as arenaCall's (heldOwn)
+fn (s mut Scoper&) arenaChoice(x typed.Expr?&) Bool {
+    if x is null or not s.arenaValue(x.Type()): return false
+    return match s.unAway(x) {
+        case typed.Expr.Cond(_, _, c): s.choiceArm(c.A) and s.choiceArm(c.B) and (s.choiceCall(c.A) or s.choiceCall(c.B))
+        case typed.Expr.Match(_, _, m): s.matchArenaChoice(m)
+        case _: false
+    }
+}
+
+# a choice's value arenaChoice takes: a call giving an array value, a nested such choice, new storage or a constant
+fn (s mut Scoper&) choiceArm(x typed.Expr?&) Bool { return s.arenaCall(x) or s.arenaChoice(x) or s.newOrConst(x) }
+
+fn (s mut Scoper&) choiceCall(x typed.Expr?&) Bool { return s.arenaCall(x) or s.arenaChoice(x) }
+
+fn (s mut Scoper&) matchArenaChoice(m typed.Match&) Bool {
+    if not m.IsValue: return false
+    anyCall := false
+    for a in m.Arms {
+        if a.Value is null: continue
+        if not s.choiceArm(a.Value!): return false
+        if s.choiceCall(a.Value!): anyCall = true
+    }
+    if m.NoMatch is not null and m.NoMatch!.Value is not null {
+        if not s.choiceArm(m.NoMatch!.Value): return false
+        if s.choiceCall(m.NoMatch!.Value): anyCall = true
+    }
+    return anyCall
+}
+
 fn (s mut Scoper&) isRef(t types.TypeId) Bool { return s.P.T.KindOf(t) == types.Kind.Ref }
 
 fn (s mut Scoper&) isFunc(t types.TypeId) Bool { return s.P.T.KindOf(t) == types.Kind.Func }
@@ -8058,7 +8089,7 @@ fn (s mut Scoper&) letBody(sp source.Span, l typed.LocalId, x typed.Expr?&) {
     }
     # (QCE: a held value owning storage and holding no reference - E31b's text stored into x[i].n - is built where its
     # use puts it too: in the block it is held in, a loop's turn, the element would name storage freed with the turn)
-    heldOwn := loc.Kind == typed.LocalKind.Held and s.ownsStorage(t) and (s.isFresh(x) or s.arenaCall(x))
+    heldOwn := loc.Kind == typed.LocalKind.Held and s.ownsStorage(t) and (s.isFresh(x) or s.arenaCall(x) or s.arenaChoice(x))
     if not s.holds(t) and not heldOwn {
         s.val(x, Term.None)
         return
