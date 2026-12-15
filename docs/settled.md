@@ -344,6 +344,8 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   reference parameter; lower.heldSrc, heldRefCall) - not copied per loop turn (2026-11-27, wt-condcopy, condviewloop).
   A value result is never handed back as a view of what a `mut` reference names (2026-11-24, wt-vecclear: `taken := a.Outs`
   then `a.Outs.Clear()` returned a view whose elements Clear had ended - typed.ViewWalk.refRoots).
+  A held local whose value a store takes as it is (the write-back's `v[i].f = name(t)`, E31b) never holds a view in
+  place of the copy (typed.LocalUses.StoredAs, 2026-12-15, writebackview).
   A view is handed back only where nothing changes it before the caller copies: a body with deferred code or a
   destructor to run hands back none (`typed.NothingAfter`, check's settleViews), and a local handed back holding views
   (a constructor's field too) views only by-value parameters holding no reference that the body never writes
