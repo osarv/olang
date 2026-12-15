@@ -346,6 +346,8 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   then `a.Outs.Clear()` returned a view whose elements Clear had ended - typed.ViewWalk.refRoots).
   A held local whose value a store takes as it is (the write-back's `v[i].f = name(t)`, E31b) never holds a view in
   place of the copy (typed.LocalUses.StoredAs, 2026-12-15, writebackview).
+  A held value that is a choice among calls giving text or arrays (`name(t) if c else other(t)`, a value match, with
+  new or constant arms) is built where its one use puts it, each call's value there (scope.arenaChoice, writebackcond).
   A view is handed back only where nothing changes it before the caller copies: a body with deferred code or a
   destructor to run hands back none (`typed.NothingAfter`, check's settleViews), and a local handed back holding views
   (a constructor's field too) views only by-value parameters holding no reference that the body never writes

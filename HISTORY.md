@@ -45001,3 +45001,22 @@ from holding views, so the view call copies where its result goes. Checks' `writ
 and the evaluator stopped); built, -free late, -sanitize and the evaluator agree. Left open: the store's value a
 conditional of such calls (`ns[i].Name = name(t) if c else other(t)`) - the held local is no candidate now, but the
 scope pass builds the calls' copies in the held local's block (not fresh, so not built where its one use puts it).
+
+## 2026-12-15: a choice among view calls stored through an element's write-back is built where the store puts it (QCE; writebackcond)
+
+The gap the entry above left. `ns[i].Name = name(t) if c else other(t)` - each arm a call handing back a view (D9h) -
+still left the element's text naming storage given back: 36 of 200 names read back right, `-sanitize` and the evaluator
+stopped. The held local was no view candidate any more, so each call's result was copied - but the scope pass placed
+those copies in the held local's block. A held local owning storage is built where its one use puts it only when its
+value is fresh or a call giving an array value (`heldOwn`, scope.olang: `isFresh` or `arenaCall`); a conditional of
+calls that do not build (a view's copy is made by the caller) is neither, so the pass judged it like any other value,
+built in the block it is in - for the write-back, an arm of the `if` or a loop's turn, closed before the element is
+read again. `scope.arenaChoice` now counts a conditional or value match choosing among such calls, nested choices, new
+values and constants (one call at least) as `arenaCall` counts one call: the held value is kept for its use, and `val`'s
+conditional already gives each arm the choice's destination (`choiceDest`), so each copy is built in the element's
+place. No change to lowering or the free pass. Checks' `writebackcond` (freeing): two-call conditionals, a call beside
+a new or constant arm, a nested conditional, a value match, and the `r :~ v.RefMut(j); r.f = ...` form; built, `-free
+late`, `-sanitize` and the evaluator give `200 word199.`. Left open: `-memory -check` reports the store
+(`writebackview`'s too) as keeping what it lets go of until the Vec closes - the free pass reads a view call's value as
+storage it was given (`'name' returns storage it was given`), not as the copy lowering makes; safe, a freeing gap.
+
