@@ -5,22 +5,22 @@ votum 1
 
 # P1 hidden second owner (cases/c02, c09, c10, c13): an existing value into an owning field, not contained, "passes"
 function compiler/ownership.Classify
-  params.s.Place equals "field" and params.s.Source equals "other" and params.s.Site is at least 0 and not params.s.Contained implies result equals "owner"
-  params.s.Place equals "element" and params.s.Source equals "live" and params.s.Site is at least 0 and not params.s.Contained implies result equals "lent"
-  params.s.Place equals "global" and params.s.Source equals "live" and params.s.Site is at least 0 and not params.s.Contained implies not (result equals "second")
+  params.s.Slot equals "field" and params.s.Source equals "other" and params.s.Site is at least 0 and not params.s.Contained implies result equals "owner"
+  params.s.Slot equals "element" and params.s.Source equals "live" and params.s.Site is at least 0 and not params.s.Contained implies result equals "lent"
+  params.s.Slot equals "global" and params.s.Source equals "live" and params.s.Site is at least 0 and not params.s.Contained implies not (result equals "second")
 # P2 ownership cycle by moving an ancestor into its own subtree (cases/c04)
-  params.s.Place equals "field" and params.s.Source equals "moved" and params.s.Site is at least 0 and params.s.Reaches and params.s.SrcRoot equals 3 and params.s.DestRoot equals 3 implies result equals "owner"
-  params.s.Place equals "field" and params.s.Source equals "moved" and params.s.Site is at least 0 and params.s.Reaches and params.s.SrcRoot equals -1 implies not (result equals "ancestor")
+  params.s.Slot equals "field" and params.s.Source equals "moved" and params.s.Site is at least 0 and params.s.Reaches and params.s.SrcRoot equals 3 and params.s.DestRoot equals 3 implies result equals "owner"
+  params.s.Slot equals "field" and params.s.Source equals "moved" and params.s.Site is at least 0 and params.s.Reaches and params.s.SrcRoot equals -1 implies not (result equals "ancestor")
 # P3 reachable only through a weak link (cases/c05, c06)
-  params.s.Place equals "weak" and params.s.Source equals "moved" and params.s.Site is at least 0 implies result equals "ok"
-  params.s.Place equals "weak" and params.s.Source equals "fresh" and params.s.Site is at least 0 implies not (result equals "weakonly")
+  params.s.Slot equals "weak" and params.s.Source equals "moved" and params.s.Site is at least 0 implies result equals "ok"
+  params.s.Slot equals "weak" and params.s.Source equals "fresh" and params.s.Site is at least 0 implies not (result equals "weakonly")
 # P4 an unclassified store slips through
-  params.s.Place equals "field" and params.s.Source equals "unknown" and params.s.Site is at least 0 implies result equals "owner"
-  params.s.Place equals "weak" and params.s.Source equals "unknown" and params.s.Site is at least 0 implies result equals "ok"
+  params.s.Slot equals "field" and params.s.Source equals "unknown" and params.s.Site is at least 0 implies result equals "owner"
+  params.s.Slot equals "weak" and params.s.Source equals "unknown" and params.s.Site is at least 0 implies result equals "ok"
 # P5 the over-strict twin: a contained lend (cases/c07, c08) and a move between two trees (cases/c12) are reported
-  params.s.Place equals "field" and params.s.Source equals "other" and params.s.Site is at least 0 and params.s.Contained implies result equals "second"
-  params.s.Place equals "field" and params.s.Source equals "moved" and params.s.Site is at least 0 and params.s.Reaches and params.s.SrcRoot equals 1 and params.s.DestRoot equals 2 implies result equals "ancestor"
-  params.s.Place equals "field" and params.s.Source equals "moved" and params.s.Site is at least 0 implies result equals "owner"
+  params.s.Slot equals "field" and params.s.Source equals "other" and params.s.Site is at least 0 and params.s.Contained implies result equals "second"
+  params.s.Slot equals "field" and params.s.Source equals "moved" and params.s.Site is at least 0 and params.s.Reaches and params.s.SrcRoot equals 1 and params.s.DestRoot equals 2 implies result equals "ancestor"
+  params.s.Slot equals "field" and params.s.Source equals "moved" and params.s.Site is at least 0 implies result equals "owner"
 
 # P6 the report drops a row, or reports nothing at all
 function compiler/ownership.Report

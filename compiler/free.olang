@@ -1139,7 +1139,7 @@ fn (f mut Free&) classifyHolders() {
 # may contain its destination - handed to ownership.Report, which decides; one row each goes to the standard error
 fn (f mut Free&) OwnerReport() String {
     t :~ f.T()
-    stores Vec<ownership.Store&>
+    stores Vec<ownership.Store>
     at Vec<store>
     owned Map<String, I64>    # "body/local": the stores of an owner local into owning places
     seen Map<String, I64>
@@ -1197,7 +1197,7 @@ fn (f mut Free&) OwnerReport() String {
     }
     b := StringBuilder()
     d :~ f.P.L.Diags
-    for row in ownership.Report(stores.ToArray()) {
+    for row in ownership.Report(stores) {
         st := at[row.Index]
         where := $d.Locate(st.File, I64(st.Sp.Start)) + ": " + $f.P.T.Canon(f.keyTy[st.PlaceId]) + " holds a " + $f.P.T.Canon(f.valTy[st.PlaceId]) + ": " + $f.textOf(st.File, st.Sp)
         b.Push(ownership.Line(where, row.Verdict) + "\n")

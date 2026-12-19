@@ -61,7 +61,7 @@ fn Classify(s Store&) String {
 fn Reported(verdict String&) Bool { return verdict == "second" or verdict == "ancestor" or verdict == "weakonly" or verdict == "unclear" }
 
 # one Row for every reported store, in order of its index
-fn Report(stores Array<Store&>&) Vec<Row> {
+fn Report(stores Vec<Store>&) Vec<Row> {
     rows Vec<Row>
     for i in range stores.Len() {
         v := Classify(stores[i])
@@ -78,7 +78,7 @@ fn Enabled(env String&) Bool { return env == "1" }
 
 # whether the owning edges form a forest: no instance has two edges into it and no path of edges leads from an instance
 # back to itself
-fn Forest(edges Array<Edge&>&) Bool {
+fn Forest(edges Vec<Edge>&) Bool {
     held Map<I64, I64>
     for i in range edges.Len() {
         if held.Has(edges[i].To): return false
@@ -98,7 +98,7 @@ fn Forest(edges Array<Edge&>&) Bool {
 }
 
 # the number of build errors the report adds: none in the report-only stage, whatever the rows
-fn Errors(rows Array<Row&>&) I64 { return 0 }
+fn Errors(rows Vec<Row>&) I64 { return 0 }
 
 test "a store is classified by the interface's rules" {
     s := Store(0, "field", "fresh", false, -1, -1, false)
@@ -122,20 +122,20 @@ test "a move into the moved value's own tree may close a cycle" {
 }
 
 test "a report lists the reported stores in order and adds no error" {
-    stores := Array<Store&>[Store(5, "field", "fresh", false, -1, -1, false), Store(6, "field", "other", false, -1, -1, false), Store(7, "weak", "moved", false, 1, 2, false)]
+    stores := Vec<Store>[Store(5, "field", "fresh", false, -1, -1, false), Store(6, "field", "other", false, -1, -1, false), Store(7, "weak", "moved", false, 1, 2, false)]
     rows := Report(stores)
     assert rows.Len() == 2
     assert rows[0].Index == 1 and rows[0].Site == 6 and rows[0].Verdict == "second"
     assert rows[1].Index == 2 and rows[1].Verdict == "weakonly"
-    assert Errors(Array<Row&>[]) == 0
+    assert Errors(Vec<Row>()) == 0
     assert Line("a.olang:3:4", "second") == "owners: second a.olang:3:4"
     assert Enabled("1") and not Enabled("") and not Enabled("0")
 }
 
 test "owning edges form a forest only with one owner each and no cycle" {
-    assert Forest(Array<Edge&>[Edge(0, 1), Edge(0, 2), Edge(2, 3)])
-    assert not Forest(Array<Edge&>[Edge(0, 2), Edge(1, 2)])
-    assert not Forest(Array<Edge&>[Edge(0, 1), Edge(1, 2), Edge(2, 0)])
-    assert not Forest(Array<Edge&>[Edge(4, 4)])
-    assert Forest(Array<Edge&>[])
+    assert Forest(Vec<Edge>[Edge(0, 1), Edge(0, 2), Edge(2, 3)])
+    assert not Forest(Vec<Edge>[Edge(0, 2), Edge(1, 2)])
+    assert not Forest(Vec<Edge>[Edge(0, 1), Edge(1, 2), Edge(2, 0)])
+    assert not Forest(Vec<Edge>[Edge(4, 4)])
+    assert Forest(Vec<Edge>[])
 }

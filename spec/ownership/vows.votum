@@ -52,9 +52,9 @@ function compiler/ownership.Owning
 # ---- Known ---------------------------------------------------------------------------------------------------------
 function compiler/ownership.Known
   never fails
-  result equals (PlaceWord(params.s.Place) and SourceWord(params.s.Source) and params.s.Site is at least 0)
+  result equals (PlaceWord(params.s.Slot) and SourceWord(params.s.Source) and params.s.Site is at least 0)
   params.s.Site is below 0 implies not result
-  params.s.Place equals "" implies not result
+  params.s.Slot equals "" implies not result
   params.s.Source equals "" implies not result
   params.s.Source equals "copied" implies not result
 
@@ -86,31 +86,31 @@ function compiler/ownership.Classify
   never fails
   Verdict(result) # always one of the seven words
   # nothing unknown passes (Oscar 2026-12-19: unclear stores are rejected)
-  not (PlaceWord(params.s.Place) and SourceWord(params.s.Source) and params.s.Site is at least 0) implies result equals "unclear"
-  params.s.Source equals "unknown" and not (params.s.Place equals "local") implies result equals "unclear"
+  not (PlaceWord(params.s.Slot) and SourceWord(params.s.Source) and params.s.Site is at least 0) implies result equals "unclear"
+  params.s.Source equals "unknown" and not (params.s.Slot equals "local") implies result equals "unclear"
   # locals are not ownership stores
-  params.s.Place equals "local" and SourceWord(params.s.Source) and params.s.Site is at least 0 implies result equals "ok"
+  params.s.Slot equals "local" and SourceWord(params.s.Source) and params.s.Site is at least 0 implies result equals "ok"
   # R1: an owning place is given a fresh, null or moved value, or the store is reported (or provably lent, R4)
-  result equals "owner" implies OwnPlace(params.s.Place) and Handed(params.s.Source)
-  OwnPlace(params.s.Place) and params.s.Site is at least 0 and not Handed(params.s.Source) and not (result equals "lent") implies Flag(result)
-  OwnPlace(params.s.Place) and params.s.Site is at least 0 and params.s.Source equals "fresh" implies result equals "owner"
-  OwnPlace(params.s.Place) and params.s.Site is at least 0 and params.s.Source equals "null" implies result equals "owner"
+  result equals "owner" implies OwnPlace(params.s.Slot) and Handed(params.s.Source)
+  OwnPlace(params.s.Slot) and params.s.Site is at least 0 and not Handed(params.s.Source) and not (result equals "lent") implies Flag(result)
+  OwnPlace(params.s.Slot) and params.s.Site is at least 0 and params.s.Source equals "fresh" implies result equals "owner"
+  OwnPlace(params.s.Slot) and params.s.Site is at least 0 and params.s.Source equals "null" implies result equals "owner"
   # R2: nothing ends up held only through weak links
-  params.s.Place equals "weak" and params.s.Site is at least 0 and params.s.Source equals "fresh" implies result equals "weakonly"
-  params.s.Place equals "weak" and params.s.Site is at least 0 and params.s.Source equals "moved" implies result equals "weakonly"
-  params.s.Place equals "weak" and params.s.Site is at least 0 and (params.s.Source equals "null" or Existing(params.s.Source)) implies result equals "ok"
-  result equals "ok" implies params.s.Place equals "weak" or params.s.Place equals "local"
-  result equals "weakonly" implies params.s.Place equals "weak" and (params.s.Source equals "fresh" or params.s.Source equals "moved")
+  params.s.Slot equals "weak" and params.s.Site is at least 0 and params.s.Source equals "fresh" implies result equals "weakonly"
+  params.s.Slot equals "weak" and params.s.Site is at least 0 and params.s.Source equals "moved" implies result equals "weakonly"
+  params.s.Slot equals "weak" and params.s.Site is at least 0 and (params.s.Source equals "null" or Existing(params.s.Source)) implies result equals "ok"
+  result equals "ok" implies params.s.Slot equals "weak" or params.s.Slot equals "local"
+  result equals "weakonly" implies params.s.Slot equals "weak" and (params.s.Source equals "fresh" or params.s.Source equals "moved")
   # R3: a move that may land inside its own subtree is reported, and only such a move
-  OwnPlace(params.s.Place) and params.s.Site is at least 0 and params.s.Source equals "moved" and params.s.Reaches and (params.s.SrcRoot equals params.s.DestRoot or params.s.SrcRoot equals -1 or params.s.DestRoot equals -1) implies result equals "ancestor"
-  OwnPlace(params.s.Place) and params.s.Site is at least 0 and params.s.Source equals "moved" and not params.s.Reaches implies result equals "owner"
-  OwnPlace(params.s.Place) and params.s.Site is at least 0 and params.s.Source equals "moved" and params.s.SrcRoot is at least 0 and params.s.DestRoot is at least 0 and not (params.s.SrcRoot equals params.s.DestRoot) implies result equals "owner"
-  result equals "ancestor" implies OwnPlace(params.s.Place) and params.s.Source equals "moved" and params.s.Reaches
+  OwnPlace(params.s.Slot) and params.s.Site is at least 0 and params.s.Source equals "moved" and params.s.Reaches and (params.s.SrcRoot equals params.s.DestRoot or params.s.SrcRoot equals -1 or params.s.DestRoot equals -1) implies result equals "ancestor"
+  OwnPlace(params.s.Slot) and params.s.Site is at least 0 and params.s.Source equals "moved" and not params.s.Reaches implies result equals "owner"
+  OwnPlace(params.s.Slot) and params.s.Site is at least 0 and params.s.Source equals "moved" and params.s.SrcRoot is at least 0 and params.s.DestRoot is at least 0 and not (params.s.SrcRoot equals params.s.DestRoot) implies result equals "owner"
+  result equals "ancestor" implies OwnPlace(params.s.Slot) and params.s.Source equals "moved" and params.s.Reaches
   # R4: lent exactly when the holder is proved inside the source's scope; otherwise a second owner
-  result equals "lent" implies OwnPlace(params.s.Place) and Existing(params.s.Source) and params.s.Contained
-  OwnPlace(params.s.Place) and params.s.Site is at least 0 and Existing(params.s.Source) and params.s.Contained implies result equals "lent"
-  OwnPlace(params.s.Place) and params.s.Site is at least 0 and Existing(params.s.Source) and not params.s.Contained implies result equals "second"
-  result equals "second" implies OwnPlace(params.s.Place) and Existing(params.s.Source) and not params.s.Contained
+  result equals "lent" implies OwnPlace(params.s.Slot) and Existing(params.s.Source) and params.s.Contained
+  OwnPlace(params.s.Slot) and params.s.Site is at least 0 and Existing(params.s.Source) and params.s.Contained implies result equals "lent"
+  OwnPlace(params.s.Slot) and params.s.Site is at least 0 and Existing(params.s.Source) and not params.s.Contained implies result equals "second"
+  result equals "second" implies OwnPlace(params.s.Slot) and Existing(params.s.Source) and not params.s.Contained
   # fields the rules do not read change nothing: Contained only for live/other, the roots and Reaches only for moved
   params.s.Source equals "fresh" or params.s.Source equals "null" implies not (result equals "lent") and not (result equals "second") and not (result equals "ancestor")
 
@@ -130,7 +130,7 @@ function compiler/ownership.Report
   every i from 0 to length of params.stores - 1: not compiler/ownership.Reported(compiler/ownership.Classify(params.stores[i])) implies (no r in result: r.Index equals i)
   length of params.stores equals 0 implies length of result equals 0
   # stores that are all fresh or null into owning places give no row (plain trees and lists are untouched)
-  (every s in params.stores: OwnPlace(s.Place) and (s.Source equals "fresh" or s.Source equals "null") and s.Site is at least 0) implies length of result equals 0
+  (every s in params.stores: OwnPlace(s.Slot) and (s.Source equals "fresh" or s.Source equals "null") and s.Site is at least 0) implies length of result equals 0
 
 # ---- Line: the printed row ------------------------------------------------------------------------------------------
 function compiler/ownership.Line
