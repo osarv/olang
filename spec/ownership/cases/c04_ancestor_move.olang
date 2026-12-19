@@ -1,0 +1,19 @@
+# EXPECT: row "ancestor" at the line marked ANCESTOR. root owns d (root.next.next); moving root into d.next makes an
+# island root -> ... -> d -> root that no scope owns.
+type Node struct(v I64) {
+    v
+    next mut Node?& = null
+}
+
+fn island() I64 {
+    root := Node(1)
+    root.next ~ Node(2)
+    root.next!.next ~ Node(3)
+    d :~ root.next!.next!
+    d.next ~ root # ANCESTOR
+    return d.v
+}
+
+fn main() {
+    Println("ok " + $island())
+}

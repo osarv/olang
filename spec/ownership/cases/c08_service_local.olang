@@ -1,0 +1,23 @@
+# EXPECT: no rows. A service struct built in a function from that function's own local, used, and dropped: the holder
+# lives inside the source's scope, so its reference field is lent.
+type Names struct() {
+    n I64 = 0
+}
+
+type Parser struct(names mut Names&) {
+    names
+}
+
+fn (p mut Parser&) Add() { p.names.n++ }
+
+fn run() I64 {
+    nm := Names()
+    p := Parser(nm)
+    p.Add()
+    p.Add()
+    return nm.n
+}
+
+fn main() {
+    Println("ok " + $run())
+}

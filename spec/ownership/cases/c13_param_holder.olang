@@ -1,0 +1,21 @@
+# EXPECT: row "second" at the line marked SECOND. Inside 'link' nothing proves the holder h lives inside the scope of
+# nm (two parameters, unrelated scopes), so storing nm's existing value into h's owning field is a second-owner store;
+# the caller's local still owns nm.
+type Names struct() {
+    n I64 = 0
+}
+
+type Holder struct() {
+    names mut Names?& = null
+}
+
+fn link(h mut Holder&, nm mut Names&) {
+    h.names ~ nm # SECOND
+}
+
+fn main() {
+    h := Holder()
+    nm := Names()
+    link(h, nm)
+    Println("ok " + $h.names!.n)
+}

@@ -1,0 +1,19 @@
+# EXPECT: row "weakonly" at the line marked WEAKONLY. x's node is handed to a weak place at x's last use, so no owning
+# place holds it afterwards: it would be reachable only through a weak link.
+type Node struct(v I64) {
+    v
+    next mut Node?& = null
+    prev weak mut Node?& = null
+}
+
+fn hold(w mut Node&) {
+    x := Node(7)
+    w.prev ~ x # WEAKONLY
+}
+
+fn main() {
+    w := Node(1)
+    w.next ~ Node(2)
+    hold(w)
+    Println("ok " + $w.next!.v)
+}

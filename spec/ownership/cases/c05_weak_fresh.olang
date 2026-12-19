@@ -1,0 +1,12 @@
+# EXPECT: compile error T2d (a fresh value stored only into a weak place), with and without the report; the report
+# changes nothing about it.
+type Node struct(v I64) {
+    v
+    prev weak mut Node?& = null
+}
+
+fn main() {
+    w := Node(1)
+    w.prev ~ Node(3)
+    Println("ok " + $w.v)
+}

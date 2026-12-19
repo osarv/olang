@@ -1,0 +1,28 @@
+# EXPECT: no rows. Doubly linked list whose back links are weak; every owning store hands over a fresh or handed-over
+# node (nd is stored into one owning place, 'head' or the previous node's 'next'; later stores of nd go to weak places).
+type Node struct(v I64) {
+    v
+    next mut Node?& = null
+    prev weak mut Node?& = null
+}
+
+type DList struct() {
+    head mut Node?& = null
+    tail weak mut Node?& = null
+}
+
+fn (l mut DList&) PushBack(v I64) {
+    nd := Node(v)
+    t :~ l.tail
+    if t is null { l.head ~ nd } else {
+        t.next ~ nd
+        nd.prev ~ t
+    }
+    l.tail ~ nd
+}
+
+fn main() {
+    l := DList()
+    for i in range 5: l.PushBack(i)
+    Println("ok " + $l.head!.v)
+}

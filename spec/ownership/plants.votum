@@ -1,0 +1,42 @@
+votum 1
+# Planted wrong twins: every vow here is FALSE for code that meets interface.votum and vows.votum, so each must come
+# back DISPROVED (with a counterexample). A PROVED here is a finding: the code breaks the interface, or Votum proved
+# something false. An UNKNOWN is a Votum gap to report. Each names the program shape it stands for (cases/).
+
+# P1 hidden second owner (cases/c02, c09, c10, c13): an existing value into an owning field, not contained, "passes"
+function compiler/ownership.Classify
+  params.s.Place equals "field" and params.s.Source equals "other" and params.s.Site is at least 0 and not params.s.Contained implies result equals "owner"
+  params.s.Place equals "element" and params.s.Source equals "live" and params.s.Site is at least 0 and not params.s.Contained implies result equals "lent"
+  params.s.Place equals "global" and params.s.Source equals "live" and params.s.Site is at least 0 and not params.s.Contained implies not (result equals "second")
+# P2 ownership cycle by moving an ancestor into its own subtree (cases/c04)
+  params.s.Place equals "field" and params.s.Source equals "moved" and params.s.Site is at least 0 and params.s.Reaches and params.s.SrcRoot equals 3 and params.s.DestRoot equals 3 implies result equals "owner"
+  params.s.Place equals "field" and params.s.Source equals "moved" and params.s.Site is at least 0 and params.s.Reaches and params.s.SrcRoot equals -1 implies not (result equals "ancestor")
+# P3 reachable only through a weak link (cases/c05, c06)
+  params.s.Place equals "weak" and params.s.Source equals "moved" and params.s.Site is at least 0 implies result equals "ok"
+  params.s.Place equals "weak" and params.s.Source equals "fresh" and params.s.Site is at least 0 implies not (result equals "weakonly")
+# P4 an unclassified store slips through
+  params.s.Place equals "field" and params.s.Source equals "unknown" and params.s.Site is at least 0 implies result equals "owner"
+  params.s.Place equals "weak" and params.s.Source equals "unknown" and params.s.Site is at least 0 implies result equals "ok"
+# P5 the over-strict twin: a contained lend (cases/c07, c08) and a move between two trees (cases/c12) are reported
+  params.s.Place equals "field" and params.s.Source equals "other" and params.s.Site is at least 0 and params.s.Contained implies result equals "second"
+  params.s.Place equals "field" and params.s.Source equals "moved" and params.s.Site is at least 0 and params.s.Reaches and params.s.SrcRoot equals 1 and params.s.DestRoot equals 2 implies result equals "ancestor"
+  params.s.Place equals "field" and params.s.Source equals "moved" and params.s.Site is at least 0 implies result equals "owner"
+
+# P6 the report drops a row, or reports nothing at all
+function compiler/ownership.Report
+  length of result equals 0
+  every r in result: r.Verdict equals "second"
+
+# P7 cycles and second owners in the owner graph count as a forest
+function compiler/ownership.Forest
+  length of params.edges equals 2 and params.edges[0].From equals 1 and params.edges[0].To equals 2 and params.edges[1].From equals 2 and params.edges[1].To equals 1 implies result
+  length of params.edges equals 1 and params.edges[0].From equals 4 and params.edges[0].To equals 4 implies result
+  length of params.edges equals 2 and params.edges[0].From equals 1 and params.edges[0].To equals 3 and params.edges[1].From equals 2 and params.edges[1].To equals 3 implies result
+  length of params.edges equals 3 and params.edges[0].From equals 1 and params.edges[0].To equals 2 and params.edges[1].From equals 2 and params.edges[1].To equals 3 and params.edges[2].From equals 3 and params.edges[2].To equals 1 implies result
+  length of params.edges equals 2 and params.edges[0].From equals 1 and params.edges[0].To equals 2 and params.edges[1].From equals 1 and params.edges[1].To equals 3 implies not result
+
+# P8 report-only broken: the report raises an error, or the pass runs when OLANG_OWNERS is unset
+function compiler/ownership.Errors
+  result is above 0
+function compiler/ownership.Enabled
+  params.env equals "" implies result

@@ -1,0 +1,25 @@
+# EXPECT: row "second" at the line marked SECOND. The holder is stored into a global, which outlives the function's
+# local 'nm': containment cannot be proved, so the reference field is a second owner.
+type Names struct() {
+    n I64 = 0
+}
+
+type Parser struct(names mut Names&) {
+    names
+}
+
+type Keep struct() {
+    p mut Parser?& = null
+}
+
+Kept mut Keep& = Keep()
+
+fn run() I64 {
+    nm := Names()
+    Kept.p ~ Parser(nm) # SECOND (the store of nm into the new Parser's field; the Parser goes to a global)
+    return nm.n
+}
+
+fn main() {
+    Println("ok " + $run())
+}
