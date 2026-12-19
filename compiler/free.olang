@@ -1133,6 +1133,30 @@ fn (f mut Free&) classifyHolders() {
     }
 }
 
+# stage 1 of the single-ownership rule (report only, OLANG_OWNERS=1): one row for every store of an existing instance
+# into an owning reference place - a field, an element, a global - whose referent is a struct or enum, std's types
+# included: the stores that would give an instance a second owner. Nothing is enforced; the rows go to the standard error
+fn (f mut Free&) OwnerReport() String {
+    t :~ f.T()
+    b := StringBuilder()
+    d :~ f.P.L.Diags
+    for st in f.stores {
+        k := st.PlaceId
+        if st.Kind != SFail or k < 0 or k >= f.keyTy.Len() or f.handle[k] or f.owner[k]: continue
+        if f.keyField[k] >= 0 and f.P.WeakField(f.keyTy[k], f.keyField[k]): continue
+        vt := f.valTy[k]
+        if not t.IsRef(vt): continue
+        r := t.Repr(t.Referent(vt))
+        if t.KindOf(r) != types.Kind.Named: continue
+        at := $d.Locate(st.File, I64(st.Sp.Start))
+        place := ("field " + $f.keyField[k] + " of " + $f.P.T.Canon(f.keyTy[k])) if f.keyField[k] >= 0 else ("elements of " + $f.P.T.Canon(f.keyTy[k]))
+        how := "other"
+        if st.X is not null and readLocalOf(st.X!) >= 0: how = "local"
+        b.Push($at + ": owners: [" + how + "] second owner of " + $f.P.T.Canon(r) + " stored into " + $place + ": " + $f.textOf(st.File, st.Sp) + "\n")
+    }
+    return b.ToString()
+}
+
 # whether a type is declared by the program, not std
 fn (f mut Free&) declaredHere(r types.TypeId) Bool {
     m := f.T().DeclModule(f.T().DeclOf(r))
