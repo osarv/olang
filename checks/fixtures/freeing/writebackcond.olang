@@ -1,0 +1,55 @@
+import "std/io"
+
+# a store into an element's field takes a choice among calls handing back views of what they are given (D9h),
+# `ns[i].Name = name(t) if c else other(t)`, through the held local the write-back makes (check.writeBack): each call's
+# copy is built where the store puts it - never in the held local's block, let go with t at the end of its turn
+N I64 = 1000
+
+type Tok struct(Kind I64, Text String) {
+    Kind
+    Text
+}
+
+type Node struct() {
+    Name String = ""
+}
+
+fn name(t Tok&) String { return t.Text }
+
+fn other(t Tok&) String { return t.Text }
+
+fn dotted(t Tok&) String { return t.Text + "." }
+
+fn add(ns mut Vec<Node>&, i I64) {
+    t := Tok(1, "word" + $i)
+    u := Tok(2, "word" + $i)
+    ns.Push(Node())
+    j I64 = ns.Len() - 1
+    match i % 6 {
+        case 0 { ns[j].Name = name(t) if i % 4 == 0 else other(t) }
+        case 1 { ns[j].Name = name(t) if i % 4 == 1 else dotted(u) }
+        case 2 { ns[j].Name = name(t) if i % 4 == 0 else (other(u) if i % 3 == 2 else "word" + $i) }
+        case 3 { ns[j].Name = name(u) if i % 4 == 3 else "word" + $i }
+        case 4 {
+            ns[j].Name = match i % 3 {
+                case 0: name(t)
+                case 1: other(u)
+                case _: dotted(t)
+            }
+        }
+        case _ {
+            r :~ ns.RefMut(j)
+            r.Name = name(t) if i % 2 == 1 else other(u)
+        }
+    }
+}
+
+fn main() {
+    ns :~ Vec<Node>()
+    for i in range N: add(ns, i)
+    same :~ 0
+    for i in range N {
+        if ns[i].Name == "word" + $i or ns[i].Name == "word" + $i + ".": same ~ same + 1
+    }
+    io.PutLn($same + " " + ns[N - 1].Name)!
+}

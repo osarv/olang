@@ -44956,3 +44956,67 @@ sending the reader to `$v`; `x I64 = $a + $b` says the two are joined as text. A
 `olang://agent-card` print docs/agent-card.md, embedded in the compiler; `olang doc std/os` names a std module. Not done:
 a warning for `"hi $x"` (legal code never warns), and reporting more than one parse error. Regression: checks'
 `agent_*` cases and the `agentdiag` scenario; mcp.olang's scripted session.
+
+## 2026-12-14: a return handing a constructor's instance back as a view makes no store at its site (O8f, D9h; a bug, found in the Odysx mesh)
+
+`n = After(n, t)` in a loop, `After` ending in `return N(t, 1)` for a parameter `t String&`, crashed in
+`__olang_region_settle_in` on the second turn; `m = N.Wrap(xs[1])` crashed once. The two decisions about the return's
+value disagreed again (as `d9hwalkctorfree`'s did, 2026-12-13). Early freeing (`walker.stmt`'s return, gap 17's
+`retCtorOf`) took the instance as copied where the result goes, so `viewCtor` made a store for its text leaf at the
+call's site and the plan a part region there, settled by that text. Lowering's `retView` hands the same value back as
+it is - a view of the arguments, check's ViewResults, its callers copying it where they keep it - so nothing was built
+in the region: the settle read the word before the caller's text (scope storage, no region header) as a region. Here
+the lowering's decision is the one kept: copying at the return as well would copy every such value twice, and the
+callers' copies are the stores. `Free.RetViewCall` runs lowering's walk (`viewWalk`'s eligible parameters,
+`resultViews`' locals) and a return it hands back as a view makes no store at the site; its leaves stay sole (the
+callers' stores decide them). Checks' `retviewloop` (the report's shape, held flat over 300000 turns), `retviewexit`
+(a loop left at a return and a break) and `retviewshapes` (through another function, a slice, both arms of a
+conditional or a match, a nested instance, a Vec beside the text, a local handed back); the old compiler stops in the
+first two. A run traced in gdb (every `__olang_region_or` given storage whose header word is a region or null) finds
+no bad read after the fix where it found one per crash before.
+
+## 2026-12-14: a copy returned from a place a parameter's referent holds is built where the result goes, not in the referent's scope (O8f, gap 19; found by Votum)
+
+`fn factOf(l lt.L&, i I64) lt.F { return l.Fs[i] }` handed back a copy of an element (lowering's retCopies: a place read
+other than a local, by a function handing back no view, D9h), but the scope pass still judged the return as existing
+storage that must outlive the result scope, so each call's result landed by that obligation in the scope of what `l`
+refers to - every turn's copy (a Vec's buffer) kept to the program's end (12 KB a call; Votum's checker passed 11 GB).
+`retOne` now treats such a read as it does a choice lowering copies (`copiedPlace`, beside `copiedChoice`): the copy is
+what is handed back, no obligation is recorded, and the caller's call lands in its own block, let go with its turn.
+Checks' `retplace` (a struct with a Vec read through a parameter, as a temporary and a local, 100,000 calls under 8 MB;
+the old compiler stops out of memory), with `retplacelt` its types; built, -free late, -sanitize and the evaluator agree.
+
+## 2026-12-15: a view call's value stored through an element's write-back is copied (D9h; found by Votum after O8f)
+
+`ns[i].Name = name(t)`, where `name` hands back a view of what it is given (`return t.Text`, D9h: its callers copy),
+left the stored text naming `t`'s storage: check.writeBack holds a store's value in a held local (evaluation order:
+the value before the element is taken in place, E31b), the store takes that local's value as it is, and lowering's
+viewLocals judged the held local one that may hold views in place of the copy - nothing recorded the store. When `t`
+was let go at the end of its turn the element's text was storage given back; later texts were built over it (Votum's
+formula reader read every name as `)` or `e`). O8f's `copiedPlace` (2026-12-14) only exposed it: before, Votum's
+`tokAt` result was kept in the parser's scope by its obligation, so `t` outlived the stored view by accident.
+`typed.LocalUses.StoredAs` now marks a held local whose read a store takes as it is, and `viewCand` keeps such a local
+from holding views, so the view call copies where its result goes. Checks' `writebackview` (200 stores through
+`ns[i]`, the plain and the conditional-in-the-callee forms; the old compiler read 3 of 200 names back right, -sanitize
+and the evaluator stopped); built, -free late, -sanitize and the evaluator agree. Left open: the store's value a
+conditional of such calls (`ns[i].Name = name(t) if c else other(t)`) - the held local is no candidate now, but the
+scope pass builds the calls' copies in the held local's block (not fresh, so not built where its one use puts it).
+
+## 2026-12-15: a choice among view calls stored through an element's write-back is built where the store puts it (QCE; writebackcond)
+
+The gap the entry above left. `ns[i].Name = name(t) if c else other(t)` - each arm a call handing back a view (D9h) -
+still left the element's text naming storage given back: 36 of 200 names read back right, `-sanitize` and the evaluator
+stopped. The held local was no view candidate any more, so each call's result was copied - but the scope pass placed
+those copies in the held local's block. A held local owning storage is built where its one use puts it only when its
+value is fresh or a call giving an array value (`heldOwn`, scope.olang: `isFresh` or `arenaCall`); a conditional of
+calls that do not build (a view's copy is made by the caller) is neither, so the pass judged it like any other value,
+built in the block it is in - for the write-back, an arm of the `if` or a loop's turn, closed before the element is
+read again. `scope.arenaChoice` now counts a conditional or value match choosing among such calls, nested choices, new
+values and constants (one call at least) as `arenaCall` counts one call: the held value is kept for its use, and `val`'s
+conditional already gives each arm the choice's destination (`choiceDest`), so each copy is built in the element's
+place. No change to lowering or the free pass. Checks' `writebackcond` (freeing): two-call conditionals, a call beside
+a new or constant arm, a nested conditional, a value match, and the `r :~ v.RefMut(j); r.f = ...` form; built, `-free
+late`, `-sanitize` and the evaluator give `200 word199.`. Left open: `-memory -check` reports the store
+(`writebackview`'s too) as keeping what it lets go of until the Vec closes - the free pass reads a view call's value as
+storage it was given (`'name' returns storage it was given`), not as the copy lowering makes; safe, a freeing gap.
+

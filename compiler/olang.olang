@@ -10,6 +10,7 @@
 # to come (M5b-M9).
 
 import "std/os"
+import "ownership"
 import "std/io"
 import "std/time"
 import "spin"
@@ -810,6 +811,7 @@ fn (p mut Passes&) Analyze(root String&, kind build.Kind, cfg mut build.Config&,
     if cfg.Memory and cfg.MemoryCheck and fr.Gaps > 0 and d.Errors() == 0: d.Error(diag.Where.Nowhere, msgs.MemoryGaps(fr.Gaps))
     if d.Errors() == 0: keepsAsserted(c, fr, d)
     if (try os.Env("OLANG_FREEDUMP") catch default "") != "" { try io.PutErr(fr.Dump()) catch io.Error { } }
+    if ownership.Enabled(try os.Env("OLANG_OWNERS") catch default "") { try io.PutErr(fr.OwnerReport()) catch io.Error { } }
     if d.Errors() > 0: error build.Failed.Reported
     # build memory: each object's text written to a file as it is assembled (Config.Spill), read again as it is compiled
     # (build.Unit.Text) - removed with the program's units, or here where the build ends in an error

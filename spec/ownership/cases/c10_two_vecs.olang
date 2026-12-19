@@ -1,0 +1,18 @@
+# EXPECT: at least one row "second" at the lines marked (one existing node pushed into two owning Vecs: whichever push
+# is not the node's last owning use gives the second owner).
+type Node struct(v I64) {
+    v
+}
+
+type Two struct() {
+    a Vec<Node&> = []
+    b Vec<Node&> = []
+}
+
+fn main() {
+    t := Two()
+    n := Node(4)
+    t.a.Push(n) # SECOND
+    t.b.Push(n) # SECOND
+    Println("ok " + $t.a.Len() + $t.b.Len())
+}

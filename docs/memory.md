@@ -1050,3 +1050,10 @@ These are details within the user's direction. They are recorded so the user can
    the program closed the object. **Recommended: yes.** Without it, a long-lived structure holding std's resources
    grows with every resource it ever held, and the server of 2.7 frees early only while its `Conn` holds a
    descriptor number (5.2).
+
+## Second-owner report (stage 1 of the single-ownership rule, report only)
+
+`OLANG_OWNERS=1 olang build -memory FILE` writes one row per store of an existing instance into an owning reference
+place (field, element, global) to the standard error: `FILE:LINE:COL: owners: [local|other] second owner of T stored
+into field N of U: STATEMENT`. `[local]` is a named local given to the place (a move at its last use would be fine
+under the proposed rule); `[other]` is any other existing value. Nothing is enforced and no program's meaning changes.

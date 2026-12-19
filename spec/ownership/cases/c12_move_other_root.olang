@@ -1,0 +1,17 @@
+# EXPECT: no rows. A move between two different owner roots cannot make a cycle: 'other' is a separate tree, dead after.
+type Node struct(v I64) {
+    v
+    next mut Node?& = null
+}
+
+fn joined() I64 {
+    root := Node(1)
+    other := Node(5)
+    other.next ~ Node(6)
+    root.next ~ other
+    return root.next!.next!.v
+}
+
+fn main() {
+    Println("ok " + $joined())
+}

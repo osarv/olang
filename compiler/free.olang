@@ -33,6 +33,7 @@ import "typed"
 import "scope"
 import "mir"
 import "effects"
+import "ownership"
 
 # ---- origins: what a value may refer into, one number each - its kind above bit 40 ----
 
@@ -1131,6 +1132,129 @@ fn (f mut Free&) classifyHolders() {
         if st.Kind != SFail or (try f.OneHolder.Get(r) catch default "") != "": continue
         f.OneHolder.Put(r, $f.P.L.Diags.Locate(st.File, I64(st.Sp.Start)) + ": note: an existing one is stored into an owning place here, which another may still hold")
     }
+}
+
+# the single-ownership rule, report only (OLANG_OWNERS=1, module ownership): the facts of every store into a candidate
+# reference place - where it goes, what is stored, whether the holder is provably lent the value, whether the moved value
+# may contain its destination - handed to ownership.Report, which decides; one row each goes to the standard error
+fn (f mut Free&) OwnerReport() String {
+    t :~ f.T()
+    stores Vec<ownership.Store>
+    at Vec<store>
+    owned Map<String, I64>    # "body/local": the stores of an owner local into owning places
+    seen Map<String, I64>
+    rootOf Map<String, I64>   # "body/name": the owner root a local's value belongs to once moved
+    roots Map<String, I64>
+    for st in f.stores {
+        k := st.PlaceId
+        if st.X is null or k < 0 or k >= f.keyTy.Len(): continue
+        loc := valueLocal(unaway(st.X!))
+        if loc < 0 or not f.ownerLocal(st.Body, loc): continue
+        isWeak := f.keyField[k] >= 0 and f.P.WeakField(f.keyTy[k], f.keyField[k])
+        if not isWeak: owned.Put($st.Body + "/" + $loc, (try owned.Get($st.Body + "/" + $loc) catch default 0) + 1)
+    }
+    for st in f.stores {
+        k := st.PlaceId
+        if k < 0 or k >= f.keyTy.Len() or f.handle[k] or f.owner[k]: continue
+        vt := f.valTy[k]
+        if not t.IsRef(vt): continue
+        r := t.Repr(t.Referent(vt))
+        if t.KindOf(r) != types.Kind.Named: continue
+        # (std's own collections hold their elements by design: their stores are not the program's)
+        if (f.P.L.Diags.Locate(st.File, I64(st.Sp.Start))).Contains("std/prelude/"): continue
+        isWeak := f.keyField[k] >= 0 and f.P.WeakField(f.keyTy[k], f.keyField[k])
+        slot := "weak" if isWeak else ("field" if f.keyField[k] >= 0 else "element")
+        loc := valueLocal(unaway(st.X!)) if st.X is not null else -1
+        key := $st.Body + "/" + $loc
+        src := "live" if loc >= 0 else "other"
+        if st.Kind == SFresh or st.Kind == SCopy: src = "fresh"
+        if st.Kind == SOk: src = "null"
+        if st.Kind == SMove: src = "moved" if loc >= 0 else "other"
+        borrowed := not f.textOf(st.File, st.Sp).Contains(" ~ ")
+        if st.Kind == SFail and loc >= 0 and not borrowed and f.ownerLocal(st.Body, loc) {
+            n := try owned.Get(key) catch default 0
+            if isWeak {
+                if n == 0: src = "moved"
+            } else {
+                seen.Put(key, (try seen.Get(key) catch default 0) + 1)
+                if (try seen.Get(key) catch default 0) == n: src = "moved"
+            }
+        }
+        # a loop's own iterator holds the collection it walks and never outlives it
+        canon := $f.P.T.Canon(f.keyTy[k])
+        lent := canon.Contains("Iter<")
+        if lent: src = "other"
+        srcRoot := -1
+        destRoot := -1
+        if src == "moved" and loc >= 0 {
+            srcRoot = f.rootId(roots, rootOf, st.Body, loc)
+            destRoot = f.destRoot(roots, rootOf, st)
+            if destRoot >= 0: rootOf.Put(key, destRoot)
+        }
+        reaches := src == "moved" and t.RefInto(f.keyTy[k], r)
+        stores.Push(ownership.Store(I64(stores.Len()), slot, src, lent, srcRoot, destRoot, reaches))
+        at.Push(st)
+    }
+    b := StringBuilder()
+    d :~ f.P.L.Diags
+    for row in ownership.Report(stores) {
+        st := at[row.Index]
+        where := $d.Locate(st.File, I64(st.Sp.Start)) + ": " + $f.P.T.Canon(f.keyTy[st.PlaceId]) + " holds a " + $f.P.T.Canon(f.valTy[st.PlaceId]) + ": " + $f.textOf(st.File, st.Sp)
+        b.Push(ownership.Line(where, row.Verdict) + "\n")
+    }
+    return b.ToString()
+}
+
+# the local a stored value is: a read of it, a reference to it, or what is taken out of it (the statement '~' moves one)
+fn valueLocal(x typed.Expr&) I64 {
+    return match x {
+        case typed.Expr.Borrow(_, _, p): localOf(p)
+        case typed.Expr.Take(_, _, p): localOf(p)
+        case typed.Expr.Promote(_, _, pr): valueLocal(pr.X)
+        case _: readLocalOf(x)
+    }
+}
+
+# whether a stored value is a reference to a place, not what the place held taken out of it
+fn isBorrow(x typed.Expr&) Bool {
+    return match x {
+        case typed.Expr.Borrow(_, _, _): true
+        case _: false
+    }
+}
+
+# whether local l of body b owns its value: written in the program and declared with ':=' or '=', not as a view ':~'
+fn (f mut Free&) ownerLocal(b I64, l I64) Bool {
+    body :~ f.Bodies[b]
+    if body.Locals[l].Kind != typed.LocalKind.Var: return false
+    sp := body.Locals[l].Sp
+    after := f.textOf(body.File, source.Span(sp.End, sp.End + 4))
+    return not after.Contains(":~")
+}
+
+# the owner root number of local l of body b: its own, or the root it was moved into
+fn (f mut Free&) rootId(roots mut Map<String, I64>&, rootOf mut Map<String, I64>&, b I64, l I64) I64 {
+    key := $b + "/" + $l
+    if rootOf.Has(key): return try rootOf.Get(key) catch default -1
+    if not roots.Has(key): roots.Put(key, roots.Len())
+    return try roots.Get(key) catch default -1
+}
+
+# the owner root a store's destination belongs to: the written name its place starts with, where that is an owner local
+# or a parameter - -1 where it is anything else (a view, a field read, a global)
+fn (f mut Free&) destRoot(roots mut Map<String, I64>&, rootOf mut Map<String, I64>&, st store) I64 {
+    text := f.textOf(st.File, st.Sp)
+    n := 0
+    for n < text.Len() and (text[n] == '_' or (text[n] >= 'a' and text[n] <= 'z') or (text[n] >= 'A' and text[n] <= 'Z') or (text[n] >= '0' and text[n] <= '9')): n++
+    if n == 0: return -1
+    word := $text[0:n]
+    body :~ f.Bodies[st.Body]
+    for l in range body.Locals.Len() {
+        if $f.T().Names.Text(body.Locals[l].Name) != word: continue
+        if body.Locals[l].Kind == typed.LocalKind.Param or f.ownerLocal(st.Body, l): return f.rootId(roots, rootOf, st.Body, l)
+        return -1
+    }
+    return -1
 }
 
 # whether a type is declared by the program, not std
@@ -3132,7 +3256,10 @@ fn (w mut walker&) stmt(st typed.Stmt&) {
                 # (handed back as that local would be, `s := S(m); return s`: its leaves' values - readOf)
                 if rc is not null {
                     o = w.F.unowned(o)
-                    w.viewCtor(w.F.leaves(x.Type()), rc, x, st.Span())
+                    # (but one handed back as a view of this body's arguments - lowering's retView, `return N(t, 1)` for a
+                    # parameter t - is copied by its callers alone, where they keep it: nothing is built for its leaves at
+                    # the site, no store made there - a region made for one would be settled by storage it never held)
+                    if not w.F.RetViewCall(w.Id, x, rc): w.viewCtor(w.F.leaves(x.Type()), rc, x, st.Span())
                     for lf in w.F.leaves(x.Type()): addTo(o, orig(OPl, lf.PlaceId))
                 }
                 if not w.Final: w.result(o)
@@ -3982,6 +4109,39 @@ fn (w mut walker&) retCtorOf(st typed.Stmt&, x typed.Expr&) typed.Call?& {
     vs := f.viewsOf(b2)
     if vs == 0 or (vs & typed.ViewOther) != 0 or typed.ViewsMoved(c0, vs) or f.freshCtor(c0, b2, w.Id): return null
     return c0
+}
+
+# D9h: whether a return of body b handing back x hands back call c, x's own or one inside it, as it is - a view of what
+# the body's arguments reach, never copied at its site (lower.retView, markViews: its retReads). The same walk as
+# lowering's (lower.viewWalk, resultViews' locals), so that what early freeing makes for a return's value at the site
+# is what lowering builds there
+fn (f mut Free&) RetViewCall(b I64, x typed.Expr&, c typed.Call&) Bool {
+    if f.viewsOf(b) <= 0: return false
+    body :~ f.Bodies[b]
+    t :~ f.T()
+    res := t.Result(body.Ty)
+    if t.IsRef(res) or not typed.HoldsOwned(t, res): return false
+    m I64 = 0
+    for k in range body.Params.Len().Min(typed.ViewBits) {
+        key := pair.Pair(body.File, I64(body.Local(body.Params[k]).Sp.Start))
+        if not f.P.L.ParamWritten.Has(key): m |= I64(1) << k
+    }
+    fr :~ f
+    held Map<I64, I64>
+    u := typed.LocalUses.Uses(t, body)
+    w := typed.ViewWalk(t, body, m, fn(id typed.BodyId) I64 { return fr.viewsOf(I64(id)) }
+                        fn(id typed.LocalId) I64 { return try held.Get(I64(id)) catch default I64(-1) })
+    w.Settle(u, typed.StillParams(t, body, u), held)
+    # (only where check recorded the views of every local so held - lowering keeps every copy otherwise)
+    views := f.viewsOf(b)
+    for i in range body.Locals.Len() {
+        bits := try held.Get(i) catch { continue }
+        if (views & bits) != bits {
+            held.Clear()
+            break
+        }
+    }
+    return w.Roots(x) > 0 and w.CallRoots(c) > 0
 }
 
 # the site of call c0 where it is a constructor viewing what it is given whose instance is copied into struct place p

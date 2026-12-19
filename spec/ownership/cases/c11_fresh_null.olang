@@ -1,0 +1,15 @@
+# EXPECT: no rows. Fresh, null and moved values only, into owning places of one tree.
+type Node struct(v I64) {
+    v
+    next mut Node?& = null
+}
+
+fn main() {
+    a := Node(1)
+    a.next ~ Node(2)
+    a.next!.next ~ Node(3)
+    a.next!.next ~ null
+    b := Node(9)
+    a.next!.next ~ b
+    Println("ok " + $a.next!.v)
+}

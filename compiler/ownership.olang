@@ -1,0 +1,141 @@
+# The single-ownership check, report-only stage (osarv/olang draft PR 61): every decision about whether a store gives an
+# instance a second owner. A pure module - no files, network, processes, clock, terminal or globals, and nothing here
+# fails. free.olang's OwnerReport gathers the facts of each store into a Store, asks Report, and prints Line for each
+# row to the standard error when Enabled(OLANG_OWNERS). The interface this implements is spec/ownership/interface.votum.
+
+# one store into a place: where it goes, what is stored, and what the caller proved about it
+type Store struct(Site I64, Slot String, Source String, Contained Bool, SrcRoot I64, DestRoot I64, Reaches Bool) {
+    Site         # the caller's number for the store's source position, at least 0
+    Slot         # "field", "element", "global", "weak" or "local"
+    Source       # "fresh", "null", "moved", "live", "other" or "unknown"
+    Contained    # the holder's value provably lives inside the scope of what the stored value names (read for "live", "other")
+    SrcRoot      # owner root the moved value belongs to before the move, -1 where not known (read for "moved")
+    DestRoot     # owner root the destination place belongs to, -1 where not known (read for "moved")
+    Reaches      # owning fields lead from the moved value's type to the destination's holder type (read for "moved")
+}
+
+# a reported store: its index in the Array given to Report, its Site, and "second", "ancestor", "weakonly" or "unclear"
+type Row struct(Index I64, Site I64, Verdict String) {
+    Index
+    Site
+    Verdict
+}
+
+# an owning edge: the holder instance From holds the instance To in an owning place
+type Edge struct(From I64, To I64) {
+    From
+    To
+}
+
+# whether a place word names an owning place
+fn Owning(place String&) Bool { return place == "field" or place == "element" or place == "global" }
+
+fn knownPlace(p String&) Bool { return Owning(p) or p == "weak" or p == "local" }
+
+fn knownSource(s String&) Bool {
+    return s == "fresh" or s == "null" or s == "moved" or s == "live" or s == "other" or s == "unknown"
+}
+
+# whether a store's words are the interface's and its site is a position
+fn Known(s Store&) Bool { return knownPlace(s.Slot) and knownSource(s.Source) and s.Site >= 0 }
+
+# the ancestor-move test for a moved source: a path of owning fields leads to the destination's holder and both are in
+# one owner tree (one root), or a root is not known. Different known roots cannot close a cycle.
+fn MayCycle(s Store&) Bool { return s.Reaches and (s.SrcRoot == s.DestRoot or s.SrcRoot == -1 or s.DestRoot == -1) }
+
+# the verdict of one store: "owner", "lent", "second", "ancestor", "weakonly", "unclear" or "ok"
+fn Classify(s Store&) String {
+    if not Known(s): return "unclear"
+    if s.Slot == "local": return "ok"
+    if s.Source == "unknown": return "unclear"
+    if s.Slot == "weak" {
+        if s.Source == "fresh" or s.Source == "moved": return "weakonly"
+        return "ok"
+    }
+    if s.Source == "fresh" or s.Source == "null": return "owner"
+    if s.Source == "moved": return "ancestor" if MayCycle(s) else "owner"
+    return "lent" if s.Contained else "second"
+}
+
+# whether a verdict is printed
+fn Reported(verdict String&) Bool { return verdict == "second" or verdict == "ancestor" or verdict == "weakonly" or verdict == "unclear" }
+
+# one Row for every reported store, in order of its index
+fn Report(stores Vec<Store>&) Vec<Row> {
+    rows Vec<Row>
+    for i in range stores.Len() {
+        v := Classify(stores[i])
+        if Reported(v): rows.Push(Row(i, stores[i].Site, v))
+    }
+    return rows
+}
+
+# the printed line of a row; where is the caller's "file:line:col"
+fn Line(where String&, verdict String&) String { return "owners: " + verdict + " " + where }
+
+# whether the pass runs: only OLANG_OWNERS=1
+fn Enabled(env String&) Bool { return env == "1" }
+
+# whether the owning edges form a forest: no instance has two edges into it and no path of edges leads from an instance
+# back to itself
+fn Forest(edges Vec<Edge>&) Bool {
+    held Map<I64, I64>
+    for i in range edges.Len() {
+        if held.Has(edges[i].To): return false
+        held.Put(edges[i].To, edges[i].From)
+    }
+    # every instance has at most one holder, so a walk up the holders either ends at a root or goes round a cycle
+    for i in range edges.Len() {
+        at := edges[i].From
+        steps := 0
+        for held.Has(at) {
+            at = try held.Get(at) catch default -1
+            steps++
+            if steps > edges.Len(): return false
+        }
+    }
+    return true
+}
+
+# the number of build errors the report adds: none in the report-only stage, whatever the rows
+fn Errors(rows Vec<Row>&) I64 { return 0 }
+
+test "a store is classified by the interface's rules" {
+    s := Store(0, "field", "fresh", false, -1, -1, false)
+    assert Classify(s) == "owner"
+    assert Classify(Store(0, "field", "null", false, -1, -1, false)) == "owner"
+    assert Classify(Store(0, "field", "other", false, -1, -1, false)) == "second"
+    assert Classify(Store(0, "element", "live", true, -1, -1, false)) == "lent"
+    assert Classify(Store(0, "weak", "fresh", false, -1, -1, false)) == "weakonly"
+    assert Classify(Store(0, "weak", "other", false, -1, -1, false)) == "ok"
+    assert Classify(Store(0, "local", "other", false, -1, -1, false)) == "ok"
+    assert Classify(Store(0, "field", "unknown", false, -1, -1, false)) == "unclear"
+    assert Classify(Store(-1, "field", "fresh", false, -1, -1, false)) == "unclear"
+    assert Classify(Store(0, "box", "fresh", false, -1, -1, false)) == "unclear"
+}
+
+test "a move into the moved value's own tree may close a cycle" {
+    assert Classify(Store(0, "field", "moved", false, 1, 1, true)) == "ancestor"
+    assert Classify(Store(0, "field", "moved", false, 1, -1, true)) == "ancestor"
+    assert Classify(Store(0, "field", "moved", false, 1, 2, true)) == "owner"
+    assert Classify(Store(0, "field", "moved", false, 1, 1, false)) == "owner"
+}
+
+test "a report lists the reported stores in order and adds no error" {
+    stores := Vec<Store>[Store(5, "field", "fresh", false, -1, -1, false), Store(6, "field", "other", false, -1, -1, false), Store(7, "weak", "moved", false, 1, 2, false)]
+    rows := Report(stores)
+    assert rows.Len() == 2
+    assert rows[0].Index == 1 and rows[0].Site == 6 and rows[0].Verdict == "second"
+    assert rows[1].Index == 2 and rows[1].Verdict == "weakonly"
+    assert Errors(Vec<Row>()) == 0
+    assert Line("a.olang:3:4", "second") == "owners: second a.olang:3:4"
+    assert Enabled("1") and not Enabled("") and not Enabled("0")
+}
+
+test "owning edges form a forest only with one owner each and no cycle" {
+    assert Forest(Vec<Edge>[Edge(0, 1), Edge(0, 2), Edge(2, 3)])
+    assert not Forest(Vec<Edge>[Edge(0, 2), Edge(1, 2)])
+    assert not Forest(Vec<Edge>[Edge(0, 1), Edge(1, 2), Edge(2, 0)])
+    assert not Forest(Vec<Edge>[Edge(4, 4)])
+    assert Forest(Vec<Edge>[])
+}

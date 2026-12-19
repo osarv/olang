@@ -6821,6 +6821,7 @@ entry:
 ; the env Java handed a native method (its first argument), for this thread; the JavaVM from it (GetJavaVM, entry 219)
 define void @__olang_jni_enter(i64 %env) {
 entry:
+  %slot = alloca ptr
   %e = inttoptr i64 %env to ptr
   store ptr %e, ptr @__olang_jni_env
   %vm = load ptr, ptr @__olang_jni_vm
@@ -6832,7 +6833,6 @@ find:
   %t = load ptr, ptr %e
   %p = getelementptr ptr, ptr %t, i64 219
   %f = load ptr, ptr %p
-  %slot = alloca ptr
   store ptr null, ptr %slot
   %r = call i32 %f(ptr %e, ptr %slot)
   %got = load ptr, ptr %slot
@@ -6862,6 +6862,7 @@ entry:
 ; else null (no JavaVM yet: every entry below then does nothing and gives 0)
 define ptr @__olang_jni_thread_env() {
 entry:
+  %slot = alloca ptr
   %e = load ptr, ptr @__olang_jni_env
   %have = icmp ne ptr %e, null
   br i1 %have, label %done, label %attach
@@ -6873,7 +6874,6 @@ call:
   %t = load ptr, ptr %vm
   %p = getelementptr ptr, ptr %t, i64 4
   %f = load ptr, ptr %p
-  %slot = alloca ptr
   store ptr null, ptr %slot
   %r = call i32 %f(ptr %vm, ptr %slot, ptr null)
   %got = load ptr, ptr %slot

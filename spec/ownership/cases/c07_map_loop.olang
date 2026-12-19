@@ -1,0 +1,11 @@
+# EXPECT: no rows. A loop over a Map: the iterator holds the map lent (the iterator is a loop local inside the map's
+# scope).
+fn main() {
+    m Map<String, I64> = [:]
+    m.Put("a", 1)
+    m.Put("b", 2)
+    s := 0
+    for e in m: s += e.Value
+    for _ in m.Keys(): s += 1
+    Println("ok " + $s)
+}

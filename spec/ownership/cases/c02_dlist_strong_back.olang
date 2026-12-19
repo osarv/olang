@@ -1,0 +1,28 @@
+# EXPECT: row "second" at the line marked SECOND. The back link 'prev' is NOT weak: 'nd.prev ~ t' gives node t a second
+# owner (the previous node's 'next', or 'head', already owns it). A hidden second owner.
+type Node struct(v I64) {
+    v
+    next mut Node?& = null
+    prev mut Node?& = null
+}
+
+type DList struct() {
+    head mut Node?& = null
+    tail weak mut Node?& = null
+}
+
+fn (l mut DList&) PushBack(v I64) {
+    nd := Node(v)
+    t :~ l.tail
+    if t is null { l.head ~ nd } else {
+        t.next ~ nd
+        nd.prev ~ t # SECOND
+    }
+    l.tail ~ nd
+}
+
+fn main() {
+    l := DList()
+    for i in range 5: l.PushBack(i)
+    Println("ok " + $l.head!.v)
+}

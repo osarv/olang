@@ -1,0 +1,50 @@
+# written by Votum for the promise on line 123 about compiler/ownership.Report
+import "ownership"
+
+fn Check(stores_n I64, stores_0_Site I64, stores_0_Slot_text String&, stores_0_Source_text String&, stores_0_Contained Bool, stores_0_SrcRoot I64, stores_0_DestRoot I64, stores_0_Reaches Bool, stores_1_Site I64, stores_1_Slot_text String&, stores_1_Source_text String&, stores_1_Contained Bool, stores_1_SrcRoot I64, stores_1_DestRoot I64, stores_1_Reaches Bool, stores_2_Site I64, stores_2_Slot_text String&, stores_2_Source_text String&, stores_2_Contained Bool, stores_2_SrcRoot I64, stores_2_DestRoot I64, stores_2_Reaches Bool, stores_3_Site I64, stores_3_Slot_text String&, stores_3_Source_text String&, stores_3_Contained Bool, stores_3_SrcRoot I64, stores_3_DestRoot I64, stores_3_Reaches Bool, stores_4_Site I64, stores_4_Slot_text String&, stores_4_Source_text String&, stores_4_Contained Bool, stores_4_SrcRoot I64, stores_4_DestRoot I64, stores_4_Reaches Bool, stores_5_Site I64, stores_5_Slot_text String&, stores_5_Source_text String&, stores_5_Contained Bool, stores_5_SrcRoot I64, stores_5_DestRoot I64, stores_5_Reaches Bool, stores_6_Site I64, stores_6_Slot_text String&, stores_6_Source_text String&, stores_6_Contained Bool, stores_6_SrcRoot I64, stores_6_DestRoot I64, stores_6_Reaches Bool, stores_7_Site I64, stores_7_Slot_text String&, stores_7_Source_text String&, stores_7_Contained Bool, stores_7_SrcRoot I64, stores_7_DestRoot I64, stores_7_Reaches Bool, stores_8_Site I64, stores_8_Slot_text String&, stores_8_Source_text String&, stores_8_Contained Bool, stores_8_SrcRoot I64, stores_8_DestRoot I64, stores_8_Reaches Bool) {
+    stores_0_Slot := String(stores_0_Slot_text)
+    stores_0_Source := String(stores_0_Source_text)
+    stores_0 := ownership.Store(stores_0_Site, stores_0_Slot, stores_0_Source, stores_0_Contained, stores_0_SrcRoot, stores_0_DestRoot, stores_0_Reaches)
+    stores_1_Slot := String(stores_1_Slot_text)
+    stores_1_Source := String(stores_1_Source_text)
+    stores_1 := ownership.Store(stores_1_Site, stores_1_Slot, stores_1_Source, stores_1_Contained, stores_1_SrcRoot, stores_1_DestRoot, stores_1_Reaches)
+    stores_2_Slot := String(stores_2_Slot_text)
+    stores_2_Source := String(stores_2_Source_text)
+    stores_2 := ownership.Store(stores_2_Site, stores_2_Slot, stores_2_Source, stores_2_Contained, stores_2_SrcRoot, stores_2_DestRoot, stores_2_Reaches)
+    stores_3_Slot := String(stores_3_Slot_text)
+    stores_3_Source := String(stores_3_Source_text)
+    stores_3 := ownership.Store(stores_3_Site, stores_3_Slot, stores_3_Source, stores_3_Contained, stores_3_SrcRoot, stores_3_DestRoot, stores_3_Reaches)
+    stores_4_Slot := String(stores_4_Slot_text)
+    stores_4_Source := String(stores_4_Source_text)
+    stores_4 := ownership.Store(stores_4_Site, stores_4_Slot, stores_4_Source, stores_4_Contained, stores_4_SrcRoot, stores_4_DestRoot, stores_4_Reaches)
+    stores_5_Slot := String(stores_5_Slot_text)
+    stores_5_Source := String(stores_5_Source_text)
+    stores_5 := ownership.Store(stores_5_Site, stores_5_Slot, stores_5_Source, stores_5_Contained, stores_5_SrcRoot, stores_5_DestRoot, stores_5_Reaches)
+    stores_6_Slot := String(stores_6_Slot_text)
+    stores_6_Source := String(stores_6_Source_text)
+    stores_6 := ownership.Store(stores_6_Site, stores_6_Slot, stores_6_Source, stores_6_Contained, stores_6_SrcRoot, stores_6_DestRoot, stores_6_Reaches)
+    stores_7_Slot := String(stores_7_Slot_text)
+    stores_7_Source := String(stores_7_Source_text)
+    stores_7 := ownership.Store(stores_7_Site, stores_7_Slot, stores_7_Source, stores_7_Contained, stores_7_SrcRoot, stores_7_DestRoot, stores_7_Reaches)
+    stores_8_Slot := String(stores_8_Slot_text)
+    stores_8_Source := String(stores_8_Source_text)
+    stores_8 := ownership.Store(stores_8_Site, stores_8_Slot, stores_8_Source, stores_8_Contained, stores_8_SrcRoot, stores_8_DestRoot, stores_8_Reaches)
+    stores := Vec<ownership.Store>()
+    if stores_n > 0: stores.Push(stores_0)
+    if stores_n > 1: stores.Push(stores_1)
+    if stores_n > 2: stores.Push(stores_2)
+    if stores_n > 3: stores.Push(stores_3)
+    if stores_n > 4: stores.Push(stores_4)
+    if stores_n > 5: stores.Push(stores_5)
+    if stores_n > 6: stores.Push(stores_6)
+    if stores_n > 7: stores.Push(stores_7)
+    if stores_n > 8: stores.Push(stores_8)
+    result := ownership.Report(stores)
+    votumQ100 := true
+    for r in result {
+        if not ((((r.Verdict) == "second") or ((r.Verdict) == "ancestor") or ((r.Verdict) == "weakonly") or ((r.Verdict) == "unclear"))): votumQ100 = false
+    }
+    assert (votumQ100)
+}
+
+fn main() {}

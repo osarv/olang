@@ -1,0 +1,179 @@
+votum 1
+# Ownership check, report-only stage (olang draft PR 61). Written blind from only-optimal-compiles.md,
+# second-owner-report.md and interface.votum; the spec thread never read a function body. The code thread never edits
+# this file. Requirements: R1 every owning store hands over a fresh, null or moved value; R2 everything has exactly
+# one owner, nothing is reachable only through weak links; R3 no ownership cycles, no move into the moved value's own
+# subtree; R4 lent only when containment is proved, else a second-owner store; R5 report-only: no errors, no change
+# to what is built. The planted wrong twins are in plants.votum (every line there must come back DISPROVED).
+
+define PlaceWord(p) means p equals "field" or p equals "element" or p equals "global" or p equals "weak" or p equals "local"
+define SourceWord(s) means s equals "fresh" or s equals "null" or s equals "moved" or s equals "live" or s equals "other" or s equals "unknown"
+define OwnPlace(p) means p equals "field" or p equals "element" or p equals "global"
+define Handed(s) means s equals "fresh" or s equals "null" or s equals "moved"
+define Existing(s) means s equals "live" or s equals "other"
+define Flag(v) means v equals "second" or v equals "ancestor" or v equals "weakonly" or v equals "unclear"
+define Verdict(v) means v equals "owner" or v equals "lent" or v equals "ok" or Flag(v)
+
+# ---- the whole module is a pure decision (R5) ------------------------------------------------------------------------
+module compiler/ownership
+  never:
+    touches files
+    uses network
+    starts programs
+    loads code
+    reads the clock
+    reads keyboard
+    writes to terminal
+    uses clipboard
+    uses registry
+
+# R5: the report's rows never reach a built file or the network: they decide nothing about what is built.
+data rows: result of compiler/ownership.Report
+data errs: result of compiler/ownership.Errors
+
+program
+  never:
+    rows reaches files
+    rows reaches network
+    errs reaches files
+
+# ---- Owning --------------------------------------------------------------------------------------------------------
+function compiler/ownership.Owning
+  never fails
+  result equals OwnPlace(params.place)
+  params.place equals "field" implies result
+  params.place equals "element" implies result
+  params.place equals "global" implies result
+  params.place equals "weak" implies not result
+  params.place equals "local" implies not result
+  params.place equals "" implies not result
+  params.place equals "Field" implies not result # words are exact
+
+# ---- Known ---------------------------------------------------------------------------------------------------------
+function compiler/ownership.Known
+  never fails
+  result equals (PlaceWord(params.s.Slot) and SourceWord(params.s.Source) and params.s.Site is at least 0)
+  params.s.Site is below 0 implies not result
+  params.s.Slot equals "" implies not result
+  params.s.Source equals "" implies not result
+  params.s.Source equals "copied" implies not result
+
+# ---- MayCycle: the ancestor-move test (R3) -------------------------------------------------------------------------
+function compiler/ownership.MayCycle
+  never fails
+  result equals (params.s.Reaches and (params.s.SrcRoot equals params.s.DestRoot or params.s.SrcRoot equals -1 or params.s.DestRoot equals -1))
+  not params.s.Reaches implies not result # no type path: the place cannot lie inside the moved value
+  params.s.Reaches and params.s.SrcRoot equals params.s.DestRoot implies result # one tree: may close a cycle
+  params.s.Reaches and params.s.SrcRoot equals -1 implies result # unknown root: assume the worst
+  params.s.Reaches and params.s.DestRoot equals -1 implies result
+  params.s.SrcRoot is at least 0 and params.s.DestRoot is at least 0 and not (params.s.SrcRoot equals params.s.DestRoot) implies not result # two trees: owners form a forest
+
+# ---- Reported ------------------------------------------------------------------------------------------------------
+function compiler/ownership.Reported
+  never fails
+  result equals Flag(params.verdict)
+  params.verdict equals "second" implies result
+  params.verdict equals "ancestor" implies result
+  params.verdict equals "weakonly" implies result
+  params.verdict equals "unclear" implies result
+  params.verdict equals "owner" implies not result
+  params.verdict equals "lent" implies not result
+  params.verdict equals "ok" implies not result
+  params.verdict equals "" implies not result
+
+# ---- Classify: the verdict of one store ----------------------------------------------------------------------------
+function compiler/ownership.Classify
+  never fails
+  Verdict(result) # always one of the seven words
+  # nothing unknown passes (Oscar 2026-12-19: unclear stores are rejected)
+  not (PlaceWord(params.s.Slot) and SourceWord(params.s.Source) and params.s.Site is at least 0) implies result equals "unclear"
+  params.s.Source equals "unknown" and not (params.s.Slot equals "local") implies result equals "unclear"
+  # locals are not ownership stores
+  params.s.Slot equals "local" and SourceWord(params.s.Source) and params.s.Site is at least 0 implies result equals "ok"
+  # R1: an owning place is given a fresh, null or moved value, or the store is reported (or provably lent, R4)
+  result equals "owner" implies OwnPlace(params.s.Slot) and Handed(params.s.Source)
+  OwnPlace(params.s.Slot) and params.s.Site is at least 0 and not Handed(params.s.Source) and not (result equals "lent") implies Flag(result)
+  OwnPlace(params.s.Slot) and params.s.Site is at least 0 and params.s.Source equals "fresh" implies result equals "owner"
+  OwnPlace(params.s.Slot) and params.s.Site is at least 0 and params.s.Source equals "null" implies result equals "owner"
+  # R2: nothing ends up held only through weak links
+  params.s.Slot equals "weak" and params.s.Site is at least 0 and params.s.Source equals "fresh" implies result equals "weakonly"
+  params.s.Slot equals "weak" and params.s.Site is at least 0 and params.s.Source equals "moved" implies result equals "weakonly"
+  params.s.Slot equals "weak" and params.s.Site is at least 0 and (params.s.Source equals "null" or Existing(params.s.Source)) implies result equals "ok"
+  result equals "ok" implies params.s.Slot equals "weak" or params.s.Slot equals "local"
+  result equals "weakonly" implies params.s.Slot equals "weak" and (params.s.Source equals "fresh" or params.s.Source equals "moved")
+  # R3: a move that may land inside its own subtree is reported, and only such a move
+  OwnPlace(params.s.Slot) and params.s.Site is at least 0 and params.s.Source equals "moved" and params.s.Reaches and (params.s.SrcRoot equals params.s.DestRoot or params.s.SrcRoot equals -1 or params.s.DestRoot equals -1) implies result equals "ancestor"
+  OwnPlace(params.s.Slot) and params.s.Site is at least 0 and params.s.Source equals "moved" and not params.s.Reaches implies result equals "owner"
+  OwnPlace(params.s.Slot) and params.s.Site is at least 0 and params.s.Source equals "moved" and params.s.SrcRoot is at least 0 and params.s.DestRoot is at least 0 and not (params.s.SrcRoot equals params.s.DestRoot) implies result equals "owner"
+  result equals "ancestor" implies OwnPlace(params.s.Slot) and params.s.Source equals "moved" and params.s.Reaches
+  # R4: lent exactly when the holder is proved inside the source's scope; otherwise a second owner
+  result equals "lent" implies OwnPlace(params.s.Slot) and Existing(params.s.Source) and params.s.Contained
+  OwnPlace(params.s.Slot) and params.s.Site is at least 0 and Existing(params.s.Source) and params.s.Contained implies result equals "lent"
+  OwnPlace(params.s.Slot) and params.s.Site is at least 0 and Existing(params.s.Source) and not params.s.Contained implies result equals "second"
+  result equals "second" implies OwnPlace(params.s.Slot) and Existing(params.s.Source) and not params.s.Contained
+  # fields the rules do not read change nothing: Contained only for live/other, the roots and Reaches only for moved
+  params.s.Source equals "fresh" or params.s.Source equals "null" implies not (result equals "lent") and not (result equals "second") and not (result equals "ancestor")
+
+# ---- Report: one row per reported store (R1-R4 surfaced) -----------------------------------------------------------
+function compiler/ownership.Report
+  never fails
+  length of result is at most length of params.stores
+  every r in result: r.Index is at least 0 and r.Index is below length of params.stores
+  every r in result: r.Site equals params.stores[r.Index].Site
+  every r in result: Flag(r.Verdict)
+  every r in result: r.Verdict equals compiler/ownership.Classify(params.stores[r.Index])
+  every r.Index for r in result are all different
+  # rows come in order of Index
+  every i from 1 to length of result - 1: result[i - 1].Index is below result[i].Index
+  # complete: every reported store has its row, no other store has one
+  every i from 0 to length of params.stores - 1: compiler/ownership.Reported(compiler/ownership.Classify(params.stores[i])) implies (some r in result: r.Index equals i)
+  every i from 0 to length of params.stores - 1: not compiler/ownership.Reported(compiler/ownership.Classify(params.stores[i])) implies (no r in result: r.Index equals i)
+  length of params.stores equals 0 implies length of result equals 0
+  # stores that are all fresh or null into owning places give no row (plain trees and lists are untouched)
+  (every s in params.stores: OwnPlace(s.Slot) and (s.Source equals "fresh" or s.Source equals "null") and s.Site is at least 0) implies length of result equals 0
+
+# ---- Line: the printed row ------------------------------------------------------------------------------------------
+function compiler/ownership.Line
+  never fails
+  length of result equals 8 + length of params.verdict + 1 + length of params.where
+  result from 0 to 7 equals "owners: "
+  result from 8 to 7 + length of params.verdict equals params.verdict
+  params.verdict equals "second" and params.where equals "a.olang:3:5" implies result equals "owners: second a.olang:3:5"
+  params.verdict equals "ancestor" and params.where equals "" implies result equals "owners: ancestor "
+
+# ---- Enabled: the pass runs only when asked (R5) ---------------------------------------------------------------------
+function compiler/ownership.Enabled
+  never fails
+  result equals (params.env equals "1")
+  params.env equals "" implies not result # unset: the pass does not run
+  params.env equals "0" implies not result
+  params.env equals "true" implies not result
+  params.env equals "1" implies result
+
+# ---- Errors: report-only adds no error (R5) --------------------------------------------------------------------------
+function compiler/ownership.Errors
+  never fails
+  result equals 0
+
+# ---- Forest: owners form one tree per root (R2, R3) ----------------------------------------------------------------
+function compiler/ownership.Forest
+  never fails
+  length of params.edges equals 0 implies result
+  # R2: one owner each
+  result implies (every i from 0 to length of params.edges - 1: every j from 0 to length of params.edges - 1: i equals j or not (params.edges[i].To equals params.edges[j].To))
+  # R3: no instance owns itself, no two instances own each other
+  result implies (no e in params.edges: e.From equals e.To)
+  result implies (every i from 0 to length of params.edges - 1: every j from 0 to length of params.edges - 1: not (params.edges[i].From equals params.edges[j].To and params.edges[i].To equals params.edges[j].From))
+  # a three-cycle a -> b -> c -> a is no forest
+  length of params.edges equals 3 and params.edges[0].From equals params.edges[2].To and params.edges[0].To equals params.edges[1].From and params.edges[1].To equals params.edges[2].From implies not result
+  # one edge between two different instances is a forest; a chain of two is a forest
+  length of params.edges equals 1 and not (params.edges[0].From equals params.edges[0].To) implies result
+  length of params.edges equals 2 and params.edges[0].To equals params.edges[1].From and not (params.edges[0].From equals params.edges[0].To) and not (params.edges[1].From equals params.edges[1].To) and not (params.edges[1].To equals params.edges[0].From) and not (params.edges[0].To equals params.edges[1].To) implies result
+
+# ---- the gathering side in free.olang (R5) -----------------------------------------------------------------------------
+function compiler/free.OwnerReport
+  never:
+    touches files
+    uses network
+    starts programs
+    fails

@@ -1,0 +1,112 @@
+votum 1
+interface 2
+language olang
+
+# Ownership check, report-only stage (olang compiler, draft PR 61). Owned by the spec thread "Write blind vows for olang
+# ownership check": written from /mnt/project-files/olang/only-optimal-compiles.md and second-owner-report.md only; the
+# spec thread never reads a function body of the pass. The code thread implements exactly this and asks for changes
+# with a line "request: ..." under "requests" at the end of this file; the spec thread decides and edits.
+#
+# Shape: the decision is a PURE module, compiler/ownership (file compiler/ownership.olang). compiler/free.olang (its
+# OwnerReport) only gathers the facts of each store into a Store, calls Report, and prints Lines to stderr when
+# Enabled(OLANG_OWNERS). The facts gathering stays in free.olang; every decision is made here, so the vows can state it.
+# compiler/ownership: no files, no network, no processes, no clock, no terminal, no globals, never fails.
+#
+# Words (plain texts, so vows can name them):
+#   Place:   "field"   an owning reference field of a struct
+#            "element" an owning element of a Vec, Array, Map value or other collection
+#            "global"  an owning global
+#            "weak"    a place declared weak (field, element or global)
+#            "local"   a local variable (not an ownership store; never reported)
+#   Source:  "fresh"   the stored value is built by the store's own expression (constructor, literal, a call that
+#                      returns a new instance)
+#            "null"
+#            "moved"   a named local that is its value's only owner (the value was built into it, or moved into it;
+#                      never read out of another place), handed over at its last OWNING use: after this store the
+#                      value is stored into no other owning place (later reads, stores through it as a holder, and
+#                      stores into weak places are allowed; the local ends with its scope). The usual `l.head ~ nd`
+#                      then `l.tail ~ nd` (tail weak) idiom.
+#            "live"    any other named local: its value is stored into another owning place later, or it was read out
+#                      of another place (`t :~ l.tail`), so something else may already own it
+#            "other"   any other existing value: read through a field, element, global, parameter, or a call result
+#                      that is not new
+#            "unknown" the analysis could not classify the source (Oscar 2026-12-19: unclear stores are rejected)
+#   Verdict: "owner"    fine: an owning place given a fresh, null or moved value that cannot close a cycle
+#            "lent"     fine: an owning-typed place given an existing value while the holder provably lives inside the
+#                       source's scope (iterators, a Parser built from the function's own locals): not a second owner
+#            "second"   reported: an existing value stored into an owning place with containment not proved
+#            "ancestor" reported: a moved value stored into a place that may lie inside the moved value's own subtree
+#            "weakonly" reported: a fresh or moved value stored into a weak place (nothing owning would hold it)
+#            "unclear"  reported: source "unknown" into an owning or weak place
+#            "ok"       fine: null or an existing value into a weak place; any store into a local
+#   Report-only (stage 1): a reported row is printed and NEVER raises an error, never changes the exit status, and
+#   never changes any built file; the build with and without OLANG_OWNERS=1 writes identical bytes.
+
+module compiler/ownership
+
+type Store struct()
+  Site I64        -- the caller's number for the store's source position, at least 0 (free.olang maps it back)
+  Slot String     -- one of the Place words (named Slot: olang refuses a field named Place, D3a)
+  Source String   -- one of the Source words
+  Contained Bool  -- the compiler proved the holder's value lives inside the scope of what the stored value names
+                  -- (stack containment, or the same owner tree with the source's owner the holder's owner or an
+                  -- ancestor). Read only for "live" and "other".
+  SrcRoot I64     -- owner root (a local, global or parameter, numbered by the caller, at least 0) the moved value
+                  -- belongs to before the move; -1 when not known. Read only for "moved".
+  DestRoot I64    -- owner root the destination place belongs to AT THE STORE, after every earlier move (after
+                  -- `a.next ~ b`, b's places belong to a's root); -1 when not known. Read only for "moved".
+  Reaches Bool    -- a path of owning reference fields leads from the moved value's type to the type holding the
+                  -- destination place (so the place could lie inside the moved value). Read only for "moved".
+
+type Row struct()
+  Index I64       -- index of the reported store in the list given to Report
+  Site I64        -- that store's Site
+  Verdict String  -- "second", "ancestor", "weakonly" or "unclear"
+
+type Edge struct()
+  From I64        -- the holder instance (numbered by the caller, at least 0)
+  To I64          -- the held instance (at least 0): From's owning place holds To
+
+fn Owning(place String&) Bool
+  -- true exactly for "field", "element", "global"
+fn Known(s Store&) Bool
+  -- true exactly when s.Slot is a Place word, s.Source is a Source word and s.Site is at least 0
+fn MayCycle(s Store&) Bool
+  -- the ancestor-move test for a "moved" source: true exactly when s.Reaches and (s.SrcRoot equals s.DestRoot, or
+  -- either is -1). Different known roots, or no type path, cannot close a cycle (owners form one tree per root).
+fn Classify(s Store&) String
+  -- the Verdict of one store, by these rules in order:
+  --   not Known(s)                                              -> "unclear"
+  --   Slot "local"                                             -> "ok"
+  --   Source "unknown"                                          -> "unclear"
+  --   Slot "weak":   Source "fresh" or "moved" -> "weakonly";  otherwise "ok"
+  --   owning Slot:   "fresh", "null"                           -> "owner"
+  --                   "moved"  -> "ancestor" when MayCycle(s), else "owner"
+  --                   "live", "other" -> "lent" when s.Contained, else "second"
+fn Reported(verdict String&) Bool
+  -- true exactly for "second", "ancestor", "weakonly", "unclear"
+fn Report(stores Vec<Store>&) Vec<Row>
+  -- one Row for every store whose Classify is Reported, in order of Index, none for the rest
+fn Line(where String&, verdict String&) String
+  -- the printed line: "owners: " + verdict + " " + where (where is the caller's "file:line:col" text)
+fn Enabled(env String&) Bool
+  -- true exactly when env equals "1" (the value of OLANG_OWNERS); otherwise the pass does not run at all
+fn Forest(edges Vec<Edge>&) Bool
+  -- true exactly when the owning edges form a forest: no instance has two edges into it (one owner) and no path of
+  -- edges leads from an instance back to itself (no ownership cycle). An instance with no edge into it is a root.
+fn Errors(rows Vec<Row>&) I64
+  -- the number of build errors the report adds: 0 in report-only mode, whatever the rows
+
+requests
+request (code thread, 2026-12-19): olang refuses a field named `Place` (error D3a: 'Place' is a type's name, the reflection type). Store's field is `Slot` in compiler/ownership.olang, same meaning and words. Please rename Store.Place to Store.Slot in interface.votum, vows.votum and plants.votum (the words "field", "element", "global", "weak", "local" stay). Known limits of the fact gathering (free.olang), not interface changes: stores into weak places are not seen by the pass (c06 gives no row); a local stored in two exclusive branches counts as two owning stores (c01, c02 extra rows); stack containment is proved only for loop iterators (c08, c09 give no `lent`).
+decision (spec thread, 2026-12-19, interface 2): accepted. Store.Place is Store.Slot everywhere (interface, vows, plants);
+  the Place words are unchanged. Also changed: Report, Forest and Errors take Vec<...>& instead of Array<...&>& (Votum
+  does not read Array<T&> parameters in promises; Vec parameters it does). Run the vows and plants against
+  compiler/ownership.olang as the program, not compiler/olang.olang (the whole compiler hits the memory limit; the
+  module is pure). Facts gathering (cases): the EXPECT lines stay; they state the requirement, not today's pass:
+  - c06 (no row for a moved local into a weak place) is a MISSED report, against R2: the pass must see stores into weak
+    places before enforcement. Report-only may merge with it listed as open.
+  - c01 (two rows for a local stored in exclusive branches) and c08 (a contained local holder reported "second") are
+    false alarms: allowed by R4 (unproved containment is reported) in report-only, listed as open; enforcement needs
+    them cleared (c01: last owning store per path, not per text; c08: stack containment of a local holder that is not
+    returned or stored, stage 2 group A).
