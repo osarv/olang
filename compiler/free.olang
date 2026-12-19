@@ -1169,8 +1169,9 @@ fn (f mut Free&) OwnerReport() String {
         src := "live" if loc >= 0 else "other"
         if st.Kind == SFresh or st.Kind == SCopy: src = "fresh"
         if st.Kind == SOk: src = "null"
-        if st.Kind == SMove: src = "moved"
-        if st.Kind == SFail and loc >= 0 and f.ownerLocal(st.Body, loc) {
+        if st.Kind == SMove: src = "moved" if loc >= 0 else "other"
+        borrowed := not f.textOf(st.File, st.Sp).Contains(" ~ ")
+        if st.Kind == SFail and loc >= 0 and not borrowed and f.ownerLocal(st.Body, loc) {
             n := try owned.Get(key) catch default 0
             if isWeak {
                 if n == 0: src = "moved"
@@ -1211,6 +1212,14 @@ fn valueLocal(x typed.Expr&) I64 {
         case typed.Expr.Take(_, _, p): localOf(p)
         case typed.Expr.Promote(_, _, pr): valueLocal(pr.X)
         case _: readLocalOf(x)
+    }
+}
+
+# whether a stored value is a reference to a place, not what the place held taken out of it
+fn isBorrow(x typed.Expr&) Bool {
+    return match x {
+        case typed.Expr.Borrow(_, _, _): true
+        case _: false
     }
 }
 
