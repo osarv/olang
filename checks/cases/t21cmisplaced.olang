@@ -1,4 +1,6 @@
 # check: fail error[T21c]: 'pure' is a promise, written only after a function type's signature
-# T21c: a function's declaration writes no promise
-fn twice(x I64) I64 pure { return 2 * x }
-fn main() { _ := twice(2) }
+# T21c: a lambda's literal writes no promise (a function type and a declaration do)
+fn main() {
+    f := fn(x I64) I64 pure { return 2 * x }
+    Println($f(2))
+}

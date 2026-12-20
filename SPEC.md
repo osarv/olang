@@ -1400,10 +1400,11 @@ onEvict fn?&(k String&) keeps k
 
 They are written only on function types - a place's (`fn&`, `fn?&`), a declared function type's base (T21b), a type
 argument's: the type of something that holds a function value and calls through it - and on a trait's method signatures,
-whose calls through an `any` rely on them (T30c). A function the program writes - a declaration, a method, a lambda, a
-constructor - writes none (a word after its signature is a
-compile-time error naming T21c): what it does is read off its body (its obligations O10b, its facts G42), and it is a
-value of such a type where what it does is within what the words say (T22b). `noreturn` (D8e) stands where it stood,
+whose calls through an `any` rely on them (T30c), and, as claims (§6.12, C1a), on a declared function: the compiler's
+own words there (`noalloc noblock nospawn norecurse noextern pure returns`) are the assertions `assert not f.Allocates`,
+`assert f.Pure`, ... decided as the facts of G42. A lambda, a method and a constructor write none (a word after their
+signature is a compile-time error naming T21c): what they do is read off the body (its obligations O10b, its facts G42),
+and it is a value of such a type where what it does is within what the words say (T22b). `noreturn` (D8e) stands where it stood,
 before the promises (`fn&(I32) noreturn nospawn`); it is no promise.
 
 The promises are read for as long as a token on the signature's line begins one - a word, `borrows NAME`, `keeps NAME`
@@ -6792,7 +6793,7 @@ fn isOdd(n I64) Bool {
 
 A **claim** says something a program must keep: a condition that holds where it stands, or a **word** (`noalloc`,
 `nonetwork`, ...) that says what a function, a module or the program never does. The compiler parses and records
-claims and never decides the prover's words; a private prover (`olang prove`, a separate program) decides them, and the
+claims and never decides the prover's words; a prover (a separate program, found beside the compiler) decides them, and the
 compiler never trusts its answer. Writing olang never needs the prover: a build without one prints `N claims not
 checked (no prover installed)` and a claim is never executed.
 

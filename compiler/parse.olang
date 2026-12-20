@@ -90,6 +90,7 @@ type Parser struct(src source.Source&, ts scan.Tokens&, names mut source.Names&,
     listTry I32 = -1                   # where a try stands that is a whole destructuring's, return's or spawn's value: its
                                        # clause may give one default a result (R9a)
     Claims Vec<Claim>                 # the claims read, in order (SPEC 6.12): recorded, never run
+    Desugared Bool = false            # a declaration's words were turned into asserts: the tree no longer writes back as the file
     claimWhere I64 = 4                # where a claim would stand: 1 a function's body, 3 a test's, 4 the top level
     inClaim Bool = false              # reading a claim's condition: "entry" and "exit" name a state, not a value
     sigCodes Vec<I64>                 # and their codes
@@ -1670,6 +1671,7 @@ fn (p mut Parser&) declaredWords(s ast.Sig&, recv ast.Param?&, name source.NameI
     codes := Vec<I64>()
     for w in s.Promises: codes.Push(claims.WordCode(w.Word.Text()))
     for c in p.sigCodes: codes.Push(c)
+    if codes.Len() > 0: p.Desugared = true
     bad := claims.CheckWords(codes)
     if bad != 0: p.claimError(at, p.prevEnd, bad, 0)
     for w in s.Promises {

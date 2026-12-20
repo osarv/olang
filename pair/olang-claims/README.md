@@ -6,7 +6,7 @@ of the compiler was read. Interface 3 replaces interface 2 (kept in `archive/int
 now begins with `prove`.
 
 The code thread implements `interface.votum` exactly (the pure module `compiler/claims`), wires it into the scanner,
-parser, checker, formatter, `olang doc`, `olang fix`, `olang prove` and the LSP, and never edits the vows files. It
+parser, checker, formatter, `olang doc`, `olang fix`, the prover's hand-over and the LSP, and never edits the vows files. It
 asks for changes with a `request:` line under "requests" in `interface.votum`; the spec thread decides. Open
 questions for Oscar/the coordinator are the "asks" A1-A15 at the end of `interface.votum`.
 
