@@ -1,0 +1,8 @@
+# EXPECT: error C3c at every line marked # C3c (each marked line reported, with that rule's text);
+# no other error. The program is otherwise valid olang.
+import "lib/store"
+
+prove: store.Get borrows list # C3c
+prove: store.Put noborrow # C3c
+
+fn main() { Println($store.Cache) }

@@ -1,0 +1,8 @@
+# EXPECT: error C10k at every line marked # C10k (each marked line reported, with that rule's text);
+# no other error. The program is otherwise valid olang.
+fn A(x I64) I64 networkonly(lan, lan) { return x } # C10k
+
+Secret I64 = 1
+prove: Secret noreach(files, files) # C10k
+
+fn main() { Println($A(1) + $Secret) }

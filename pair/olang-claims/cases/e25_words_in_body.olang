@@ -1,0 +1,11 @@
+# EXPECT: error C4q at every line marked # C4q (each marked line reported, with that rule's text);
+# no other error. The program is otherwise valid olang.
+# Messages: "write noalloc in this function's signature", terminates, nonetwork.
+fn F(x I64) I64 {
+    prove: noalloc # C4q
+    prove: terminates nofiles # C4q
+    prove { nonetwork, x > 0 } # C4q
+    return x
+}
+
+fn main() { Println($F(1)) }

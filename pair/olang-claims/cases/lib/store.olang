@@ -1,0 +1,25 @@
+# a library module for the cases: claims about it are written in other files
+Cache I64 = 3
+
+fn Get(list Vec<I64>&, index I64) I64 pure {
+    return list[index]
+}
+
+fn Put(list mut Vec<I64>&, x I64) {
+    list.Push(x)
+}
+
+fn Pop(list mut Vec<I64>&) I64 {
+    x := try list.Pop() catch { return 0 }
+    return x
+}
+
+fn Divmod(a I64, b I64) I64, I64 pure {
+    return a / b, a % b
+}
+
+fn Name(x I64) String pure {
+    return $x
+}
+
+extern fn abs(x I32) I32

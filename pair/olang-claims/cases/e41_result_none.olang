@@ -1,0 +1,12 @@
+# EXPECT: error C7b at every line marked # C7b (each marked line reported, with that rule's text);
+# no other error. The program is otherwise valid olang.
+fn F(x mut Vec<I64>&) {
+    prove: result > 0 # C7b
+    x.Push(1)
+}
+
+fn main() {
+    v := Vec<I64>()
+    F(v)
+    Println($v.Len())
+}

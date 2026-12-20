@@ -1,0 +1,8 @@
+# EXPECT: error C2a at every line marked # C2a (each marked line reported, with that rule's text);
+# no other error. The program is otherwise valid olang.
+type Cues struct() {
+    Count I64 = 2
+    prove: Count >= 0 # C2a
+}
+
+fn main() { Println($Cues().Count) }

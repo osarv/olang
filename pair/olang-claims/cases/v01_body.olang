@@ -1,0 +1,57 @@
+# EXPECT: compiles and runs, prints "4 3 1 2 -1 0 1 6"
+# R1, R3, R6, R7: prove statements in bodies. At the first points a condition is the function's entry condition
+# (or, with exit/result, a guarantee proved at every return); later ones are facts at their point; `prove { }` lists
+# several, on one line with commas or one per line; entry/exit name a parameter's value at the start and at the
+# return; result[i] and params[i] are zero-based; a flow of a parameter or local is the one word claim a body makes.
+# Lines marked `# claim` are the claims; the twin (cases/twins/) blanks them and builds today; both must give the
+# same bytes.
+fn Get(list Vec<I64>&, index I64) I64 noalloc {
+    prove: index >= 0 and index < list.Len() # claim
+    prove: result == list[index] # claim
+    return list[index]
+}
+
+fn DivMod(a I64, b I64) I64, I64 {
+    prove { b > 0, result[0] * b + result[1] == a } # claim
+    prove { # claim
+        result[1] >= 0 # claim
+        result[1] < b # claim
+    } # claim
+    return a / b, a % b
+}
+
+fn Push(list mut Vec<I64>&, x I64) {
+    prove: exit list.Len() == entry list.Len() + 1 # claim
+    list.Push(x)
+    prove: list.Len() > 0 # claim
+}
+
+fn Sign(x I64) I64 {
+    prove: params[0] == x # claim
+    prove: x noreach(internet, files) # claim
+    if x < 0 {
+        prove: x < 0 # claim
+        return -1
+    }
+    prove: not (x < 0) # claim
+    if x == 0: return 0
+    return 1
+}
+
+fn Sum(xs Vec<I64>&) I64 {
+    s := 0
+    for x in xs {
+        prove: s >= 0 or x < 0 # claim
+        s += x
+    }
+    prove: s noreach(network) # claim
+    return s
+}
+
+fn main() {
+    v := Vec<I64>()
+    Push(v, 3)
+    Push(v, 4)
+    q, r := DivMod(7, 3)
+    Println($Get(v, 1) + " " + $Get(v, 0) + " " + $r + " " + $q + " " + $Sign(-5) + " " + $Sign(0) + " " + $Sign(9) + " " + $(Sum(v) - 1))
+}

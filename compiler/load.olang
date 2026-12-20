@@ -1123,6 +1123,18 @@ fn (l mut Loader&) parse(mi I64) {
     l.groups(mi, m.Decls)
 }
 
+# SPEC 6.12: how many claims the compiled modules hold that the compiler does not decide - "N claims not checked"
+fn (l Loader&) ClaimCount() I64 {
+    n I64 = 0
+    for m in l.Mods {
+        if m.parser is null: continue
+        for c in m.parser!.Claims {
+            if c.Prover: n++
+        }
+    }
+    return n
+}
+
 # M13, B9c: the modules loaded or to be parsed again since the last check, parsed - before the next check, so every
 # import a decided condition added is known when any module is parsed
 fn (l mut Loader&) ParseDecided() {

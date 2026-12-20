@@ -27,6 +27,7 @@ which builds the optimized one); `make fixedpoint` checks that compiler builds i
 | `diagmsg.olang` | what a diagnostic is (`Msg`: its `msgs.Diag`, its rule, its headline, and its note and help) - apart from msgs so msgs's functions are no builders (D19a) |
 | `diag.olang` | collecting, ordering and rendering diagnostics, `explain RULE` |
 | `cond.olang` | build constants and top-level conditions (B9, B10) |
+| `claims.olang` | the decisions of `prove` statements and word claims: words, recognition, diagnostics, counting (SPEC 6.12) |
 | `fetch.olang` | remote imports and the lock file (M23) |
 | `load.olang` | the program's modules: root, prelude, imports |
 | `names.olang` | declaration tables and name resolution |

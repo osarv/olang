@@ -14,6 +14,7 @@
 # builder (D19a) - its type is declared beside diag's other kinds of records, not here.
 
 import r "diagmsg"
+import "claims"
 
 # a token as a reader sees it: its text in quotes, each byte that does not print escaped
 fn Tok(text String&) String {
@@ -1083,6 +1084,30 @@ type Diag enum {
     SetSliceAxis
     RowsInPlaceLent
     UnionMemberNoField
+    ClaimC1b
+    ClaimC1e
+    ClaimC3a
+    ClaimC10b
+    ClaimC10c
+    ClaimC10d
+    ClaimC10e
+    ClaimC10f
+    ClaimC10g
+    ClaimC10h
+    ClaimC10i
+    ClaimC10j
+    ClaimC10k
+    ClaimC2h
+    ClaimC1f
+    ClaimC1g
+    ClaimC2i
+    ClaimC3c
+    ClaimC4q
+    ClaimC1h
+    ClaimC2a
+    ClaimC3b
+    ClaimC10a
+    ClaimC10m
 }
 
 # one function each, under the id it is known by
@@ -2175,6 +2200,32 @@ fn ColumnAssigned() r.Msg { return r.Msg(Diag.ColumnAssigned, "T7e", "a column i
 fn TraitMethodEffect(ty String&, tok String&, does String&, tr String&, word String&) r.Msg { return r.Msg(Diag.TraitMethodEffect, "T30c, T22b", $ty + "'s " + $tok + " may " + $does + ", and " + $tr + "'s " + $tok + " promises '" + $word + "'", "every call through an 'any " + $tr + "&' relies on it", "give " + $ty + " a method that does not, or take '" + $word + "' off the trait's method") }
 fn TraitMethodBeyondField(ty String&, tok String&, does String&, tr String&) r.Msg { return r.Msg(Diag.TraitMethodBeyondField, "T30c, T22b", $ty + "'s " + $tok + " " + $does, "no promise of " + $tr + "'s " + $tok + " can say that", "call it directly, or through generic code") }
 fn TraitMethodBeyond(ty String&, tok String&, does String&, tr String&, word String&) r.Msg { return r.Msg(Diag.TraitMethodBeyond, "T30c, T22b", $ty + "'s " + $tok + " " + $does, $tr + "'s " + $tok + " says nothing of that", "write '" + $word + "' after its signature in the trait") }
+
+# claims (SPEC.md 6.12): the text is compiler/claims's
+fn ClaimC1b(arg I64) r.Msg { return r.Msg(Diag.ClaimC1b, "C1b", claims.Body(3, arg)) }
+fn ClaimC1e(arg I64) r.Msg { return r.Msg(Diag.ClaimC1e, "C1e", claims.Body(6, arg)) }
+fn ClaimC3a(arg I64) r.Msg { return r.Msg(Diag.ClaimC3a, "C3a", claims.Body(14, arg)) }
+fn ClaimC10b(arg I64) r.Msg { return r.Msg(Diag.ClaimC10b, "C10b", claims.Body(47, arg)) }
+fn ClaimC10c(arg I64) r.Msg { return r.Msg(Diag.ClaimC10c, "C10c", claims.Body(48, arg)) }
+fn ClaimC10d(arg I64) r.Msg { return r.Msg(Diag.ClaimC10d, "C10d", claims.Body(49, arg)) }
+fn ClaimC10e(arg I64) r.Msg { return r.Msg(Diag.ClaimC10e, "C10e", claims.Body(50, arg)) }
+fn ClaimC10f(arg I64) r.Msg { return r.Msg(Diag.ClaimC10f, "C10f", claims.Body(51, arg)) }
+fn ClaimC10g(arg I64) r.Msg { return r.Msg(Diag.ClaimC10g, "C10g", claims.Body(52, arg)) }
+fn ClaimC10h(arg I64) r.Msg { return r.Msg(Diag.ClaimC10h, "C10h", claims.Body(53, arg)) }
+fn ClaimC10i(arg I64) r.Msg { return r.Msg(Diag.ClaimC10i, "C10i", claims.Body(54, arg)) }
+fn ClaimC10j(arg I64) r.Msg { return r.Msg(Diag.ClaimC10j, "C10j", claims.Body(55, arg)) }
+fn ClaimC10k(arg I64) r.Msg { return r.Msg(Diag.ClaimC10k, "C10k", claims.Body(56, arg)) }
+fn ClaimC2h(arg I64) r.Msg { return r.Msg(Diag.ClaimC2h, "C2h", claims.Body(61, arg)) }
+fn ClaimC1f(arg I64) r.Msg { return r.Msg(Diag.ClaimC1f, "C1f", claims.Body(64, arg)) }
+fn ClaimC1g(arg I64) r.Msg { return r.Msg(Diag.ClaimC1g, "C1g", claims.Body(65, arg)) }
+fn ClaimC2i(arg I64) r.Msg { return r.Msg(Diag.ClaimC2i, "C2i", claims.Body(67, arg)) }
+fn ClaimC3c(arg I64) r.Msg { return r.Msg(Diag.ClaimC3c, "C3c", claims.Body(68, arg)) }
+fn ClaimC4q(arg I64) r.Msg { return r.Msg(Diag.ClaimC4q, "C4q", claims.Body(69, arg)) }
+fn ClaimC1h(arg I64) r.Msg { return r.Msg(Diag.ClaimC1h, "C1h", claims.Body(79, arg)) }
+fn ClaimC2a(arg I64) r.Msg { return r.Msg(Diag.ClaimC2a, "C2a", claims.Body(7, arg)) }
+fn ClaimC3b(arg I64) r.Msg { return r.Msg(Diag.ClaimC3b, "C3b", claims.Body(15, arg)) }
+fn ClaimC10a(arg I64) r.Msg { return r.Msg(Diag.ClaimC10a, "C10a", claims.Body(46, arg)) }
+fn ClaimC10m(arg I64) r.Msg { return r.Msg(Diag.ClaimC10m, "C10m", claims.Body(78, arg)) }
 
 test "a message is its text, its arguments in their places" {
     m := Expected("'}'", Tok("South"))

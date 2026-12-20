@@ -1,0 +1,12 @@
+# EXPECT: error C1b at every line marked # C1b (each marked line reported, with that rule's text);
+# no other error. The program is otherwise valid olang.
+fn F(x I64) I64 { return x }
+
+test "f" {
+    prove: F(1) == 1 # C1b
+    if F(1) == 1 {
+        prove { F(2) == 2 } # C1b
+    }
+}
+
+fn main() { Println($F(1)) }

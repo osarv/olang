@@ -1,0 +1,16 @@
+# EXPECT: error C4m at every line marked # C4m (each marked line reported, with that rule's text);
+# no other error. The program is otherwise valid olang.
+fn Get(x I64) I64 { return x }
+
+fn (b Box&) N() I64 { return 1 }
+
+type Box struct() {
+    V I64 = 0
+}
+
+prove: Get noalloc # C4m
+prove: Get terminates nofiles # C4m
+prove: Box.N noalloc # C4m
+prove: Get(x) == x # fine: a law about a call is not a word claim
+
+fn main() { Println($Get(1) + $Box().N()) }

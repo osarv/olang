@@ -1,3 +1,53 @@
+=== checks/cases/agent_ampreceiver.olang
+| FIELD 2:24-2:25
+| FN 4:1-4:14
+| TYPE 2:1-2:27
+| -- diagnostics
+| error D7 3:5
+=== checks/cases/agent_fntypeunnamed.olang
+| FN 4:1-4:14
+| -- diagnostics
+| error T2 3:15
+=== checks/cases/agent_implblock.olang
+| FIELD 3:26-3:27
+| FN 7:1-7:14
+| TYPE 3:1-3:29
+| -- diagnostics
+| error D7 4:1
+=== checks/cases/agent_importquote.olang
+| EXPR 4:13-4:25
+| FN 4:1-4:27
+| -- diagnostics
+| error M3 3:8
+=== checks/cases/agent_matcharrow.olang
+| FN 9:1-9:14
+| TYPE 3:1-3:45
+| -- diagnostics
+| error S12 6:9
+=== checks/cases/agent_mutdecl.olang
+| -- diagnostics
+| error D3 3:5
+=== checks/cases/agent_pathcolons.olang
+| -- diagnostics
+| error  4:13
+=== checks/cases/agent_spawnblock.olang
+| -- diagnostics
+| error P1 3:5
+=== checks/cases/agent_spawnhandle.olang
+| FN 2:1-2:24
+| RETURN 2:14-2:22
+| -- diagnostics
+| error P1 4:10
+=== checks/cases/agent_structfirst.olang
+| FN 3:1-3:14
+| -- diagnostics
+| error D4 2:1
+=== checks/cases/agent_vardecl.olang
+| -- diagnostics
+| error D3 3:5
+=== checks/cases/agent_whileloop.olang
+| -- diagnostics
+| error S9 5:5
 === checks/cases/b10cnodefine.olang
 | VAR 10:5-10:28
 | VAR 4:1-4:17
@@ -462,10 +512,8 @@
 | -- diagnostics
 | error T21 3:12
 === checks/cases/t21cmisplaced.olang
-| FN 4:1-4:28
-| VAR 4:13-4:26
 | -- diagnostics
-| error T21c 3:21
+| error T21c 4:24
 === checks/cases/t21cmisplacedlambda.olang
 | FN 3:1-3:53
 | RETURN 3:40-3:51
@@ -1095,6 +1143,275 @@
 | error E10c 148:20
 | error E10c 84:16
 | error E10c 98:9
+=== pair/olang-claims/cases/e01_prove_no_colon.olang
+| EXPR 13:13-13:27
+| FN 13:1-13:29
+| -- diagnostics
+| error C1f 10:1
+| error C1f 11:1
+| error C1f 4:5
+| error C1f 9:1
+=== pair/olang-claims/cases/e02_claim_without_prove.olang
+| EXPR 14:13-14:42
+| FN 14:1-14:44
+| IMPORT 3:1-3:19
+| -- diagnostics
+| error C1g 10:5
+| error C1g 5:1
+| error C1g 6:1
+| error C1g 7:1
+=== pair/olang-claims/cases/e04_bare_condition_in_test.olang
+| EXPR 11:13-11:27
+| FN 11:1-11:29
+| FN 4:1-4:29
+| RETURN 4:19-4:27
+| -- diagnostics
+| error D12 8:13
+=== pair/olang-claims/cases/e05_prove_in_test.olang
+| EXPR 12:13-12:27
+| FN 12:1-12:29
+| FN 3:1-3:29
+| RETURN 3:19-3:27
+| -- diagnostics
+| error C1b 6:5
+=== pair/olang-claims/cases/e06_expect_outside_test.olang
+| EXPR 8:13-8:27
+| FN 8:1-8:29
+| -- diagnostics
+| error  4:14
+=== pair/olang-claims/cases/e08_assign_in_claim.olang
+| EXPR 10:13-10:27
+| FN 10:1-10:29
+| -- diagnostics
+| error C1e 5:12
+=== pair/olang-claims/cases/e09_empty_block.olang
+| EXPR 10:13-10:27
+| FN 10:1-10:29
+| -- diagnostics
+| error C1h 4:5
+| error C1h 8:1
+=== pair/olang-claims/cases/e10_claim_in_struct.olang
+| EXPR 8:13-8:35
+| FN 8:1-8:37
+| -- diagnostics
+| error C2a 5:5
+=== pair/olang-claims/cases/e11_stray_marker.olang
+| EXPR 12:13-12:46
+| FIELD 9:5-9:14
+| FN 12:1-12:48
+| IMPORT 3:1-3:19
+| TYPE 8:1-10:2
+| -- diagnostics
+| error C2i 5:8
+| error C2i 6:8
+=== pair/olang-claims/cases/e12_phrases.olang
+| EXPR 11:13-11:27
+| FN 11:1-11:29
+| FN 4:1-4:29
+| RETURN 4:19-4:27
+| -- diagnostics
+| error C3a 6:8
+| error C3a 7:8
+| error C3a 8:9
+| error C3a 9:1
+=== pair/olang-claims/cases/e13_unknown_word.olang
+| EXPR 8:13-8:27
+| FN 3:1-3:29
+| FN 8:1-8:29
+| RETURN 3:19-3:27
+| -- diagnostics
+| error C3b 5:16
+| error C3b 6:16
+=== pair/olang-claims/cases/e14_lifetime_in_item.olang
+| EXPR 8:13-8:34
+| FN 8:1-8:36
+| IMPORT 3:1-3:19
+| -- diagnostics
+| error C3c 5:18
+| error C3c 6:18
+=== pair/olang-claims/cases/e25_words_in_body.olang
+| EXPR 11:13-11:27
+| FN 11:1-11:29
+| -- diagnostics
+| error C4q 5:12
+=== pair/olang-claims/cases/e26_words_in_lambda.olang
+| -- diagnostics
+| error C4q 5:16
+=== pair/olang-claims/cases/e35_entry_where_no_function.olang
+| EXPR 17:13-17:47
+| FIELD 4:5-4:18
+| FN 11:1-11:29
+| FN 17:1-17:49
+| RETURN 11:19-11:27
+| TYPE 3:1-5:2
+| VAR 8:1-8:14
+| -- diagnostics
+| error  14:18
+=== pair/olang-claims/cases/e36_entry_literal.olang
+| EXPR 9:13-9:27
+| FN 9:1-9:29
+| -- diagnostics
+| error  4:18
+=== pair/olang-claims/cases/e44_result_outside.olang
+| EXPR 15:13-15:43
+| FIELD 4:5-4:18
+| FN 15:1-15:45
+| FN 9:1-9:29
+| RETURN 9:19-9:27
+| TYPE 3:1-5:2
+| -- diagnostics
+| error  12:19
+=== pair/olang-claims/cases/e49_clashes.olang
+| EXPR 23:13-23:27
+| FIELD 4:5-4:14
+| FN 11:1-11:33
+| FN 17:1-21:2
+| FN 23:1-23:29
+| FN 9:1-9:34
+| RETURN 11:23-11:31
+| RETURN 20:5-20:19
+| RETURN 9:24-9:32
+| TYPE 3:1-5:2
+| VAR 18:5-18:22
+| VAR 19:5-19:21
+| VAR 7:1-7:19
+| -- diagnostics
+| error C2a 14:5
+=== pair/olang-claims/cases/e52_prover_words_on_lambda.olang
+| -- diagnostics
+| error C10a 3:28
+| error C10a 6:24
+=== pair/olang-claims/cases/e53_word_twice.olang
+| EXPR 9:13-9:27
+| FN 9:1-9:29
+| -- diagnostics
+| error C10b 3:1
+| error C10b 7:8
+=== pair/olang-claims/cases/e54_bare_and_list.olang
+| EXPR 9:13-9:27
+| FN 9:1-9:29
+| -- diagnostics
+| error C10c 3:1
+| error C10c 7:8
+=== pair/olang-claims/cases/e55_empty_list.olang
+| EXPR 7:13-7:27
+| FN 7:1-7:29
+| -- diagnostics
+| error C10d 3:17
+=== pair/olang-claims/cases/e56_list_shape.olang
+| EXPR 8:13-8:27
+| FN 8:1-8:29
+| -- diagnostics
+| error C10e 3:17
+=== pair/olang-claims/cases/e57_bad_network.olang
+| EXPR 13:13-13:59
+| FN 13:1-13:61
+| -- diagnostics
+| error C10f 11:29
+| error C10f 3:29
+| error C10f 5:29
+| error C10f 7:29
+| error C10f 9:29
+=== pair/olang-claims/cases/e58_quoted_name.olang
+| EXPR 10:13-10:45
+| FN 10:1-10:47
+| VAR 7:1-7:15
+| -- diagnostics
+| error C10g 3:29
+| error C10g 5:29
+| error C10g 8:23
+=== pair/olang-claims/cases/e59_bad_path.olang
+| EXPR 9:13-9:43
+| FN 9:1-9:45
+| -- diagnostics
+| error C10h 3:27
+| error C10h 5:27
+| error C10h 7:27
+=== pair/olang-claims/cases/e60_bad_program.olang
+| EXPR 7:13-7:35
+| FN 7:1-7:37
+| -- diagnostics
+| error C10i 3:26
+| error C10i 5:26
+=== pair/olang-claims/cases/e61_bad_device.olang
+| EXPR 5:13-5:27
+| FN 5:1-5:29
+| -- diagnostics
+| error C10j 3:29
+=== pair/olang-claims/cases/e62_duplicate_item.olang
+| EXPR 8:13-8:37
+| FN 8:1-8:39
+| VAR 5:1-5:15
+| -- diagnostics
+| error C10k 3:17
+| error C10k 6:15
+=== pair/olang-claims/cases/e63_word_on_next_line.olang
+| EXPR 13:13-13:35
+| FN 13:1-13:37
+| -- diagnostics
+| error  3:27
+| error  4:15
+| error  8:16
+| error  9:15
+=== pair/olang-claims/cases/e64_words_not_last.olang
+| CATCH 10:19-10:35
+| ERRORS 3:1-5:2
+| EXPR 11:5-11:16
+| FN 9:1-12:2
+| RETURN 10:27-10:33
+| VAR 10:5-10:35
+| -- diagnostics
+| error C10m 7:25
+=== pair/olang-claims/cases/e66_assume_reason.olang
+| EXPR 8:13-8:34
+| FN 8:1-8:36
+| IMPORT 3:1-3:19
+| -- diagnostics
+| error  5:18
+| error  6:18
+=== pair/olang-claims/cases/e67_import_condition.olang
+| EXPR 6:13-6:34
+| FN 6:1-6:36
+| -- diagnostics
+| error C2h 3:20
+| error C2h 4:22
+=== pair/olang-claims/cases/v03_signature.olang
+| ASSERT 11:21-11:25
+| ASSERT 11:26-11:33
+| ASSERT 11:34-11:41
+| ASSERT 11:42-11:49
+| ASSERT 11:50-11:59
+| ASSERT 11:60-11:68
+| CATCH 38:22-38:38
+| ERRORS 7:1-9:2
+| EXPR 39:5-39:97
+| FIELD 30:5-30:14
+| FN 11:1-13:2
+| FN 25:1-27:2
+| FN 37:1-40:2
+| IMPORT 5:1-5:34
+| RETURN 12:5-12:17
+| RETURN 26:5-26:13
+| RETURN 38:30-38:36
+| TYPE 29:1-31:2
+| VAR 38:5-38:38
+| -- diagnostics
+| error  15:44
+| error  20:45
+| error C1g 21:5
+| error L9 16:20
+| error L9 17:5
+| error T21c 33:23
+=== pair/olang-claims/cases/v05_tests.olang
+| BLOCK 4:5-4:45
+| EXPR 20:5-20:14
+| EXPR 21:5-21:24
+| FN 18:1-22:2
+| FN 3:1-6:2
+| RETURN 5:5-5:23
+| VAR 19:5-19:20
+| -- diagnostics
+| error D12 12:15
 === std/order.olang
 | ASSERT 113:5-113:105
 | ASSERT 114:5-114:111

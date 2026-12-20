@@ -1,0 +1,7 @@
+# EXPECT: error C11a at every line marked # C11a (each marked line reported, with that rule's text);
+# no other error. The program is otherwise valid olang.
+Limit I64 = 3
+prove: Limit > 5 # C11a
+prove { Limit > 0, Limit == 4 } # C11a
+
+fn main() { Println($Limit) }

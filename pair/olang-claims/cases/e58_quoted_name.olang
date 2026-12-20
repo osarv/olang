@@ -1,0 +1,10 @@
+# EXPECT: error C10g at every line marked # C10g (each marked line reported, with that rule's text);
+# no other error. The program is otherwise valid olang.
+fn A(x I64) I64 networkonly("lan") { return x } # C10g
+
+fn B(x I64) I64 devicesonly("camera") { return x } # C10g
+
+Secret I64 = 1
+prove: Secret noreach("internet") # C10g
+
+fn main() { Println($A(1) + $B(1) + $Secret) }

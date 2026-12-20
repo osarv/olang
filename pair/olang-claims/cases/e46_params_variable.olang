@@ -1,0 +1,9 @@
+# EXPECT: error C8a at every line marked # C8a (each marked line reported, with that rule's text);
+# no other error. The program is otherwise valid olang.
+fn F(x I64) I64 {
+    prove: params[x] > 0 # C8a
+    prove: params > 0 # C8a
+    return x
+}
+
+fn main() { Println($F(1)) }

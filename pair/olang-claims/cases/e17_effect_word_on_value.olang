@@ -1,0 +1,16 @@
+# EXPECT: error C4d at every line marked # C4d (each marked line reported, with that rule's text);
+# no other error. The program is otherwise valid olang.
+# Messages: noreach(network), noreach(files), "a value takes only noreach and reachonly", noreach(network).
+import "lib/store"
+
+Secret I64 = 42
+prove: Secret nonetwork # C4d
+prove: store.Cache nofiles # C4d
+prove: Secret terminates # C4d
+
+fn F(key I64) I64 {
+    prove: key nonetwork # C4d
+    return key
+}
+
+fn main() { Println($F(Secret) + $store.Cache) }

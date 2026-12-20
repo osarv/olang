@@ -1,0 +1,8 @@
+# EXPECT: error C12a at every line marked # C12a (each marked line reported, with that rule's text);
+# no other error. The program is otherwise valid olang.
+import "lib/store"
+
+assume store.Get terminates # C12a
+assume store.Put terminates because "" # C12a
+
+fn main() { Println($store.Cache) }

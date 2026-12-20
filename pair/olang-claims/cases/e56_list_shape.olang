@@ -1,0 +1,8 @@
+# EXPECT: error C10e at every line marked # C10e (each marked line reported, with that rule's text);
+# no other error. The program is otherwise valid olang.
+fn F(x I64) I64 nonetwork(lan) { # C10e
+    return x
+}
+
+
+fn main() { Println($F(1)) }

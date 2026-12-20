@@ -1,0 +1,6 @@
+# EXPECT: error C2h at every line marked # C2h (each marked line reported, with that rule's text);
+# no other error. The program is otherwise valid olang.
+import "lib/store" store.Cache > 0 # C2h
+import s2 "lib/store": nofiles # C2h
+
+fn main() { Println($store.Cache) }

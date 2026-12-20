@@ -1,0 +1,10 @@
+# EXPECT: error C1e at every line marked # C1e (each marked line reported, with that rule's text);
+# no other error. The program is otherwise valid olang.
+fn F(x I64) I64 {
+    y := x
+    prove: y = x # C1e
+    prove { y == x, y = 1 } # C1e
+    return y
+}
+
+fn main() { Println($F(1)) }

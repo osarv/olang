@@ -1,0 +1,10 @@
+# EXPECT: error C4r at every line marked # C4r (each marked line reported, with that rule's text);
+# no other error. The program is otherwise valid olang.
+fn main() {
+    f := fn(x I64) I64 {
+        prove: nofiles # C4r
+        prove: x noreach(internet) # fine: a flow of a parameter
+        return x
+    }
+    Println($f(1))
+}

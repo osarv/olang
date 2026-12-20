@@ -1,0 +1,8 @@
+# EXPECT: error C5b at every line marked # C5b (each marked line reported, with that rule's text);
+# no other error. The program is otherwise valid olang.
+import "lib/store"
+
+prove: store.Put(l, x) and store.Pop(l) # C5b
+prove: store.Put(l, x) and store.Put(l, y) and l.Len() > 0 # C5b
+
+fn main() { Println($store.Cache) }

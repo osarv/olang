@@ -1,0 +1,8 @@
+# EXPECT: error C10a at every line marked # C10a (each marked line reported, with that rule's text);
+# no other error. The program is otherwise valid olang.
+type Handler fn(x I64) I64 terminates # C10a
+
+fn main() {
+    f := fn(x I64) I64 nonetwork { return x } # C10a
+    Println($f(1))
+}

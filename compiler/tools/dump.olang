@@ -830,6 +830,10 @@ fn roundTrip(out mut io.Writer&, src source.Source&, std String&, prelude String
         out.Write("skipped: syntax errors\n")
         return
     }
+    if p.Claims.Len() > 0 or p.Desugared {
+        out.Write("skipped: claims and declaration words are not written back\n")
+        return
+    }
     once := unparse.Unparse(decls, names, src.Text, diags)
     written := source.Source(src.Path, once)
     ts2 := scan.Tokens.Scan(once)

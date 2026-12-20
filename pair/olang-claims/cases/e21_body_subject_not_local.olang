@@ -1,0 +1,15 @@
+# EXPECT: error C4j at every line marked # C4j (each marked line reported, with that rule's text);
+# no other error. The program is otherwise valid olang.
+import "lib/store"
+
+Secret I64 = 1
+
+fn F(x I64) I64 {
+    prove: store nofiles # C4j
+    prove: store.Get noalloc # C4j
+    prove: Secret noreach(internet) # C4j
+    prove: program nonetwork # C4j
+    return x
+}
+
+fn main() { Println($F(Secret) + $store.Cache) }

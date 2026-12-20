@@ -1,0 +1,11 @@
+# EXPECT: error S3 at every line marked # S3 (each marked line reported, with that rule's text);
+# no other error. The program is otherwise valid olang.
+# The message says "write prove: CONDITION".
+fn F(x I64) I64 {
+    x > 0 # S3
+    x > 0 and x < 9 # S3
+    not (x < 0) # S3
+    return x
+}
+
+fn main() { Println($F(1)) }

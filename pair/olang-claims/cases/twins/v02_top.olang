@@ -1,0 +1,46 @@
+# EXPECT: compiles and runs, prints "4 3 2"
+# R1, R2, R4, R5, R6, R7: prove statements at the top level, as a spec file writes them about code it may not edit.
+# A word item with no subject is this module's; `program` the whole program; a module, a function of another file and
+# a value (a global of another module, a global of this one) by name or path; laws over calls with free names bound
+# by the calls' plain arguments; an event claim (one non-pure call alone in the `and` chain: bare names after it,
+# entry before it, result its value); an entry condition (only entry terms); a type invariant (Type.field); a constant
+# (decided while compiling, true here); a block mixing words and conditions; a kind marker where it matches.
+import "lib/store"
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+type Cues struct() {
+    Count I64 = 2
+    Max I64 = 4
+}
+
+
+Limit I64 = 10
+
+Secret I64 = 42
+
+
+
+
+
+
+
+
+fn main() {
+    v := Vec<I64>()
+    store.Put(v, Secret - 38)
+    Println($store.Get(v, 0) + " " + $store.Cache + " " + $Cues().Count)
+}

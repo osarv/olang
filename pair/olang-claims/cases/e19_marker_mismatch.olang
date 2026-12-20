@@ -1,0 +1,9 @@
+# EXPECT: error C4f at every line marked # C4f (each marked line reported, with that rule's text);
+# no other error. The program is otherwise valid olang.
+import "lib/store"
+
+prove: module store.Get noalloc # C4f
+prove: fn store nofiles # C4f
+prove: type store.Cache noreach(internet) # C4f
+
+fn main() { Println($store.Cache) }

@@ -1,0 +1,13 @@
+import "lib/store"   nofiles
+prove:program  nonetwork
+prove:   store.Get terminates   noalloc
+prove {a_ok(), store.Cache>0}
+prove {
+  program nofiles
+      store.Get(list,index)==list[index]
+}
+fn a_ok() Bool terminates pure {
+  prove:   true
+  return true
+}
+fn main() { Println($a_ok()) }

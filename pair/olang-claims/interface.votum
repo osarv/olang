@@ -1,0 +1,600 @@
+votum 1
+interface 3
+language olang
+
+# olang claims, change item A: the `prove` statement and word claims (recognise, place, check, count, format, list,
+# hand to the prover). No prover and no verdicts here.
+# Owned by the BLIND spec thread "Redo blind spec for olang prove lines": written from the requirements only
+# (olang-design/prove-requirements.md of 2026-12-20, and the study sections it cites: 2.44, 2.47) and olang's SPEC.md
+# (L9, L18a, L19, M3, S3, T21c, G42); the spec thread never reads a function body of the compiler. The code thread
+# implements exactly this and asks for changes with a line "request: ..." under "requests" at the end of this file; the
+# spec thread decides and edits. Interface 3 replaces interface 2 (archive/interface2/): every claim statement now
+# begins with `prove`; there are no subject colons, no bare head words, no `NAME WORD` statements, no binders.
+#
+# Status of what is specified (requirements: D = decided by Oscar, R = recommended, M = the spec thread's own choice
+# within them, A = awaiting an answer, see "asks" at the end; an A item is specified as its recommendation):
+#   D  `prove: ITEM` and `prove { ITEMS }`; words under prove; words on declarations bare; entry/exit/result; expect in
+#      tests only, assert gone; one vocabulary, no phrases; same-file word claims refused; claim collection; assume
+#      counts from the root package only; -check-claims (status 2); "N claims not checked (no prover installed)".
+#   R  the word table and kinds, subject resolution, condition rules (pure values, one event, free names, type
+#      instances), import word tail, signature words on declarations and their order and wrap rule, doc/fix/fmt.
+#   M  the codes, the diagnostics' numbering and texts, the prover-interface line format, the formatter's layout.
+#
+# Shape. Every DECISION lives in one pure module, compiler/claims (file compiler/claims.olang), over small whole-number
+# codes, so the vows can state it. The scanner, parser, checker, formatter, `olang doc`, `olang fix`, `olang prove`
+# and the LSP gather facts (token classes, what a name resolves to, how many results and parameters a function has,
+# where a statement stands) into the inputs below, call these functions, and act on the codes they return.
+# compiler/claims: no files, no network, no processes, no clock, no terminal, no globals it writes, never fails.
+#
+# ---- the language, in one screen (what the codes below decide) ----
+#     prove_stmt = "prove" ( ":" item | "{" list(item) "}" )         list: L18a (commas on a line, line ends across lines)
+#     item       = condition | [ marker ] [ subject ] word { word }   (a flow word takes its list: noreach(PLACE, ...))
+#     subject    = "program" | path          path = NAME { "." NAME }          marker = "module" | "fn" | "type"
+#     signature  = ... result [ "?" errors ] [ "noreturn" ] { word }               (T21c, now also on declarations)
+#     import     = "import" [ NAME ] STRING [ "link" STRING ] { word }            (M3, the word tail)
+# A claim is never executed: no code, no run-time check, no compile-time evaluation, except (1) a top-level condition
+# with no free name, no event and no type instance (a constant) is decided by the compile-time evaluator, and (2) under
+# `olang build -check-claims` body conditions and event claims become run-time checks that end the run with status 2.
+#   in a body:      prove: index >= 0              a fact at this point; at the first points the function's entry
+#                                                  condition (callers must establish it), with exit/result a guarantee
+#                   prove: key noreach(internet)   a flow of a parameter or local (the one word claim a body makes)
+#   at top level:   prove: nofiles                 this module (every function defined in it and all they call)
+#                   prove: program nonetwork       the whole program
+#                   prove: store nofiles           a module imported by this file
+#                   prove: store.Get noalloc terminates                a function of another file
+#                   prove: store.cache reachonly(store.Get)            a value (a global or field), by name or path
+#                   prove: store.Get(list, index) == list[index]       a law: `list`, `index` are free names
+#                   prove: store.Push(list, x) and list.Len() == entry list.Len() + 1     an event claim
+#                   prove: store.Get(list, index) and entry index < entry list.Len()      an entry condition (callers)
+#                   prove: Cues.Count >= 0 and Cues.Count <= Cues.Max                     a type invariant
+#                   prove: Table.Len() == Kinds.Len()                                     a constant (decided now)
+#   in a test:      expect CONDITION               the only run-time check (assert is gone)
+# Inside an item, recognition needs one token: an item that begins with a word of the table, or with a name or path
+# followed by one, or with a kind marker followed by a name, is a word claim; anything else is a condition.
+# A statement (outside prove) that begins with a word of the table, or with a name or path followed by one, is an
+# error asking for `prove:`; a bare condition statement is the S3 error asking for `prove:` (in a test, `expect`).
+#
+# ---- codes ----
+# Word codes (WordCode; one table for signatures and claims; ascending = the formatter's order):
+#   compiler-only: 1 noalloc 2 noblock 3 nospawn 4 norecurse 5 noextern 6 pure 7 returns
+#                  8 noborrow 9 borrows 10 keeps            (8-10: the lifetime words; T21c keeps their grammar)
+#   prover-only:   11 terminates 12 nopanic 13 nooverflow 14 noclock 15 nonetwork 16 nofiles 17 noexec 18 nodevices
+#                  19 networkonly 20 filesonly 21 execonly 22 devicesonly 23 noreach 24 reachonly
+#   0 not a word. Kinds (WordKind): 1 behaviour (1-7, 11-14), 2 effect (15-22), 3 flow (23, 24), 4 lifetime (8-10).
+#   Families (a bare word and its list form; never both on one subject): 1 network (15, 19), 2 files (16, 20),
+#   3 exec (17, 21), 4 devices (18, 22); 0 none. List forms (HasList): 19-24.
+# Reserved-word codes (Reserved): 1 entry, 2 exit, 3 expect, 4 prove, 100 + w for a prover-only word w (111 ... 124);
+#   0 other (the compiler-only words are L9 keywords or T21c words already; program, module, result, params, assert,
+#   assume, always are not reserved).
+# Token classes (the parser's view of one token): 1 a word of the table, 2 a name (identifier or dotted path, not a
+#   word of the table; `program` is a name), 3 ":", 4 "{", 5 a token that begins an expression and is not a name (a
+#   literal, `not`, `-`, `(`, `[`), 6 anything else (`=`, `:=`, `:~`, `.`, an operator, `}`, `,`, the end of the line).
+# Introducers (IntroOf, the text of a statement's first token): 1 prove, 2 expect, 3 assert, 0 other. `assert` counts
+#   only when it names nothing visible (a declared `assert` stays an ordinary name).
+# Statement classes (StatementClass; 0 = an ordinary statement): 1 `prove:`, 2 `prove {`, 3 expect CONDITION,
+#   4 assert EXPR (removed), 5 a claim without prove (a word of the table first, or a name or path and a word),
+#   6 `prove` followed by anything but ":" or "{".
+# Bare expression statements (BareStatement, for class 0): shape 1 a comparison at the top (== != < <= > >= in, not
+#   in), 2 and/or at the top, 3 not at the top, 4 a call is the whole expression, 5 an assignment or declaration (S4),
+#   6 a lone value (a name, a literal, a field, an index).
+# Where a statement stands: 1 a function's or method's body, 2 a lambda's or a spawn body's body (2.45: `prove` there
+#   is about the task), 3 inside a test block, at any depth, 4 top level, 5 anywhere else (a struct or enum body).
+# Item kinds (ItemKind): 1 words, no subject; 2 a subject and words; 3 a condition; 4 a kind marker not followed by a
+#   subject and a word.
+# Subject kinds (what an item's subject resolved to, in the writing file: its own declarations, then in a body its
+#   locals and parameters, then imported module names, then `program`):
+#   1 the program, 2 a module imported by the writing file, 3 a function or method of another module, with a body,
+#   4 a type, 5 a global or a field (`Type.field`) of THIS file's module, 6 a parameter or local (in a body only),
+#   7 nothing (also a module the writing file does not import, a parameter by path), 8 a name with two meanings and
+#   no kind marker, 9 a function without a body (`extern fn`), 10 a global or field of ANOTHER module,
+#   11 `program` while a declaration named `program` is visible, 12 a function or method declared in the writing file,
+#   13 no subject written (the enclosing scope: the module at top level)
+# Kind markers: 0 none, 1 `module`, 2 `fn`, 3 `type`.
+# Call positions (CallRole): 1 the call is the whole condition or a direct operand of the condition's top-level `and`
+#   chain; 2 anywhere else (an argument, an operand of a comparison, an arithmetic operator, `or` or `not`).
+# Call roles: 1 a value, 2 the event (the condition's one call that "happens": bare names are the state after it,
+#   `entry x` the state before it, `result` its returned value).
+# Condition classes (ConditionClass, top level only): 3 an event claim, 4 a law (free names, no event), 5 a type
+#   invariant (type instances, no free name, no event), 6 a constant (none of these). (1 and 2 are body contexts.)
+# Contexts of a condition (for entry/exit/result/params): 1 a function's or method's body, 2 a lambda's or spawn
+#   body, 3 a top-level event claim, 4 a top-level law, 5 a type invariant, 6 a constant, 7 an `expect`.
+# Roots (what follows `entry`/`exit`, or the clause word itself):
+#   1 a parameter (in a body) or a free name (at top level)   2 the receiver   3 a global (also `alias.Name`)
+#   4 a local (also a loop or match binding, a lambda's capture)   5 `result`   6 `params` (with `[N]` or not)
+#   7 a type instance (`Cues.Count`)   8 not a value (a function, a type, a module, an enum case)   9 a name
+#   resolving to nothing   10 not a name (a literal, an operator, `)`, `]`, the end)   11 `entry` or `exit`
+#   12 a parenthesized expression   13 `result`/`params` while a parameter, free name or local of that name is visible
+# Type members (TypeMember, `TYPE.NAME` in a condition): 1 a field of TYPE, 2 a member of the type's namespace
+#   (`I64.Max`, `T.Fields`, a function named through its type), 3 nothing.
+# Places in noreach/reachonly (PlaceOf): 1 machine 2 lan 3 internet 4 network 5 files 6 exec 7 devices; 0 other.
+#   A place item is a place word, a device name (DeviceOf), a function name (unquoted, resolved; `fn NAME` when the name
+#   is also a place word), or a quoted absolute path (PathText).
+# Diagnostics (0 = fine). Rule names are SPEC section "Claims", prefix C (66 is olang's S3). Codes of interface 2 keep
+# their numbers where the rule lives on; the retired ones (2, 8, 9, 10, 11, 12, 13, 22, 23, 63) are never reused and
+# have no rule and no message.
+#   1 C1   a lone value does nothing (S3 kept for values)
+#   3 C1b  a claim in a test is not checked when the test runs: write expect
+#   4 C1c  expect is for tests only; in program code write prove: CONDITION
+#   5 C1d  assert is removed
+#   6 C1e  a claim compares with ==; = assigns (an `=` at the top of a condition item)
+#   7 C2a  a claim cannot stand here
+#   14 C3a olang has no phrases: write the word (named when there is one)
+#   15 C3b not a word of the table
+#   16 C4a the subject names nothing (a module must be imported by the file that names it)
+#   17 C4b the name has two meanings: write module, fn or type before it
+#   18 C4c a type takes no word claims: name a function, a field (Type.field), or state an invariant
+#   19 C4d a value takes only noreach and reachonly (the place to write is named)
+#   20 C4e a flow word is about a value: write prove: VALUE noreach(...)
+#   21 C4f the kind marker does not match what the name is
+#   24 C4i a function without a body: state its words with assume
+#   25 C4j a subject in a body is a parameter or local; claims about other things stand at the top level
+#   26 C4k `program` names a declaration here: rename it to claim about the whole program
+#   27 C4l the place name is also a function's: write fn NAME
+#   28 C6a entry/exit before result: result is already the value at the return
+#   29 C6b entry/exit on a local
+#   30 C6c entry/exit in an invariant, a constant or a test
+#   31 C6d entry/exit is followed by a name, params[N] or a parenthesized expression
+#   32 C6e one of entry/exit per symbol
+#   33 C6f entry/exit names no parameter, free name, receiver or global
+#   34 C7a bare result in a function with several results
+#   35 C7b result in a function that returns nothing
+#   36 C7c result[N] with N not below the number of results
+#   37 C7d result[...] with several results takes a whole-number literal
+#   38 C7e result in an invariant, a constant or a test
+#   39 C7f result/params while a parameter, free name or local of that name is visible: rename it
+#   40 C8a params is followed by [N] with N a whole-number literal
+#   41 C8b params[N] with N not below the number of parameters (the receiver not counted)
+#   42 C8c params outside a body's claim (at top level the free names are the arguments)
+#   43 C9  a declaration named by a reserved word (rename hint)
+#   44 C9a a reserved word used as a name in code
+#   45 C9b an import whose namespace name is a reserved word
+#   46 C10a prover-only words stand only on a declared function or method (not a lambda, function type or
+#        constructor); the compiler-only words keep T21c's places and are now also accepted on declarations
+#   47 C10b the same word twice in one item or signature   48 C10c a bare word and its list form together
+#   49 C10d a list form with an empty list: write the bare word
+#   50 C10e a bare word takes no list; a list form needs one
+#   51 C10f not a network item (tier, IPv4 address, mask, host name, with an optional port)
+#   52 C10g a tier, place or device name is written without quotes
+#   53 C10h not an absolute path (a folder ends with its separator)
+#   54 C10i not a program name or an absolute path to a file
+#   55 C10j not a device name                         56 C10k the same item twice in one list
+#   57 C10l a signature's words stand on its line, or go on to the next only after a line ending in a word
+#   58 C11a a constant claim is false                 59 C11b a constant claim is not decided while compiling
+#   60 C12a an assumption states its reason: because "..."
+#   61 C2h an import takes words, not a condition (`import "store" nofiles`)
+#   62 C4m the function is declared in this file: write the word in its signature
+#   64 C1f prove is followed by ":" and one claim, or by "{" and a list of claims
+#   65 C1g a claim statement begins with prove: write prove: ...
+#   66 S3  a condition alone does nothing: write prove: CONDITION (in a test: write expect CONDITION)
+#   67 C2i a kind marker begins a word claim: module, fn or type, a name, then words
+#   68 C3c a lifetime word (borrows, noborrow, keeps) is written in a signature
+#   69 C4q this function's words are written in its signature
+#   70 C4r a lambda or task takes no words: claim a named function or the module at the top level
+#   71 C5a a call of a function that is not pure is not a value: write it as the event, alone, joined by and
+#   72 C5b one event per condition (two calls of functions that are not pure)
+#   73 C5d the name names nothing (at the top level a free name is a plain argument of a call in the same condition)
+#   74 C5e a free name is bound by parameters of different types
+#   75 C5f an arbitrary value of a type (Type.field) is written only at the top level
+#   76 C5g the type has no such field
+#   77 C6g entry, exit and result at the top level need an event in the condition
+#   78 C10m a signature's words come last: after the result, the error set and noreturn
+#   79 C1h prove { } holds at least one claim
+# Declaration kinds (for Clash): 1 local, 2 parameter, 3 function (not a method), 4 method, 5 field, 6 type, 7 global,
+#   8 generic type parameter, 9 enum case or error word, 10 import namespace (an alias, or the file's last path element
+#   when no alias is written), 11 loop name, 12 any other declared name
+# Doc origins (DocTag): 1 signature, 2 claim (with its source), 3 module, 4 program, 5 import.
+# Verdicts (VerdictText): 1 PROVED, 2 DISPROVED, 3 UNKNOWN, 4 NOT CHECKED; 0 none.
+
+module compiler/claims
+
+type Use struct()
+  Word I64        # the state word before the symbol: 1 `entry`, 2 `exit`, 0 none (a bare `result`, `params`, name)
+  Root I64        # one of the Root codes above
+  Index I64       # for `result`/`params`: N when `[N]` follows with N a whole-number literal of at most 6 digits;
+                  # -1 when no `[` follows; -2 when `[` follows but not a literal of that form
+
+type Context struct()
+  Kind I64        # one of the Context codes above
+  Results I64     # contexts 1, 2: the number of results of the function, lambda or task the claim stands in (D8c; a
+                  # spawn body 0); context 3: of the event's function. 0 when it returns nothing; 0 for contexts 4-7.
+                  # A result of an error union `T ? E` counts as one result.
+  Params I64      # contexts 1, 2: the number of declared parameters, the receiver not counted; 0 for 3 to 7
+
+# ---- words ----
+fn WordCode(word String&) I64
+  # the word code of a text (table above), 0 for every other text; case-sensitive ("NoNetwork" is 0)
+fn WordKind(word I64) I64
+  # 1 for 1-7 and 11-14, 2 for 15-22, 3 for 23 and 24, 4 for 8-10, 0 for every other code
+fn Checker(word I64) I64
+  # who decides the word: 1 the compiler (1-10, G42 facts and T21c), 2 the prover (11-24), 0 for every other code. A
+  # word has the same checker wherever it is written; without a prover, words with checker 2 are NOT CHECKED.
+fn Family(word I64) I64
+  # 1 for 15 and 19, 2 for 16 and 20, 3 for 17 and 21, 4 for 18 and 22, 0 for every other code
+fn HasList(word I64) Bool
+  # true exactly for 19-24
+fn WordText(word I64) String
+  # the word's text for every code of the table, "" for every other code
+fn WordFits(word I64, subject I64) I64
+  # 0 when the word may be claimed of a subject of this kind in a prove item (subject codes above), else:
+  #   word not in the table (WordKind 0) -> 15 (C3b)
+  #   kind 4 (lifetime) -> 68 (C3c), whatever the subject
+  #   subject 4 (a type) -> 18 (C4c)
+  #   subject 5, 6 or 10 (a value): kind 3 -> 0; kind 1 or 2 -> 19 (C4d)
+  #   subject 1, 2, 3 or 13: kind 3 -> 20 (C4e); kinds 1, 2 -> 0
+  #   any other subject -> 16 (C4a)
+fn ValuePlace(word I64) I64
+  # for C4d's message: the place to write instead of an effect word on a value: 15, 19 -> 4 (network); 16, 20 -> 5
+  # (files); 17, 21 -> 6 (exec); 18, 22 -> 7 (devices); 0 for every other code
+
+# ---- reserved words ----
+fn Reserved(word String&) I64
+  # 1 "entry", 2 "exit", 3 "expect", 4 "prove", 100 + WordCode(word) when that is in 11..24, 0 for every other text
+  # (case-sensitive; "Exit", "os.Exit", "assert", "program", "module", "result", "params", "noalloc" are 0)
+fn Spelling(r I64) String
+  # the text of a reserved-word code: 1 "entry", 2 "exit", 3 "expect", 4 "prove", 100 + w -> WordText(w) for w in
+  # 11..24; else ""
+fn Hint(r I64) String
+  # the suggested new name: 1 "start", 2 "finish", 3 "expected", 4 "proof", 111 "ends", 112 "panicFree",
+  # 113 "overflowFree", 114 "clockFree", 115 "offline", 116 "fileFree", 117 "execFree", 118 "deviceFree",
+  # 119 "netAllow", 120 "fileAllow", 121 "execAllow", 122 "deviceAllow", 123 "unreached", 124 "reachAllow";
+  # any other code -> ""
+fn Clash(r I64, kind I64) I64
+  # r = Reserved(the declared name). 0 when r is not 1..4 or 111..124. For a reserved word: kind 4 (a method, L9a)
+  # -> 0; kind 5 (a field) -> 0 for 1, 2 and 111..124 (they begin no statement), 43 for 3 and 4 (expect and prove begin
+  # a statement); kind 10 -> 45 (C9b); every other kind, in 1..12 or not -> 43 (C9)
+
+# ---- recognising a statement ----
+fn IntroOf(word String&) I64
+  # 1 "prove", 2 "expect", 3 "assert", 0 for every other text ("program", "module", "always" are 0)
+fn StatementClass(intro I64, first I64, next I64) I64
+  # Which claim statement a statement is. intro = IntroOf(the first token's text); first = the class of the first
+  # token; next = the class of the token after it (after the whole leading path when the first token is a name).
+  # Rules, in order:
+  #   intro 1: next 3 -> 1; next 4 -> 2; else 6
+  #   intro 2: next 2 or 5 -> 3
+  #   intro 3: next 2 or 5 -> 4
+  #   first 1 -> 5
+  #   first 2 and next 1 -> 5
+  #   otherwise 0
+fn PlaceStatement(where I64, class I64) I64
+  # 0 when a statement of this class may stand here, else its diagnostic, by these rules in order:
+  #   class 0 -> 0;  class 4 -> 5 (C1d);  class 5 -> 65 (C1g);  class 6 -> 64 (C1f)
+  #   where outside 1..4 -> 7 (C2a)
+  #   class 1, 2: where 3 -> 3 (C1b); else 0
+  #   class 3: where 3 -> 0; else 4 (C1c)
+  #   any other class -> 7
+fn BareStatement(shape I64, isPure Bool, isBool Bool) I64
+  # an expression statement that StatementClass gave 0: shape 1, 2, 3 -> 66 (S3, write prove:); shape 4 -> 66 when
+  # isPure and isBool (the callee is DECLARED pure and returns Bool: it can only be a condition), else 0 (an ordinary
+  # call; it runs); shape 5 -> 0; shape 6 -> 1 (C1); any other shape -> 0
+fn BareMessageWhere(where I64) I64
+  # the arg of 66's message: where 3 (a test) -> 2 (write expect); every other where -> 1 (write prove:)
+fn BlockCount(items I64) I64
+  # `prove { }` with this many items: 0 or below -> 79 (C1h); else 0
+fn AtFirstPoint(depth I64, othersBefore I64) Bool
+  # a body statement stands at the first points exactly when it stands at the top level of the body (depth 0) and
+  # no statement other than a prove statement comes before it there (othersBefore 0)
+
+# ---- recognising an item (inside prove: and prove { }) ----
+fn ItemKind(marker I64, first I64, next I64) I64
+  # marker = the kind marker the item begins with when the token after it is a name (0 none); first = the class of
+  # the item's first token (after a marker: of the subject's first token); next = the class of the token after the
+  # whole leading name or path. Rules, in order: marker 1..3: next 1 -> 2, else 4; first 1 -> 1; first 2 and next 1
+  # -> 2; otherwise 3. (A condition never begins with a word of the table, nor with a name followed by one.)
+fn PlaceItem(where I64, item I64, subject I64) I64
+  # 0 when the item may stand in a prove statement here, else its diagnostic, by these rules in order:
+  #   where outside 1, 2, 4 -> 7 (C2a)
+  #   item 4 -> 67 (C2i)
+  #   item 3 -> 0
+  #   item 1: where 4 -> 0 (this module); where 1 -> 69 (C4q); where 2 -> 70 (C4r)
+  #   item 2 -> SubjectFits(where, subject)
+  #   any other item -> 7
+fn SubjectFits(where I64, subject I64) I64
+  # an item with a subject, by these rules in order:
+  #   subject 7 -> 16 (C4a);  8 -> 17 (C4b);  11 -> 26 (C4k)
+  #   where 1, 2 (a body): subject 6 -> 0, else 25 (C4j)
+  #   subject 6 -> 16 (no locals at the top level)
+  #   subject 12 -> 62 (C4m)
+  #   subject 9 -> 24 (C4i)
+  #   subject 1, 2, 3, 4, 5, 10 -> 0 (WordFits judges each word; a type's words are refused there)
+  #   any other subject -> 16
+fn MarkerFits(marker I64, subject I64) I64
+  # marker 0 -> 0; marker 1 with subject 2 -> 0; marker 2 with subject 3, 9 or 12 -> 0; marker 3 with subject 4 -> 0;
+  # every other pair -> 21 (C4f)
+fn ItemAssign(hasAssign Bool) I64
+  # a condition item with an `=` at its top level (outside parentheses and calls) -> 6 (C1e), else 0
+
+# ---- conditions ----
+fn CallRole(position I64, isPure Bool, returnsBool Bool) I64
+  # the role of one call in a condition (operator methods included), or its diagnostic as a negative code:
+  #   isPure: position 1 and not returnsBool -> 2 (the event: a pure call standing alone means "for inputs it
+  #           accepts", 2.44 item 4); every other position or returnsBool -> 1 (a value)
+  #   not isPure: position 1 -> 2 (the event); any other position -> -71 (C5a)
+fn Events(n I64) I64
+  # the number of calls CallRole gave role 2 in one condition: 2 or more -> 72 (C5b); else 0
+fn FreeName(where I64, asArgument Bool) I64
+  # a name in a condition that resolves to nothing: where 4 and asArgument (it is, somewhere in the same condition, a
+  # plain-name argument of a call) -> 0 (a free name, typed by that parameter); every other case -> 73 (C5d)
+fn FreeTypes(same Bool) I64
+  # the parameter types binding one free name in one condition: all the same -> 0; else 74 (C5e)
+fn TypeMember(where I64, member I64) I64
+  # `TYPE.NAME` in a condition: member 2 -> 0 (an ordinary value of the namespace); member 3 -> 76 (C5g);
+  # member 1: where 4 -> 0 (an arbitrary value of TYPE, the same one for every TYPE. in the condition); else 75 (C5f);
+  # any other member -> 76
+fn ConditionClass(events I64, free I64, instances I64) I64
+  # a top-level condition: events above 0 -> 3; free above 0 -> 4; instances above 0 -> 5; else 6
+fn ContextOf(where I64, class I64) I64
+  # the Context of a condition: where 1 -> 1; where 2 -> 2; where 4 -> class (3..6), any other class -> 0;
+  # where 3 -> 7 (an expect); any other where -> 0
+fn EventKind(bareUses I64, resultUses I64) I64
+  # an event claim (context 3): bareUses = uses of names without a state word (the event's own arguments and callee
+  # not counted); resultUses = uses of `result`. Both 0 -> 1 (an entry condition: an obligation proved at each call,
+  # assumed in the body); else 2 (a guarantee: proved at every return of the event's function)
+
+# ---- phrases (refused, with the word to write) ----
+fn LeadOf(word String&) I64
+  # 1 "never", 2 "always", 3 "only", 0 other
+fn VerbOf(word String&) I64
+  # 1 "uses", 2 "reads", 3 "writes", 4 "deletes", 5 "touches", 6 "starts", 7 "runs", 8 "contacts", 9 "reaches",
+  # 10 "finishes", 11 "allocates", 12 "blocks", 13 "overflows", 14 "panics", 0 other
+fn ObjectOf(word String&) I64
+  # applied to the phrase's LAST token: 1 "network", 2 "files", 3 "programs", 4 "clock", 5 a device name (DeviceOf
+  # above 0), 0 other
+fn PhraseWord(lead I64, verb I64, object I64) I64
+  # the word code the phrase means, for C3a's message (0 = no single word; the message then names none):
+  #   lead 2: verb 10 -> 11; else 0
+  #   lead 1: verb 1 with object 1 -> 15; verb 8 -> 15; verbs 2-5 with object 2 -> 16; verbs 6, 7 with object 3 -> 17;
+  #           verb 2 with object 4 -> 14; verb 1 with object 5 -> 18; verb 11 -> 1; verb 12 -> 2; verb 13 -> 13;
+  #           verb 14 -> 12; verb 9 -> 23; else 0
+  #   lead 3: verbs 1, 8 with object 1 -> 19; verbs 2-5 with object 2 -> 20; verbs 6, 7 with object 3 -> 21;
+  #           verb 1 with object 5 -> 22; verb 9 -> 24; else 0
+  #   any other lead -> 0
+  # The parser reports C3a (14) for a statement or a prove item whose first token (after `prove:` for a one-item
+  # statement) has LeadOf above 0 and is followed by a name with VerbOf above 0, before any other rule.
+
+# ---- word lists (signatures, imports and prove items share them) ----
+fn WordPlace(where I64, word I64) I64
+  # words written after a signature: a word outside the table -> 15. where 1 a declared function or method -> 0,
+  # except kind 3 -> 20 (C4e); where 2 a function type -> 0 for checker 1 (T21c), 46 (C10a) for checker 2; where 3 a
+  # lambda, 4 a constructor or builder, 5 anything else -> 46 for checker 2, 0 for checker 1 (left to T21c)
+fn ImportWord(word I64) I64
+  # a word in an import's tail (the module claim made at the import): WordFits(word, 2)
+fn ImportTail(next I64) I64
+  # the token class after an import's path (and its `link "..."`): 1 -> 0 (words); 6 when it is the end of the line
+  # -> 0; anything else -> 61 (C2h)
+fn AfterWords(next I64) I64
+  # what follows a signature's words before its body: 0 the body or the end of the declaration -> 0; 1 an error set
+  # `?` -> 78 (C10m); 2 `noreturn` -> 78; 3 a result type -> 78; any other code -> 0
+fn CheckWords(words Vec<I64>&) I64
+  # the codes of one item's or one signature's words (a word repeated in another item is fine): a code outside the
+  # table -> 15; else the same code twice -> 47 (C10b); else two codes of one family -> 48 (C10c); else 0
+  # (borrows and keeps may name several parameters: the parser hands each distinct `borrows a` once; T21c judges them)
+fn OrderWords(words Vec<I64>&) Vec<I64>
+  # the formatter's order: the same codes ascending (compiler-only words first, then prover-only)
+fn ListShape(word I64, parens Bool, count I64) I64
+  # a code outside the table -> 15; a bare word (HasList false) with parens -> 50; a list form without parens -> 50;
+  # a list form with parens and count 0 -> 49 (C10d); else 0
+fn TierOf(name String&) I64
+  # 1 "machine", 2 "lan", 3 "internet", 0 for every other text
+fn PlaceOf(name String&) I64
+  # 1 "machine", 2 "lan", 3 "internet", 4 "network", 5 "files", 6 "exec", 7 "devices", 0 for every other text
+fn DeviceOf(name String&) I64
+  # 1 "microphone", 2 "camera", 3 "speaker", 4 "audio", 5 "clipboard", 6 "screen", 7 "keyboard", 8 "registry",
+  # 9 "terminal", 0 for every other text
+fn NetText(text String&) Bool
+  # true exactly for: an IPv4 address (four decimal parts 0..255 joined by ".", no leading zero except "0"); a mask
+  # (an IPv4 address, "/", a prefix 0..32 with no leading zero, and no address bit set past the prefix); a host name
+  # (labels of 1..63 characters a-z 0-9 "-", not beginning or ending with "-", joined by ".", 253 characters at most,
+  # not every label all digits); an address or host name followed by ":" and a port 1..65535 with no leading zero.
+  # Everything else is false (IPv6, upper case, spaces, "", a port on a mask).
+fn PathText(text String&) Bool
+  # true exactly for an absolute path: it begins with "/" or with a letter, ":" and "/" or "\"; its parts between
+  # separators ("/" or "\") are not empty (except the root's and after a final separator), not "." and not "..",
+  # and hold no "*" and no "?". A folder ends with a separator, a file does not; both are true.
+fn ProgramText(text String&) Bool
+  # true exactly for a program name (not empty, no "/", "\" or space, not "." or "..") or a PathText that does not
+  # end with a separator
+fn CheckItem(word I64, quoted Bool, text String&) I64
+  # one list item (text without its quotes when quoted):
+  #   19 networkonly: quoted: TierOf(text) above 0 -> 52, NetText(text) -> 0, else 51; unquoted: TierOf above 0 -> 0,
+  #                   else 51
+  #   20 filesonly:   quoted: PathText -> 0, else 53; unquoted -> 53
+  #   21 execonly:    quoted: ProgramText -> 0, else 54; unquoted -> 54
+  #   22 devicesonly: unquoted: DeviceOf above 0 -> 0, else 55; quoted: DeviceOf above 0 -> 52, else 55
+  #   23, 24 (places): quoted: PlaceOf or DeviceOf above 0 -> 52, PathText -> 0, else 53; unquoted -> 0 (a place word,
+  #                   a device name, or a function name: PlaceName judges it)
+  #   any other code -> 50
+fn PlaceName(place I64, device I64, function Bool, fnWritten Bool) I64
+  # an unquoted place item: place = PlaceOf, device = DeviceOf of its text, function = a function of that name is
+  # visible, fnWritten = written `fn NAME`. fnWritten: function -> 0, else 16. Not fnWritten: (place or device above 0)
+  # and function -> 27 (C4l); place or device above 0 -> 0; function -> 0; else 16
+fn Duplicate(items Vec<String>&) Bool
+  # true exactly when two items (as written, quotes included) are equal: the caller reports 56 (C10k)
+fn ListText(word I64, items Vec<String>&) String
+  # the formatter's text of one word: no list form -> WordText(word); a list form -> WordText(word) + "(" + the items as
+  # written joined by ", " + ")"; a code outside the table -> ""
+fn WordsOnLine(sameLine Bool, continued Bool) I64
+  # after a signature: 0 when the word stands on the signature's line, or on the next line when the line before it
+  # ends in a word of the table (continued: the signature goes on, section 8 item 3); else 57 (C10l)
+
+# ---- entry, exit, result, params ----
+fn IndexOf(tokens Vec<String>&, at I64) I64
+  # Use.Index for the clause word at position `at`: tokens[at+1] "[" and tokens[at+2] 1 to 6 decimal digits and nothing
+  # else and tokens[at+3] "]" -> the number those digits write; no tokens[at+1] or it is not "[" -> -1; otherwise -2.
+  # `at` outside the list -> -1.
+fn CheckUse(u Use&, c Context&) I64
+  # 0 or the diagnostic of one use, by these rules in order:
+  #   c.Kind not in 1..7, or u.Word not in 0..2, or u.Root not in 1..13 -> 7 (C2a)
+  #   u.Word 1 or 2:
+  #     c.Kind 4 -> 77 (C6g);  c.Kind 5, 6, 7 -> 30 (C6c)
+  #     Root 5 -> 28 (C6a);  Root 11 -> 32 (C6e);  Root 10 -> 31 (C6d);  Root 4 -> 29 (C6b)
+  #     Root 7, 8, 9 -> 33 (C6f);  Root 13 -> 39 (C7f)
+  #     Root 6 -> the params rules below;  Roots 1, 2, 3, 12 -> 0
+  #   u.Word 0:
+  #     Root 13 -> 39 (C7f)
+  #     Root 5: c.Kind 4 -> 77 (C6g); c.Kind 5, 6, 7 -> 38 (C7e); c.Results 0 -> 35 (C7b); c.Results 1 -> 0 (then
+  #       `[...]` indexes the one result's value); c.Results 2 or more: Index -1 -> 34 (C7a), Index below -1 -> 37
+  #       (C7d), Index at least c.Results -> 36 (C7c), else 0
+  #     Root 6 (also after a state word): c.Kind 3, 4, 5, 6, 7 -> 42 (C8c); Index below 0 -> 40 (C8a); Index at least
+  #       c.Params -> 41 (C8b); else 0
+  #     every other Root -> 0
+
+# ---- constants, assumptions, -check-claims, counting ----
+fn Constant(decided I64) I64
+  # a top-level constant (ConditionClass 6) after the compile-time evaluator: 1 (true) -> 0; 0 (false) -> 58 (C11a);
+  # any other value (not decided) -> 59 (C11b)
+fn Assumption(reason Bool, empty Bool) I64
+  # an `assume ... because "REASON"` line: no `because` text -> 60 (C12a); an empty text -> 60; else 0
+fn AssumeCounts(rootPackage Bool) Bool
+  # an assumption counts exactly when its file is in the root package; the others are ignored and listed
+fn RunTimeCheck(ctx I64) Bool
+  # under -check-claims a condition becomes a run-time check exactly in contexts 1, 2 (at its point) and 3 (at each
+  # call of the event's function: an entry condition before the call, a guarantee after it, the free names being the
+  # call's arguments). Laws (4), invariants (5) and words never; constants (6) are decided while compiling.
+fn FailStatus() I64
+  # the exit status of a failed run-time claim check: 2
+fn Counts(item I64, proverWords I64) Bool
+  # whether one prove item counts in "N claims not checked": a condition (item 3) -> true; a word item (1, 2) ->
+  # proverWords above 0 (an item of compiler-only words only is checked by the compiler); any other item -> false
+fn CountsDeclaration(proverWords I64) Bool
+  # a signature's or an import tail's words count as one claim exactly when proverWords is above 0
+fn NoProverVerdict(checker I64) I64
+  # the verdict a build without a prover gives: checker 2 -> 4 (NOT CHECKED, never PROVED or UNKNOWN); else 0 (the
+  # compiler decides its own words: a failed compiler word is a compile error, not a verdict)
+
+# ---- the prover interface (a versioned file of claims out, a verdict list in) ----
+fn ClaimsHeader() String
+  # the first line of the claims file: "olang-claims 1"
+fn ClaimKindText(item I64) String
+  # 1, 2 -> "words"; 3 -> "condition"; else ""
+fn ClaimRecord(id I64, file String&, line I64, item I64, scope String&, text String&) String
+  # one line of the claims file: the decimal id + "\t" + Source(file, line) + "\t" + ClaimKindText(item) + "\t" +
+  # scope + "\t" + text + "\n"; "" when id is below 1 or ClaimKindText(item) is ""
+fn VerdictsHeader(line String&) Bool
+  # true exactly for "olang-verdicts 1" (the only version this compiler reads)
+fn VerdictCode(word String&) I64
+  # "PROVED" 1, "DISPROVED" 2, "UNKNOWN" 3; every other text 0 (a line the compiler refuses: the claim stays NOT
+  # CHECKED; a prover never writes NOT CHECKED)
+fn VerdictText(v I64) String
+  # 1 "PROVED", 2 "DISPROVED", 3 "UNKNOWN", 4 "NOT CHECKED", else ""
+
+# ---- olang fix ----
+fn FixPin(fact String&, negated Bool) I64
+  # a G42 pin `assert not f.FACT` (negated) or `assert f.FACT`, moved to a signature word: negated "Allocates" -> 1,
+  # "Blocks" -> 2, "Spawns" -> 3, "Recursive" -> 4, "CallsC" -> 5; not negated "Pure" -> 6, "Returns" -> 7; every
+  # other pair -> 0 (fix leaves the line and reports it). `assert f.Terminates` -> 0: the word terminates is the
+  # prover's, and moving a checked fact to an unchecked word would weaken it (asks, A8).
+
+# ---- texts ----
+fn Rule(code I64) String
+  # the rule name of a diagnostic code, as listed above ("C1", "C1b", ... "C1h", "S3" for 66); "" for 0, the retired
+  # codes and unknown codes
+fn Message(code I64, arg I64) String
+  # the diagnostic text, beginning with Rule(code) + ": " for every listed code, "" for 0, retired and unknown codes.
+  # `arg` is a reserved-word code for 43, 44, 45 (name = Spelling(arg)), a word code for 14, 19, 62, 69 (word =
+  # WordText(arg)), BareMessageWhere's value for 66, else ignored.
+  # Exact texts:
+  #   43: "C9: '" + name + "' is a reserved word; rename it, for example to '" + Hint(arg) + "'"
+  #   44: arg 1, 2: "C9a: '" + name + "' is a reserved word: it is written only in claims", and for arg 2 + "; to end
+  #       the program, call os.Exit"; arg 3: "C9a: 'expect' is a reserved word: it begins a check in a test";
+  #       arg 4: "C9a: 'prove' is a reserved word: it begins a claim"; arg 111..124: "C9a: '" + name + "' is a
+  #       reserved word: it is a claim word"
+  #   45: "C9b: this module's name '" + name + "' is a reserved word; import it under another name: import "
+  #       + Hint(arg) + " \"...\""
+  #   14: arg above 0: "C3a: olang has no phrases; write the word '" + word + "'"; arg 0: "C3a: olang has no phrases;
+  #       write a word of the table"
+  #   19: arg with ValuePlace above 0: "C4d: a value does not run; write noreach(" + the place word of ValuePlace(arg)
+  #       + ")"; any other arg: "C4d: a value takes only noreach and reachonly"
+  #   3:  "C1b: a claim in a test is not checked when the test runs; write expect"
+  #   4:  "C1c: expect is for tests only; in program code write prove: CONDITION"
+  #   5:  "C1d: assert is removed; in a test write expect, in program code write prove: CONDITION"
+  #   6:  "C1e: a claim compares with ==; = assigns"
+  #   62: "C4m: this function is declared in this file; write " + word + " in its signature"
+  #   69: "C4q: write " + word + " in this function's signature"
+  #   64: "C1f: write prove: CLAIM, or prove { CLAIMS }"
+  #   65: "C1g: a claim begins with prove; write prove: before it"
+  #   66: arg 2: "S3: a condition alone does nothing; write expect CONDITION"; any other arg: "S3: a condition alone
+  #       does nothing; write prove: CONDITION"
+  #   71: "C5a: a call of a function that is not pure is not a value; write the call alone, joined by and"
+  #   72: "C5b: one event per condition; split it into two claims"
+  #   77: "C6g: entry, exit and result need an event: a call of a function that is not pure, alone, joined by and"
+  #   34: "C7a: this function returns several values; write result[0], result[1], ..."
+  #   28: "C6a: result is already the value at the return; write result"
+  #   29: "C6b: locals do not exist at both ends of the call; write the local's name for its value here"
+  #   other codes: Rule(code) + ": " + the one-line meaning listed above (the code thread words it; the vows pin the
+  #   rule prefix only)
+fn NotChecked(n I64) String
+  # the build's line when no prover ran: n 0 or below -> ""; n 1 -> "1 claim not checked (no prover installed)";
+  # else the decimal n + " claims not checked (no prover installed)"
+fn Ignored(n I64) String
+  # n 0 or below -> ""; n 1 -> "1 assumption in packages ignored"; else n + " assumptions in packages ignored"
+fn Source(file String&, line I64) String
+  # where a claim came from, in every listing, record and certificate: file + ":" + the decimal line
+fn ScopeTag(subject I64) String
+  # the listing's scope tag: 1 "program", 2 "module", 13 "module", 3 "function", 4 "type", 5, 6, 10 "value"; else ""
+fn DocTag(origin I64, file String&, line I64) String
+  # `olang doc`'s tag of one merged word or claim: 1 "[signature]", 2 "[claim " + Source(file, line) + "]",
+  # 3 "[module]", 4 "[program]", 5 "[import]"; else ""
+fn Section(ctx I64, first Bool, forward Bool, kind I64) I64
+  # the `olang doc` section of a condition: 1 requires, 2 guarantees, 3 claims inside, 4 invariants, 6 constants.
+  # ctx 1, 2: first and not forward -> 1; first and forward -> 2; not first -> 3 (forward = mentions `exit` or
+  # `result`). ctx 3: kind (EventKind) 1 -> 1, else 2. ctx 4 -> 2 (shown under each function the law calls).
+  # ctx 5 -> 4. ctx 6 -> 6. Anything else -> 0.
+fn SectionTitle(section I64, checked Bool) String
+  # 1 "requires", 2 "guarantees", 3 "claims inside", 4 "invariants", 6 "constants", else "";
+  # + " (unchecked)" when not checked and the title is not ""
+fn Spaces(n I64) String
+  # n spaces ("" when n is 0 or below)
+fn FormatItem(subject String&, words String&, condition String&) String
+  # the formatter's text of one item: condition when it is not ""; else (subject + " " when subject is not "") + words;
+  # "" when both words and condition are "" (words: the item's ListTexts in OrderWords order, joined by " ")
+fn FormatProve(items Vec<String>&, block Bool, oneLine Bool, indent I64) String
+  # the formatter's text of one prove statement (the first line's indentation is the caller's):
+  #   not block: exactly one item -> "prove: " + items[0] + "\n"; any other count -> ""
+  #   block, no items -> ""
+  #   block and oneLine (written on one line): "prove { " + the items joined by ", " + " }\n"
+  #   block, not oneLine: "prove {\n" + for each item Spaces(indent + 4) + item + "\n" + Spaces(indent) + "}\n"
+  # The formatter keeps every prove statement where and as it was written (one line or several), never joins or
+  # reorders items, and puts a signature's words last in OrderWords order.
+
+requests
+
+# ---- asks ----
+# Questions for the coordinator / Oscar where the requirements are ambiguous. Each is specified above as the
+# recommendation given here; an answer may change the interface and the vows.
+# A1 The brief's reject list has `prove: noalloc  # a word after prove: write noalloc alone`, but 2.47 (decided)
+#    accepts `prove: nofiles` at the top level as this module's claim. Followed 2.47: at the top level a subjectless
+#    word item is the module's claim (any behaviour/effect word, noalloc included); in a function body it is C4q
+#    ("write it in this function's signature"). Confirm the reject line is a leftover of 2.44.
+# A2 `prove: store.Get(list, index) and entry index < entry list.Len()` with Get declared `pure` returning I64 (both in
+#    section 5's accept list): a pure call cannot be an `and` operand as a value. Specified: a pure call that is the
+#    whole condition or a direct operand of the top-level `and` chain and does not return Bool is the event
+#    (CallRole), so pure functions get entry conditions and results the same way. Confirm.
+# A3 `entry`/`exit` "usable in any condition, anywhere" (D2) versus a top-level law with no event: what would `entry x`
+#    mean there? Specified: entry/exit/result at the top level need an event (C6g); in invariants, constants and
+#    tests they are errors (C6c/C7e); `exit x` beside an event means the same as the bare name (allowed).
+# A4 `params[i]` (section 3 keeps it): specified only in body claims (contexts 1, 2); at the top level the free names
+#    are the arguments, so `params` there is C8c. Confirm.
+# A5 A type instance (`Cues.Count`) in a function body: specified as top level only (C5f). And `TYPE.NAME` where NAME is
+#    a namespace member (`I64.Max`) stays the ordinary value, not an instance.
+# A6 A `prove` statement in a test block: specified as an error (C1b, "write expect"), so a test never holds a check
+#    that does not run. Alternative: allow it as a point claim inside the test.
+# A7 Word items in a lambda or spawn body (`prove: nofiles` as "this task touches no files", 2.45): specified as an
+#    error (C4r), like prover words on lambdas (C10a); flows of a local stay allowed there. Alternative: let a spawn
+#    body claim words about the task.
+# A8 `olang fix` and the pins: `assert not f.Allocates/Blocks/Spawns/Recursive/CallsC` and `assert f.Pure/Returns`
+#    move to compiler words. `assert f.Terminates` is NOT moved (terminates is the prover's word, NOT CHECKED without
+#    one: the move would weaken a checked fact); `WritesGlobals` and `Keeps` have no word. What should fix do with them?
+# A9 Lifetime words (`borrows`, `noborrow`, `keeps`) in a prove item about another file's function: specified as an
+#    error (C3c), since they are part of a function's type and name its parameters. Confirm.
+# A10 -check-claims for event claims (context 3): specified as checks at each call of the event's function. Laws over
+#    free names and invariants are not run-time checked (no values to check them on). Confirm.
+# A11 What counts in "N claims not checked": a condition item; a word item or a signature or import tail with at least
+#    one prover-only word (one per item or declaration). Compiler-only words are the compiler's and do not count.
+# A12 Kind markers: accepted wherever they match (C4f checks them) and required only for a name with two meanings
+#    (C4b), reading section 8 item 7 "accepted only for ambiguity, never required" as "never needed otherwise".
+# A13 The prover-interface line format (ClaimRecord, headers, verdict words) is the spec thread's choice; the brief only
+#    asks for "a versioned file of claims in, a verdict list out".
+# A14 A subject in a body (C4j) may be only a parameter or a local, and only for flow words (2.47: "flows in bodies
+#    stay ... the one word claim a body may make"); `prove: store nofiles` inside a body is refused. Confirm.
+# A15 Failing calls (`fails`) and `when` are not specified (section 8 items 4 and 5): a gap, not an error code.

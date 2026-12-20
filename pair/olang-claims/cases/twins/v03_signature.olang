@@ -1,0 +1,40 @@
+# EXPECT: compiles and runs, prints "5 2 9"
+# R5: words on declarations (T21c extended): after the result, the error set and noreturn, space-separated; prover
+# words on declared functions and methods; a long list goes on to the next line only after a line ending in a word;
+# an import's tail makes the module claim at the import. The twin drops the words and the tail.
+import "lib/store"
+
+type Bad error {
+    Odd
+}
+
+fn Twice(x I64) I64 {
+    return x * 2
+}
+
+fn Half(x I64) I64 ? Bad {
+    if x % 2 != 0: error Bad.Odd
+    return x / 2
+}
+
+fn Log(x I64) I64 {
+
+    return x
+}
+
+fn Net(x I64) I64 {
+    return x
+}
+
+type Box struct() {
+    N I64 = 9
+}
+
+fn (b Box&) Get() I64 {
+    return b.N
+}
+
+fn main() {
+    h := try Half(4) catch { return }
+    Println($(Twice(2) + 1 - Log(0) + Net(0) + store.Cache - 3) + " " + $h + " " + $Box().Get())
+}

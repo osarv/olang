@@ -13,6 +13,7 @@ import "std/os"
 import "std/chan"
 import "diag"
 import "msgs"
+import "claims"
 import "diagmsg"
 import "cond"
 import "target"
@@ -138,6 +139,7 @@ type Program struct() {
     Spawning Vec<I64>        # B3a, P7: the root's tests that start a task (their places among its tests), where asked
     PartTests I64 = 0        # and how many tests this build runs
     Named Vec<Code>          # B11d: the code Config.ListName names - each instance's, a generic's in turn
+    Claims I64 = 0           # SPEC 6.12: its claims no prover decided - "N claims not checked"
 }
 
 # B11d: one function's code explain -asm and -ir show - as explain prints its signature (an instance's, for a generic),
@@ -1090,6 +1092,7 @@ fn Compile<F Frontend>(fe mut F&, c mut Config&, file String&, d mut diag.Diagno
     }
     spin.End()
     if not c.Quiet: sayln(c.paint("32", $"built " + $obj))
+    if not c.Quiet and prog.Claims > 0: sayln(claims.NotChecked(prog.Claims))
     return 0
 }
 
@@ -1115,6 +1118,7 @@ fn BuildProgram<F Frontend>(fe mut F&, c mut Config&, file String&, d mut diag.D
     c.Built ~ bin
     spin.End()
     if not c.Quiet { sayln(c.paint("32", $"built " + $(bin if c.Output != "" else Shown(bin)))) }
+    if not c.Quiet and prog.Claims > 0: sayln(claims.NotChecked(prog.Claims))
     return 0
 }
 

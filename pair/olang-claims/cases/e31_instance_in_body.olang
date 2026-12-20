@@ -1,0 +1,13 @@
+# EXPECT: error C5f at every line marked # C5f (each marked line reported, with that rule's text);
+# no other error. The program is otherwise valid olang.
+type Cues struct() {
+    Count I64 = 2
+}
+
+fn F(x I64) I64 {
+    prove: Cues.Count >= 0 # C5f
+    prove: x <= I64.Max # fine: a namespace member
+    return x
+}
+
+fn main() { Println($F(1)) }

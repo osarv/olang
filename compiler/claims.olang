@@ -1,0 +1,1048 @@
+# claims - the decisions of olang's claim statements (SPEC.md, "Claims"): the `prove` statement, word claims on
+# declarations and imports, the entry/exit/result/params words, their diagnostics, and the lines handed to a prover.
+#
+# One pure module over small whole-number codes, implementing spec/claims/interface.votum (the code is checked against
+# spec/claims/vows.votum). The scanner, parser, checker, formatter, `olang doc` and `olang fix` gather facts (token
+# classes, what a name resolves to, where a statement stands) and call these functions; the codes are the ones the
+# interface lists. No files, network, processes, clock, terminal or globals; nothing here fails. A claim is never
+# executed; whether it holds is a prover's to say (`olang prove`) and the compiler never trusts the answer.
+
+# ---- how the parser and checker hand facts over ----
+
+# one use of entry, exit, result or params: the state word before it (1 entry, 2 exit, 0 none), what it names (a Root
+# code) and the literal index after it (-1 none, -2 not a literal of at most six digits)
+type Use struct() {
+    Word I64 = 0
+    Root I64 = 0
+    Index I64 = -1
+}
+
+# where a use stands: a Context code, and the results and parameters of the function the claim is in
+type Context struct() {
+    Kind I64 = 0
+    Results I64 = 0
+    Params I64 = 0
+}
+
+# ---- words ----
+
+fn WordCode(word String&) I64 {
+    if word == "noalloc": return 1
+    if word == "noblock": return 2
+    if word == "nospawn": return 3
+    if word == "norecurse": return 4
+    if word == "noextern": return 5
+    if word == "pure": return 6
+    if word == "returns": return 7
+    if word == "noborrow": return 8
+    if word == "borrows": return 9
+    if word == "keeps": return 10
+    if word == "terminates": return 11
+    if word == "nopanic": return 12
+    if word == "nooverflow": return 13
+    if word == "noclock": return 14
+    if word == "nonetwork": return 15
+    if word == "nofiles": return 16
+    if word == "noexec": return 17
+    if word == "nodevices": return 18
+    if word == "networkonly": return 19
+    if word == "filesonly": return 20
+    if word == "execonly": return 21
+    if word == "devicesonly": return 22
+    if word == "noreach": return 23
+    if word == "reachonly": return 24
+    return 0
+}
+
+fn WordKind(word I64) I64 {
+    if word >= 1 and word <= 7: return 1
+    if word >= 11 and word <= 14: return 1
+    if word >= 15 and word <= 22: return 2
+    if word == 23 or word == 24: return 3
+    if word >= 8 and word <= 10: return 4
+    return 0
+}
+
+fn Checker(word I64) I64 {
+    if word >= 1 and word <= 10: return 1
+    if word >= 11 and word <= 24: return 2
+    return 0
+}
+
+fn Family(word I64) I64 {
+    if word == 15 or word == 19: return 1
+    if word == 16 or word == 20: return 2
+    if word == 17 or word == 21: return 3
+    if word == 18 or word == 22: return 4
+    return 0
+}
+
+fn HasList(word I64) Bool { return word >= 19 and word <= 24 }
+
+fn WordText(word I64) String {
+    if word < 1 or word > 24: return ""
+    names := Array<String&>["noalloc", "noblock", "nospawn", "norecurse", "noextern", "pure", "returns", "noborrow", "borrows", "keeps", "terminates", "nopanic", "nooverflow", "noclock", "nonetwork", "nofiles", "noexec", "nodevices", "networkonly", "filesonly", "execonly", "devicesonly", "noreach", "reachonly"]
+    return names[word - 1] + ""
+}
+
+fn WordFits(word I64, subject I64) I64 {
+    kind := WordKind(word)
+    if kind == 0: return 15
+    if kind == 4: return 68
+    if subject == 4: return 18
+    if subject == 5 or subject == 6 or subject == 10 {
+        if kind == 3: return 0
+        return 19
+    }
+    if subject == 1 or subject == 2 or subject == 3 or subject == 13 {
+        if kind == 3: return 20
+        return 0
+    }
+    return 16
+}
+
+fn ValuePlace(word I64) I64 {
+    if word == 15 or word == 19: return 4
+    if word == 16 or word == 20: return 5
+    if word == 17 or word == 21: return 6
+    if word == 18 or word == 22: return 7
+    return 0
+}
+
+# ---- reserved words ----
+
+fn Reserved(word String&) I64 {
+    if word == "entry": return 1
+    if word == "exit": return 2
+    if word == "expect": return 3
+    if word == "prove": return 4
+    w := WordCode(word)
+    if w >= 11 and w <= 24: return 100 + w
+    return 0
+}
+
+fn Spelling(r I64) String {
+    if r == 1: return "entry"
+    if r == 2: return "exit"
+    if r == 3: return "expect"
+    if r == 4: return "prove"
+    if r >= 111 and r <= 124: return WordText(r - 100)
+    return ""
+}
+
+fn Hint(r I64) String {
+    if r == 1: return "start"
+    if r == 2: return "finish"
+    if r == 3: return "expected"
+    if r == 4: return "proof"
+    if r < 111 or r > 124: return ""
+    hints := Array<String&>["ends", "panicFree", "overflowFree", "clockFree", "offline", "fileFree", "execFree", "deviceFree", "netAllow", "fileAllow", "execAllow", "deviceAllow", "unreached", "reachAllow"]
+    return hints[r - 111] + ""
+}
+
+fn Clash(r I64, kind I64) I64 {
+    reserved := (r >= 1 and r <= 4) or (r >= 111 and r <= 124)
+    if not reserved: return 0
+    if kind == 4: return 0
+    if kind == 5 {
+        if r == 3 or r == 4: return 43
+        return 0
+    }
+    if kind == 10: return 45
+    return 43
+}
+
+# ---- recognising a statement ----
+
+fn IntroOf(word String&) I64 {
+    if word == "prove": return 1
+    if word == "expect": return 2
+    if word == "assert": return 3
+    return 0
+}
+
+fn StatementClass(intro I64, first I64, next I64) I64 {
+    if intro == 1 {
+        if next == 3: return 1
+        if next == 4: return 2
+        return 6
+    }
+    if intro == 2 and (next == 2 or next == 5): return 3
+    if intro == 3 and (next == 2 or next == 5): return 4
+    if first == 1: return 5
+    if first == 2 and next == 1: return 5
+    return 0
+}
+
+fn PlaceStatement(where I64, class I64) I64 {
+    if class == 0: return 0
+    if class == 4: return 5
+    if class == 5: return 65
+    if class == 6: return 64
+    if where < 1 or where > 4: return 7
+    if class == 1 or class == 2 {
+        if where == 3: return 3
+        return 0
+    }
+    if class == 3 {
+        if where == 3: return 0
+        return 4
+    }
+    return 7
+}
+
+fn BareStatement(shape I64, isPure Bool, isBool Bool) I64 {
+    if shape >= 1 and shape <= 3: return 66
+    if shape == 4 {
+        if isPure and isBool: return 66
+        return 0
+    }
+    if shape == 6: return 1
+    return 0
+}
+
+fn BareMessageWhere(where I64) I64 {
+    if where == 3: return 2
+    return 1
+}
+
+fn BlockCount(items I64) I64 {
+    if items <= 0: return 79
+    return 0
+}
+
+fn AtFirstPoint(depth I64, othersBefore I64) Bool { return depth == 0 and othersBefore == 0 }
+
+# ---- recognising an item ----
+
+fn ItemKind(marker I64, first I64, next I64) I64 {
+    if marker >= 1 and marker <= 3 {
+        if next == 1: return 2
+        return 4
+    }
+    if first == 1: return 1
+    if first == 2 and next == 1: return 2
+    return 3
+}
+
+fn PlaceItem(where I64, item I64, subject I64) I64 {
+    if where != 1 and where != 2 and where != 4: return 7
+    if item == 4: return 67
+    if item == 3: return 0
+    if item == 1 {
+        if where == 4: return 0
+        if where == 1: return 69
+        return 70
+    }
+    if item == 2: return SubjectFits(where, subject)
+    return 7
+}
+
+fn SubjectFits(where I64, subject I64) I64 {
+    if subject == 7: return 16
+    if subject == 8: return 17
+    if subject == 11: return 26
+    if where == 1 or where == 2 {
+        if subject == 6: return 0
+        return 25
+    }
+    if subject == 6: return 16
+    if subject == 12: return 62
+    if subject == 9: return 24
+    if subject == 1 or subject == 2 or subject == 3 or subject == 4 or subject == 5 or subject == 10: return 0
+    return 16
+}
+
+fn MarkerFits(marker I64, subject I64) I64 {
+    if marker == 0: return 0
+    if marker == 1 and subject == 2: return 0
+    if marker == 2 and (subject == 3 or subject == 9 or subject == 12): return 0
+    if marker == 3 and subject == 4: return 0
+    return 21
+}
+
+fn ItemAssign(hasAssign Bool) I64 {
+    if hasAssign: return 6
+    return 0
+}
+
+# ---- conditions ----
+
+fn CallRole(position I64, isPure Bool, returnsBool Bool) I64 {
+    if isPure {
+        if position == 1 and not returnsBool: return 2
+        return 1
+    }
+    if position == 1: return 2
+    return -71
+}
+
+fn Events(n I64) I64 {
+    if n >= 2: return 72
+    return 0
+}
+
+fn FreeName(where I64, asArgument Bool) I64 {
+    if where == 4 and asArgument: return 0
+    return 73
+}
+
+fn FreeTypes(same Bool) I64 {
+    if same: return 0
+    return 74
+}
+
+fn TypeMember(where I64, member I64) I64 {
+    if member == 2: return 0
+    if member == 3: return 76
+    if member == 1 {
+        if where == 4: return 0
+        return 75
+    }
+    return 76
+}
+
+fn ConditionClass(events I64, free I64, instances I64) I64 {
+    if events > 0: return 3
+    if free > 0: return 4
+    if instances > 0: return 5
+    return 6
+}
+
+fn ContextOf(where I64, class I64) I64 {
+    if where == 1: return 1
+    if where == 2: return 2
+    if where == 4 {
+        if class >= 3 and class <= 6: return class
+        return 0
+    }
+    if where == 3: return 7
+    return 0
+}
+
+fn EventKind(bareUses I64, resultUses I64) I64 {
+    if bareUses == 0 and resultUses == 0: return 1
+    return 2
+}
+
+# ---- phrases ----
+
+fn LeadOf(word String&) I64 {
+    if word == "never": return 1
+    if word == "always": return 2
+    if word == "only": return 3
+    return 0
+}
+
+fn VerbOf(word String&) I64 {
+    verbs := Array<String&>["uses", "reads", "writes", "deletes", "touches", "starts", "runs", "contacts", "reaches", "finishes", "allocates", "blocks", "overflows", "panics"]
+    for i in range verbs.Len() {
+        if word == verbs[i]: return i + 1
+    }
+    return 0
+}
+
+fn ObjectOf(word String&) I64 {
+    if word == "network": return 1
+    if word == "files": return 2
+    if word == "programs": return 3
+    if word == "clock": return 4
+    if DeviceOf(word) > 0: return 5
+    return 0
+}
+
+fn PhraseWord(lead I64, verb I64, object I64) I64 {
+    if lead == 2 {
+        if verb == 10: return 11
+        return 0
+    }
+    if lead == 1 {
+        if verb == 1 and object == 1: return 15
+        if verb == 8: return 15
+        if verb >= 2 and verb <= 5 and object == 2: return 16
+        if (verb == 6 or verb == 7) and object == 3: return 17
+        if verb == 2 and object == 4: return 14
+        if verb == 1 and object == 5: return 18
+        if verb == 11: return 1
+        if verb == 12: return 2
+        if verb == 13: return 13
+        if verb == 14: return 12
+        if verb == 9: return 23
+        return 0
+    }
+    if lead == 3 {
+        if (verb == 1 or verb == 8) and object == 1: return 19
+        if verb >= 2 and verb <= 5 and object == 2: return 20
+        if (verb == 6 or verb == 7) and object == 3: return 21
+        if verb == 1 and object == 5: return 22
+        if verb == 9: return 24
+        return 0
+    }
+    return 0
+}
+
+# ---- word lists ----
+
+fn WordPlace(where I64, word I64) I64 {
+    if WordKind(word) == 0: return 15
+    if where == 1 {
+        if WordKind(word) == 3: return 20
+        return 0
+    }
+    if where >= 2 and where <= 5 {
+        if Checker(word) == 2: return 46
+        return 0
+    }
+    return 7
+}
+
+fn ImportWord(word I64) I64 { return WordFits(word, 2) }
+
+fn ImportTail(next I64) I64 {
+    if next == 1 or next == 6: return 0
+    return 61
+}
+
+fn AfterWords(next I64) I64 {
+    if next >= 1 and next <= 3: return 78
+    return 0
+}
+
+fn CheckWords(words Vec<I64>&) I64 {
+    n := words.Len()
+    for i in range n {
+        if WordKind(words.At(i)) == 0: return 15
+    }
+    for i in range n {
+        for j in range i + 1, n {
+            if words.At(i) == words.At(j): return 47
+        }
+    }
+    for i in range n {
+        for j in range i + 1, n {
+            if Family(words.At(i)) > 0 and Family(words.At(i)) == Family(words.At(j)): return 48
+        }
+    }
+    return 0
+}
+
+fn OrderWords(words Vec<I64>&) Vec<I64> {
+    out := Vec<I64>()
+    for i in range words.Len(): out.Push(words.At(i))
+    n := out.Len()
+    for i in range 1, n {
+        j := i
+        for j > 0 and out.At(j - 1) > out.At(j) {
+            a := out.At(j - 1)
+            out[j - 1] = out.At(j)
+            out[j] = a
+            j -= 1
+        }
+    }
+    return out
+}
+
+fn ListShape(word I64, parens Bool, count I64) I64 {
+    if WordKind(word) == 0: return 15
+    if not HasList(word) {
+        if parens: return 50
+        return 0
+    }
+    if not parens: return 50
+    if count == 0: return 49
+    return 0
+}
+
+fn TierOf(name String&) I64 {
+    if name == "machine": return 1
+    if name == "lan": return 2
+    if name == "internet": return 3
+    return 0
+}
+
+fn PlaceOf(name String&) I64 {
+    t := TierOf(name)
+    if t > 0: return t
+    if name == "network": return 4
+    if name == "files": return 5
+    if name == "exec": return 6
+    if name == "devices": return 7
+    return 0
+}
+
+fn DeviceOf(name String&) I64 {
+    devices := Array<String&>["microphone", "camera", "speaker", "audio", "clipboard", "screen", "keyboard", "registry", "terminal"]
+    for i in range devices.Len() {
+        if name == devices[i]: return i + 1
+    }
+    return 0
+}
+
+fn isDigit(c Char) Bool { return c >= '0' and c <= '9' }
+
+# a decimal number of digits at most `most` long with no leading zero (but "0" itself), below limit + 1; -1 otherwise
+fn decimal(t String&, most I64, limit I64) I64 {
+    if t.Len() == 0 or t.Len() > most: return -1
+    if t.Len() > 1 and t[0] == '0': return -1
+    v := 0
+    for i in range t.Len() {
+        if not isDigit(t[i]): return -1
+        v = v * 10 + I64(t[i] - '0')
+    }
+    if v > limit: return -1
+    return v
+}
+
+# the parts of t between the separator sep, each part as written (empty ones too)
+fn parts(t String&, sep Char) Vec<String> {
+    out := Vec<String>()
+    start := 0
+    for i in range t.Len() {
+        if t[i] == sep {
+            out.Push(t[start:i] + "")
+            start = i + 1
+        }
+    }
+    out.Push(t[start:t.Len()] + "")
+    return out
+}
+
+# an IPv4 address as a whole number of 32 bits, -1 when t is not one
+fn ipv4(t String&) I64 {
+    p := parts(t, '.')
+    if p.Len() != 4: return -1
+    v := 0
+    for i in range 4 {
+        b := decimal(p.At(i), 3, 255)
+        if b < 0: return -1
+        v = v * 256 + b
+    }
+    return v
+}
+
+fn hostName(t String&) Bool {
+    if t.Len() == 0 or t.Len() > 253: return false
+    p := parts(t, '.')
+    allDigits := true
+    for i in range p.Len() {
+        l := p.At(i)
+        if l.Len() < 1 or l.Len() > 63: return false
+        if l[0] == '-' or l[l.Len() - 1] == '-': return false
+        digits := true
+        for k in range l.Len() {
+            c := l[k]
+            ok := (c >= 'a' and c <= 'z') or isDigit(c) or c == '-'
+            if not ok: return false
+            if not isDigit(c): digits = false
+        }
+        if not digits: allDigits = false
+    }
+    return not allDigits
+}
+
+fn NetText(text String&) Bool {
+    slash := parts(text, '/')
+    if slash.Len() == 2 {
+        addr := ipv4(slash.At(0))
+        if addr < 0: return false
+        prefix := decimal(slash.At(1), 2, 32)
+        if prefix < 0: return false
+        host := 32 - prefix
+        if host == 0: return true
+        low := 1
+        for _ in range host: low = low * 2
+        return addr % low == 0
+    }
+    if slash.Len() != 1: return false
+    colon := parts(text, ':')
+    if colon.Len() > 2: return false
+    if colon.Len() == 2 {
+        if decimal(colon.At(1), 5, 65535) < 1: return false
+    }
+    h := colon.At(0)
+    if ipv4(h) >= 0: return true
+    return hostName(h)
+}
+
+fn separator(c Char) Bool { return c == '/' or c == '\\' }
+
+fn PathText(text String&) Bool {
+    n := text.Len()
+    start := 0
+    if n >= 1 and text[0] == '/' {
+        start = 1
+    } else if n >= 3 and text[0].IsLetter() and text[1] == ':' and separator(text[2]) {
+        start = 3
+    } else {
+        return false
+    }
+    for i in range n {
+        if text[i] == '*' or text[i] == '?': return false
+    }
+    # the parts after the root, split at either separator
+    pieces := Vec<String>()
+    from := start
+    for i in range start, n {
+        if separator(text[i]) {
+            pieces.Push(text[from:i] + "")
+            from = i + 1
+        }
+    }
+    pieces.Push(text[from:n] + "")
+    for i in range pieces.Len() {
+        p := pieces.At(i)
+        last := i == pieces.Len() - 1
+        if p.Len() == 0 {
+            if not last: return false
+        } else if p == "." or p == "..": return false
+    }
+    return true
+}
+
+fn ProgramText(text String&) Bool {
+    n := text.Len()
+    if PathText(text): return not separator(text[n - 1])
+    if n == 0 or text == "." or text == "..": return false
+    for i in range n {
+        if separator(text[i]) or text[i] == ' ': return false
+    }
+    return true
+}
+
+fn CheckItem(word I64, quoted Bool, text String&) I64 {
+    if word == 19 {
+        if quoted {
+            if TierOf(text) > 0: return 52
+            if NetText(text): return 0
+            return 51
+        }
+        if TierOf(text) > 0: return 0
+        return 51
+    }
+    if word == 20 {
+        if quoted and PathText(text): return 0
+        return 53
+    }
+    if word == 21 {
+        if quoted and ProgramText(text): return 0
+        return 54
+    }
+    if word == 22 {
+        if DeviceOf(text) > 0 {
+            if quoted: return 52
+            return 0
+        }
+        return 55
+    }
+    if word == 23 or word == 24 {
+        if not quoted: return 0
+        if PlaceOf(text) > 0 or DeviceOf(text) > 0: return 52
+        if PathText(text): return 0
+        return 53
+    }
+    return 50
+}
+
+fn PlaceName(place I64, device I64, function Bool, fnWritten Bool) I64 {
+    if fnWritten {
+        if function: return 0
+        return 16
+    }
+    if place > 0 or device > 0 {
+        if function: return 27
+        return 0
+    }
+    if function: return 0
+    return 16
+}
+
+fn Duplicate(items Vec<String>&) Bool {
+    for i in range items.Len() {
+        for j in range i + 1, items.Len() {
+            if items.At(i) == items.At(j): return true
+        }
+    }
+    return false
+}
+
+fn ListText(word I64, items Vec<String>&) String {
+    if WordKind(word) == 0: return ""
+    if not HasList(word): return WordText(word)
+    return WordText(word) + "(" + items.Join(", ") + ")"
+}
+
+fn WordsOnLine(sameLine Bool, continued Bool) I64 {
+    if sameLine or continued: return 0
+    return 57
+}
+
+# ---- entry, exit, result, params ----
+
+fn IndexOf(tokens Vec<String>&, at I64) I64 {
+    if at < 0 or at >= tokens.Len(): return -1
+    if at + 1 >= tokens.Len(): return -1
+    if tokens.At(at + 1) != "[": return -1
+    if at + 3 >= tokens.Len(): return -2
+    d := tokens.At(at + 2)
+    if d.Len() < 1 or d.Len() > 6: return -2
+    v := 0
+    for i in range d.Len() {
+        if not isDigit(d[i]): return -2
+        v = v * 10 + I64(d[i] - '0')
+    }
+    if tokens.At(at + 3) != "]": return -2
+    return v
+}
+
+fn paramsRules(u Use&, c Context&) I64 {
+    if u.Index < 0: return 40
+    if u.Index >= c.Params: return 41
+    return 0
+}
+
+fn CheckUse(u Use&, c Context&) I64 {
+    if c.Kind < 1 or c.Kind > 7 or u.Word < 0 or u.Word > 2 or u.Root < 1 or u.Root > 13: return 7
+    r := u.Root
+    if u.Word == 1 or u.Word == 2 {
+        if c.Kind == 4: return 77
+        if c.Kind >= 5: return 30
+        if r == 5: return 28
+        if r == 11: return 32
+        if r == 10: return 31
+        if r == 4: return 29
+        if r == 7 or r == 8 or r == 9: return 33
+        if r == 13: return 39
+        if r == 6 {
+            if c.Kind == 3: return 42
+            return paramsRules(u, c)
+        }
+        return 0
+    }
+    if r == 13: return 39
+    if r == 5 {
+        if c.Kind == 4: return 77
+        if c.Kind >= 5: return 38
+        if c.Results == 0: return 35
+        if c.Results == 1: return 0
+        if u.Index == -1: return 34
+        if u.Index < -1: return 37
+        if u.Index >= c.Results: return 36
+        return 0
+    }
+    if r == 6 {
+        if c.Kind >= 3: return 42
+        return paramsRules(u, c)
+    }
+    return 0
+}
+
+# ---- constants, assumptions, -check-claims, counting ----
+
+fn Constant(decided I64) I64 {
+    if decided == 1: return 0
+    if decided == 0: return 58
+    return 59
+}
+
+fn Assumption(reason Bool, empty Bool) I64 {
+    if not reason or empty: return 60
+    return 0
+}
+
+fn AssumeCounts(rootPackage Bool) Bool { return rootPackage }
+
+fn RunTimeCheck(ctx I64) Bool { return ctx >= 1 and ctx <= 3 }
+
+fn FailStatus() I64 { return 2 }
+
+fn Counts(item I64, proverWords I64) Bool {
+    if item == 3: return true
+    if item == 1 or item == 2: return proverWords > 0
+    return false
+}
+
+fn CountsDeclaration(proverWords I64) Bool { return proverWords > 0 }
+
+fn NoProverVerdict(checker I64) I64 {
+    if checker == 2: return 4
+    return 0
+}
+
+# ---- the prover interface ----
+
+fn ClaimsHeader() String { return "olang-claims 1" }
+
+fn ClaimKindText(item I64) String {
+    if item == 1 or item == 2: return "words"
+    if item == 3: return "condition"
+    return ""
+}
+
+fn ClaimRecord(id I64, file String&, line I64, item I64, scope String&, text String&) String {
+    kind := ClaimKindText(item)
+    if id < 1 or kind == "": return ""
+    return $id + "\t" + Source(file, line) + "\t" + kind + "\t" + scope + "\t" + text + "\n"
+}
+
+fn VerdictsHeader(line String&) Bool { return line == "olang-verdicts 1" }
+
+fn VerdictCode(word String&) I64 {
+    if word == "PROVED": return 1
+    if word == "DISPROVED": return 2
+    if word == "UNKNOWN": return 3
+    return 0
+}
+
+fn VerdictText(v I64) String {
+    if v == 1: return "PROVED"
+    if v == 2: return "DISPROVED"
+    if v == 3: return "UNKNOWN"
+    if v == 4: return "NOT CHECKED"
+    return ""
+}
+
+# ---- olang fix ----
+
+fn FixPin(fact String&, negated Bool) I64 {
+    if negated {
+        if fact == "Allocates": return 1
+        if fact == "Blocks": return 2
+        if fact == "Spawns": return 3
+        if fact == "Recursive": return 4
+        if fact == "CallsC": return 5
+        return 0
+    }
+    if fact == "Pure": return 6
+    if fact == "Returns": return 7
+    return 0
+}
+
+# ---- texts ----
+
+fn Rule(code I64) String {
+    if code == 1: return "C1"
+    if code == 66: return "S3"
+    names := Array<String&>["C1b", "C1c", "C1d", "C1e", "C2a"]
+    if code >= 3 and code <= 7: return names[code - 3] + ""
+    if code >= 14 and code <= 21 {
+        c := Array<String&>["C3a", "C3b", "C4a", "C4b", "C4c", "C4d", "C4e", "C4f"]
+        return c[code - 14] + ""
+    }
+    if code >= 24 and code <= 62 {
+        c := Array<String&>["C4i", "C4j", "C4k", "C4l", "C6a", "C6b", "C6c", "C6d", "C6e", "C6f", "C7a", "C7b", "C7c", "C7d", "C7e", "C7f", "C8a", "C8b", "C8c", "C9", "C9a", "C9b", "C10a", "C10b", "C10c", "C10d", "C10e", "C10f", "C10g", "C10h", "C10i", "C10j", "C10k", "C10l", "C11a", "C11b", "C12a", "C2h", "C4m"]
+        return c[code - 24] + ""
+    }
+    if code >= 64 and code <= 79 {
+        c := Array<String&>["C1f", "C1g", "S3", "C2i", "C3c", "C4q", "C4r", "C5a", "C5b", "C5d", "C5e", "C5f", "C5g", "C6g", "C10m", "C1h"]
+        return c[code - 64] + ""
+    }
+    return ""
+}
+
+fn meaning(code I64) String {
+    if code == 1: return "a lone value does nothing"
+    if code == 7: return "a claim cannot stand here"
+    if code == 15: return "not a word of the table"
+    if code == 16: return "the subject names nothing; a module must be imported by the file that names it"
+    if code == 17: return "the name has two meanings; write module, fn or type before it"
+    if code == 18: return "a type takes no word claims; name a function, a field (Type.field), or state an invariant"
+    if code == 20: return "a flow word is about a value; write prove: VALUE noreach(...)"
+    if code == 21: return "the kind marker does not match what the name is"
+    if code == 24: return "a function without a body; state its words with assume"
+    if code == 25: return "a subject in a body is a parameter or local; claims about other things stand at the top level"
+    if code == 26: return "program names a declaration here; rename it to claim about the whole program"
+    if code == 27: return "the place name is also a function's; write fn NAME"
+    if code == 30: return "entry and exit do not stand in an invariant, a constant or a test"
+    if code == 31: return "entry and exit are followed by a name, params[N] or a parenthesized expression"
+    if code == 32: return "one of entry or exit per symbol"
+    if code == 33: return "entry and exit name a parameter, free name, receiver or global"
+    if code == 35: return "result in a function that returns nothing"
+    if code == 36: return "result[N] with N not below the number of results"
+    if code == 37: return "result[...] with several results takes a whole-number literal"
+    if code == 38: return "result does not stand in an invariant, a constant or a test"
+    if code == 39: return "result and params name a visible parameter, free name or local; rename it"
+    if code == 40: return "params is followed by [N] with N a whole-number literal"
+    if code == 41: return "params[N] with N not below the number of parameters"
+    if code == 42: return "params stands only in a body's claim"
+    if code == 46: return "prover-only words stand only on a declared function or method"
+    if code == 47: return "the same word twice"
+    if code == 48: return "a bare word and its list form together"
+    if code == 49: return "a list form with an empty list; write the bare word"
+    if code == 50: return "a bare word takes no list; a list form needs one"
+    if code == 51: return "not a network item"
+    if code == 52: return "a tier, place or device name is written without quotes"
+    if code == 53: return "not an absolute path; a folder ends with its separator"
+    if code == 54: return "not a program name or an absolute path to a file"
+    if code == 55: return "not a device name"
+    if code == 56: return "the same item twice in one list"
+    if code == 57: return "a signature's words stand on its line, or go on to the next only after a line ending in a word"
+    if code == 58: return "a constant claim is false"
+    if code == 59: return "a constant claim is not decided while compiling"
+    if code == 60: return "an assumption states its reason: because \"...\""
+    if code == 61: return "an import takes words, not a condition"
+    if code == 67: return "a kind marker begins a word claim: module, fn or type, a name, then words"
+    if code == 68: return "a lifetime word is written in a signature"
+    if code == 70: return "a lambda or task takes no words; claim a named function or the module at the top level"
+    if code == 73: return "the name names nothing; at the top level a free name is a plain argument of a call in the same condition"
+    if code == 74: return "a free name is bound by parameters of different types"
+    if code == 75: return "an arbitrary value of a type is written only at the top level"
+    if code == 76: return "the type has no such field"
+    if code == 78: return "a signature's words come last, after the result, the error set and noreturn"
+    if code == 79: return "prove { } holds at least one claim"
+    return ""
+}
+
+fn Message(code I64, arg I64) String {
+    rule := Rule(code)
+    if rule == "": return ""
+    if code == 43: return "C9: '" + Spelling(arg) + "' is a reserved word; rename it, for example to '" + Hint(arg) + "'"
+    if code == 44 {
+        name := Spelling(arg)
+        if arg == 1: return "C9a: '" + name + "' is a reserved word: it is written only in claims"
+        if arg == 2: return "C9a: '" + name + "' is a reserved word: it is written only in claims; to end the program, call os.Exit"
+        if arg == 3: return "C9a: 'expect' is a reserved word: it begins a check in a test"
+        if arg == 4: return "C9a: 'prove' is a reserved word: it begins a claim"
+        return "C9a: '" + name + "' is a reserved word: it is a claim word"
+    }
+    if code == 45: return "C9b: this module's name '" + Spelling(arg) + "' is a reserved word; import it under another name: import " + Hint(arg) + " \"...\""
+    if code == 14 {
+        if arg > 0: return "C3a: olang has no phrases; write the word '" + WordText(arg) + "'"
+        return "C3a: olang has no phrases; write a word of the table"
+    }
+    if code == 19 {
+        if ValuePlace(arg) > 0: return "C4d: a value does not run; write noreach(" + placeWord(ValuePlace(arg)) + ")"
+        return "C4d: a value takes only noreach and reachonly"
+    }
+    if code == 3: return "C1b: a claim in a test is not checked when the test runs; write expect"
+    if code == 4: return "C1c: expect is for tests only; in program code write prove: CONDITION"
+    if code == 5: return "C1d: assert is removed; in a test write expect, in program code write prove: CONDITION"
+    if code == 6: return "C1e: a claim compares with ==; = assigns"
+    if code == 62: return "C4m: this function is declared in this file; write " + WordText(arg) + " in its signature"
+    if code == 69: return "C4q: write " + WordText(arg) + " in this function's signature"
+    if code == 64: return "C1f: write prove: CLAIM, or prove { CLAIMS }"
+    if code == 65: return "C1g: a claim begins with prove; write prove: before it"
+    if code == 66 {
+        if arg == 2: return "S3: a condition alone does nothing; write expect CONDITION"
+        return "S3: a condition alone does nothing; write prove: CONDITION"
+    }
+    if code == 71: return "C5a: a call of a function that is not pure is not a value; write the call alone, joined by and"
+    if code == 72: return "C5b: one event per condition; split it into two claims"
+    if code == 77: return "C6g: entry, exit and result need an event: a call of a function that is not pure, alone, joined by and"
+    if code == 34: return "C7a: this function returns several values; write result[0], result[1], ..."
+    if code == 28: return "C6a: result is already the value at the return; write result"
+    if code == 29: return "C6b: locals do not exist at both ends of the call; write the local's name for its value here"
+    return rule + ": " + meaning(code)
+}
+
+fn placeWord(place I64) String {
+    names := Array<String&>["machine", "lan", "internet", "network", "files", "exec", "devices"]
+    if place < 1 or place > 7: return ""
+    return names[place - 1] + ""
+}
+
+# the text of a diagnostic without its rule's name: what msgs says after the rule
+fn Body(code I64, arg I64) String {
+    m := Message(code, arg)
+    r := Rule(code)
+    if m.Len() <= r.Len() + 2: return ""
+    return m[r.Len() + 2:m.Len()] + ""
+}
+
+fn NotChecked(n I64) String {
+    if n <= 0: return ""
+    if n == 1: return "1 claim not checked (no prover installed)"
+    return $n + " claims not checked (no prover installed)"
+}
+
+fn Ignored(n I64) String {
+    if n <= 0: return ""
+    if n == 1: return "1 assumption in packages ignored"
+    return $n + " assumptions in packages ignored"
+}
+
+fn Source(file String&, line I64) String { return file + ":" + $line }
+
+fn ScopeTag(subject I64) String {
+    if subject == 1: return "program"
+    if subject == 2 or subject == 13: return "module"
+    if subject == 3: return "function"
+    if subject == 4: return "type"
+    if subject == 5 or subject == 6 or subject == 10: return "value"
+    return ""
+}
+
+fn DocTag(origin I64, file String&, line I64) String {
+    if origin == 1: return "[signature]"
+    if origin == 2: return "[claim " + Source(file, line) + "]"
+    if origin == 3: return "[module]"
+    if origin == 4: return "[program]"
+    if origin == 5: return "[import]"
+    return ""
+}
+
+fn Section(ctx I64, first Bool, forward Bool, kind I64) I64 {
+    if ctx == 1 or ctx == 2 {
+        if not first: return 3
+        if forward: return 2
+        return 1
+    }
+    if ctx == 3 {
+        if kind == 1: return 1
+        return 2
+    }
+    if ctx == 4: return 2
+    if ctx == 5: return 4
+    if ctx == 6: return 6
+    return 0
+}
+
+fn SectionTitle(section I64, checked Bool) String {
+    title := ""
+    if section == 1: title = "requires"
+    if section == 2: title = "guarantees"
+    if section == 3: title = "claims inside"
+    if section == 4: title = "invariants"
+    if section == 6: title = "constants"
+    if title == "": return ""
+    if checked: return title
+    return title + " (unchecked)"
+}
+
+fn Spaces(n I64) String {
+    out := ""
+    for _ in range n: out = out + " "
+    return out
+}
+
+fn FormatItem(subject String&, words String&, condition String&) String {
+    if condition != "": return condition + ""
+    if words == "": return ""
+    if subject != "": return subject + " " + words
+    return words + ""
+}
+
+fn FormatProve(items Vec<String>&, block Bool, oneLine Bool, indent I64) String {
+    if not block {
+        if items.Len() == 1: return "prove: " + items.At(0) + "\n"
+        return ""
+    }
+    if items.Len() == 0: return ""
+    if oneLine: return "prove { " + items.Join(", ") + " }\n"
+    out := "prove {\n"
+    for i in range items.Len(): out = out + Spaces(indent + 4) + items.At(i) + "\n"
+    return out + Spaces(indent) + "}\n"
+}
+
+test "words and their codes agree" {
+    for w in range 1, 25 {
+        assert WordCode(WordText(w)) == w
+        assert WordKind(w) > 0
+    }
+    assert WordCode("NoNetwork") == 0
+    assert Reserved("noalloc") == 0 and Reserved("nonetwork") == 115 and Reserved("prove") == 4
+    assert StatementClass(1, 1, 3) == 1 and StatementClass(0, 1, 6) == 5
+    assert NetText("10.0.0.0/8") and NetText("example.org:443") and not NetText("10.0.0.1/8") and not NetText("1.2.3")
+    assert PathText("/var/sync/") and not PathText("/a//b") and PathText("C:\\x\\y")
+    assert NotChecked(2) == "2 claims not checked (no prover installed)"
+    assert FormatProve(Vec<String>(), true, true, 0) == ""
+}
