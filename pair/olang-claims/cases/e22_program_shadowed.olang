@@ -1,0 +1,8 @@
+# EXPECT: error C4k at every line marked # C4k (each marked line reported, with that rule's text);
+# no other error. The program is otherwise valid olang.
+fn F(x I64) I64 { return x }
+
+program I64 = 3
+prove: program nonetwork # C4k
+
+fn main() { Println($F(program)) }

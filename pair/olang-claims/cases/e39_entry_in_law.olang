@@ -1,0 +1,9 @@
+# EXPECT: error C6g at every line marked # C6g (each marked line reported, with that rule's text);
+# no other error. The program is otherwise valid olang.
+import "lib/store"
+
+prove: store.Get(list, index) == entry list[index] # C6g
+prove: store.Divmod(a, b)[0] >= 0 and result > 0 # C6g
+prove: store.Name(x).Len() > exit x # C6g
+
+fn main() { Println($store.Cache) }

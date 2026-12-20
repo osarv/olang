@@ -1,0 +1,46 @@
+# EXPECT: compiles and runs, prints "4 3 2"
+# R1, R2, R4, R5, R6, R7: prove statements at the top level, as a spec file writes them about code it may not edit.
+# A word item with no subject is this module's; `program` the whole program; a module, a function of another file and
+# a value (a global of another module, a global of this one) by name or path; laws over calls with free names bound
+# by the calls' plain arguments; an event claim (one non-pure call alone in the `and` chain: bare names after it,
+# entry before it, result its value); an entry condition (only entry terms); a type invariant (Type.field); a constant
+# (decided while compiling, true here); a block mixing words and conditions; a kind marker where it matches.
+import "lib/store"
+
+prove: nofiles # claim
+prove: program nonetwork noexec # claim
+prove: program terminates # claim
+prove: store nofiles # claim
+prove: store.Get noalloc terminates # claim
+prove: fn store.Put terminates # claim
+prove: module store noclock # claim
+prove: store.Cache noreach(internet) # claim
+prove: store.Get(list, index) == list[index] # claim
+prove: store.Divmod(a, b)[0] * b + store.Divmod(a, b)[1] == a # claim
+prove: store.Put(list, x) and list.Len() == entry list.Len() + 1 and list[list.Len() - 1] == x # claim
+prove: store.Get(list, index) and entry index >= 0 and entry index < entry list.Len() # claim
+prove: store.Pop(list) and result == entry list[entry list.Len() - 1] and exit list.Len() == entry list.Len() - 1 # claim
+prove: store.Name(x).Len() > 0 # claim
+
+type Cues struct() {
+    Count I64 = 2
+    Max I64 = 4
+}
+prove: Cues.Count >= 0 and Cues.Count <= Cues.Max # claim
+
+Limit I64 = 10
+prove: Limit > 0 and Limit < 100 # claim
+Secret I64 = 42
+prove: Secret noreach(network, files, camera, "/var/log/") # claim
+prove { # claim
+    Secret reachonly(main) # claim
+    program nonetwork, store.Get nooverflow # claim
+    store.Get(list, index) == list[index] # claim
+} # claim
+prove { store.Cache reachonly(store.Get), Limit >= 10 } # claim
+
+fn main() {
+    v := Vec<I64>()
+    store.Put(v, Secret - 38)
+    Println($store.Get(v, 0) + " " + $store.Cache + " " + $Cues().Count)
+}

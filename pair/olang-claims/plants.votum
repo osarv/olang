@@ -1,0 +1,299 @@
+votum 1
+# Planted wrong twins (interface 3): every vow here is FALSE for code that meets interface.votum and vows.votum, so
+# each must come back DISPROVED (with a counterexample). A PROVED here is a finding: the code breaks the interface, or
+# Votum proved something false. An UNKNOWN is a Votum gap to report. Each line names the requirement and the mistake
+# it stands for; the cases it mirrors are in cases/.
+
+# P1 (R1, e01-e04) the prove statement read wrongly
+function compiler/claims.StatementClass
+  params.intro equals 1 and params.first equals 2 and params.next equals 2 implies result equals 0 # `prove x == y` accepted as an ordinary statement
+  params.intro equals 1 and params.first equals 2 and params.next equals 2 implies result equals 1 # `prove x == y` read as prove:
+  params.intro equals 1 and params.first equals 2 and params.next equals 4 implies result equals 1 # prove { read as prove:
+  params.intro equals 1 and params.first equals 2 and params.next equals 3 implies result equals 2 # prove: read as a block
+  params.intro equals 0 and params.first equals 1 and params.next equals 6 implies result equals 0 # a bare word `nonetwork` accepted (2.47 withdrew bare head words)
+  params.intro equals 0 and params.first equals 2 and params.next equals 1 implies result equals 0 # `store.Get noalloc` without prove accepted
+  params.intro equals 0 and params.first equals 2 and params.next equals 3 implies result equals 1 # `store: nofiles` (interface 2 colon form) read as a claim
+  params.intro equals 2 and params.first equals 2 and params.next equals 6 implies result equals 3 # `expect := 1` read as an expect
+  params.intro equals 3 and params.first equals 2 and params.next equals 2 implies result equals 0 # assert kept
+
+# P2 (R3, e05-e09) where a prove statement or expect may stand
+function compiler/claims.PlaceStatement
+  params.where equals 3 and params.class equals 1 implies result equals 0 # prove in a test accepted (A6)
+  params.where equals 1 and params.class equals 3 implies result equals 0 # expect in program code accepted
+  params.where equals 4 and params.class equals 3 implies result equals 0 # expect at the top level accepted
+  params.where equals 5 and params.class equals 1 implies result equals 0 # prove in a struct body accepted
+  params.where equals 2 and params.class equals 2 implies result equals 7 # prove refused in a spawn body (2.45 allows it)
+  params.where equals 1 and params.class equals 4 implies result equals 0 # assert kept in a body
+  params.where equals 3 and params.class equals 4 implies result equals 0 # assert kept in a test
+  params.where equals 4 and params.class equals 6 implies result equals 0 # `prove x` without colon accepted at top level
+  params.where equals 1 and params.class equals 5 implies result equals 0 # a word statement without prove accepted in a body
+
+# P3 (R2, e10-e12) bare conditions and calls
+function compiler/claims.BareStatement
+  params.shape equals 1 and params.isPure and params.isBool implies result equals 0 # `x == y` alone accepted (S3 must ask for prove:)
+  params.shape equals 1 and not params.isPure and not params.isBool implies result equals 1 # a comparison given the lone-value message
+  params.shape equals 4 and not params.isPure and params.isBool implies result equals 66 # a non-pure Bool call refused (it must run)
+  params.shape equals 4 and params.isPure and not params.isBool implies result equals 66 # a pure non-Bool call read as a condition
+  params.shape equals 5 and params.isPure and params.isBool implies result equals 66 # an assignment read as a condition
+  params.shape equals 6 and params.isPure and params.isBool implies result equals 0 # a lone value accepted
+
+# P4 (R2, e12) the S3 hint in a test
+function compiler/claims.BareMessageWhere
+  params.where equals 3 implies result equals 1 # a test told to write prove: instead of expect
+  params.where equals 1 implies result equals 2 # program code told to write expect
+
+# P5 (R3, e13) an empty block
+function compiler/claims.BlockCount
+  params.items equals 0 implies result equals 0 # `prove { }` accepted
+
+# P6 (R2, e14-e16) item recognition
+function compiler/claims.ItemKind
+  params.marker equals 0 and params.first equals 1 and params.next equals 6 implies result equals 3 # `prove: nofiles` read as a condition
+  params.marker equals 0 and params.first equals 2 and params.next equals 1 implies result equals 3 # `prove: store nofiles` read as a condition
+  params.marker equals 0 and params.first equals 2 and params.next equals 6 implies result equals 2 # `prove: x == y` read as a word claim
+  params.marker equals 0 and params.first equals 5 and params.next equals 1 implies result equals 1 # a literal first read as words
+  params.marker equals 1 and params.first equals 2 and params.next equals 6 implies result equals 3 # `module store == 1` read as a condition, not C2i
+  params.marker equals 2 and params.first equals 2 and params.next equals 1 implies result equals 3 # `fn store.Get noalloc` read as a condition
+
+# P7 (R4, e17-e20) items by place
+function compiler/claims.PlaceItem
+  params.where equals 1 and params.item equals 1 and params.subject equals 13 implies result equals 0 # `prove: noalloc` in a body accepted (must go in the signature)
+  params.where equals 4 and params.item equals 1 and params.subject equals 13 implies result equals 69 # `prove: nofiles` at top level refused (2.47 accepts it)
+  params.where equals 2 and params.item equals 1 and params.subject equals 13 implies result equals 0 # words in a lambda or spawn body accepted (A7)
+  params.where equals 1 and params.item equals 3 and params.subject equals 13 implies result equals 25 # a body condition refused
+  params.where equals 3 and params.item equals 3 and params.subject equals 13 implies result equals 0 # an item in a test accepted
+  params.where equals 4 and params.item equals 4 and params.subject equals 0 implies result equals 0 # a stray kind marker accepted
+
+# P8 (R4, e21-e28) subjects
+function compiler/claims.SubjectFits
+  params.where equals 4 and params.subject equals 12 implies result equals 0 # a same-file function claimed (C4m)
+  params.where equals 4 and params.subject equals 7 implies result equals 0 # a subject naming nothing accepted
+  params.where equals 4 and params.subject equals 8 implies result equals 0 # a name with two meanings accepted without a marker
+  params.where equals 4 and params.subject equals 11 implies result equals 0 # `program` accepted while a declaration named program is visible
+  params.where equals 1 and params.subject equals 2 implies result equals 0 # `prove: store nofiles` in a body accepted (A14)
+  params.where equals 1 and params.subject equals 6 implies result equals 25 # a local refused as a flow subject in a body
+  params.where equals 4 and params.subject equals 6 implies result equals 0 # a parameter by path accepted at top level
+  params.where equals 4 and params.subject equals 9 implies result equals 0 # an extern function claimed without assume
+  params.where equals 4 and params.subject equals 3 implies result equals 62 # a function of another file refused as if same-file
+
+# P9 (R4, e29) kind markers
+function compiler/claims.MarkerFits
+  params.marker equals 1 and params.subject equals 3 implies result equals 0 # `module` accepted on a function
+  params.marker equals 3 and params.subject equals 2 implies result equals 0 # `type` accepted on a module
+  params.marker equals 2 and params.subject equals 3 implies result equals 21 # `fn` refused on a function
+
+# P10 (R5, e30-e34) words by subject
+function compiler/claims.WordFits
+  params.word equals 15 and params.subject equals 4 implies result equals 0 # a type takes nonetwork
+  params.word equals 15 and params.subject equals 5 implies result equals 0 # `secret nonetwork`: a value takes an effect word
+  params.word equals 23 and params.subject equals 3 implies result equals 0 # a function takes noreach
+  params.word equals 23 and params.subject equals 13 implies result equals 0 # the module takes noreach
+  params.word equals 9 and params.subject equals 3 implies result equals 0 # borrows in a prove item (A9)
+  params.word equals 1 and params.subject equals 13 implies result equals 19 # the module refused noalloc
+  params.word equals 23 and params.subject equals 6 implies result equals 19 # a local refused noreach
+  params.word equals 7 and params.subject equals 1 implies result equals 15 # `returns` read as not a word
+  params.word equals 25 and params.subject equals 1 implies result equals 0 # a code past the table accepted
+
+# P11 (R5) the table
+function compiler/claims.WordCode
+  params.word equals "returns" implies result equals 0 # interface 2 left returns out
+  params.word equals "prove" implies result equals 1 # the keyword read as a word
+  params.word equals "noreach" implies result equals 24 # flow words swapped
+
+# P12 (R5, D9) who checks
+function compiler/claims.Checker
+  params.word equals 11 implies result equals 1 # terminates claimed by the compiler (it must stay NOT CHECKED without a prover)
+  params.word equals 7 implies result equals 2 # returns given to the prover
+  params.word equals 9 implies result equals 0 # borrows checked by nobody
+
+# P13 (R5) kinds
+function compiler/claims.WordKind
+  params.word equals 9 implies result equals 1 # borrows a behaviour word
+  params.word equals 24 implies result equals 2 # reachonly an effect word
+
+# P14 (R6, e35-e37) calls in conditions
+function compiler/claims.CallRole
+  params.position equals 2 and not params.isPure and params.returnsBool implies result equals 1 # `x == store.Push(l, x)`: a non-pure call used as a value
+  params.position equals 2 and not params.isPure and not params.returnsBool implies result equals 2 # a non-pure call inside a comparison taken as the event
+  params.position equals 1 and not params.isPure and params.returnsBool implies result equals 1 # a non-pure Bool call alone taken as a value (it would never be the event)
+  params.position equals 1 and params.isPure and not params.returnsBool implies result equals 1 # a pure non-Bool call alone taken as a value (A2)
+  params.position equals 1 and params.isPure and params.returnsBool implies result equals 2 # a pure Bool call alone taken as an event
+  params.position equals 2 and params.isPure and not params.returnsBool implies result equals -71 # a pure call refused as a value
+
+# P15 (R6, e38) two events
+function compiler/claims.Events
+  params.n equals 2 implies result equals 0 # two events accepted
+  params.n equals 1 implies result equals 72 # one event refused
+
+# P16 (R6, e39-e41) free names
+function compiler/claims.FreeName
+  params.where equals 1 and params.asArgument implies result equals 0 # a free name in a body accepted (every name must resolve there)
+  params.where equals 4 and not params.asArgument implies result equals 0 # `store.Get(lsit, index) == list[index]`: `list` free though no call binds it
+  params.where equals 4 and params.asArgument implies result equals 73 # a bound free name refused
+  params.where equals 3 and params.asArgument implies result equals 0 # a free name in an expect accepted
+
+# P17 (R6, e42) two types
+function compiler/claims.FreeTypes
+  not params.same implies result equals 0 # a free name bound as I64 and as String accepted
+
+# P18 (R6, e43-e44) type instances
+function compiler/claims.TypeMember
+  params.where equals 1 and params.member equals 1 implies result equals 0 # Cues.Count in a body accepted (A5)
+  params.where equals 4 and params.member equals 3 implies result equals 0 # Cues.Nope accepted
+  params.where equals 4 and params.member equals 2 implies result equals 76 # I64.Max refused
+  params.where equals 4 and params.member equals 1 implies result equals 75 # an invariant refused at top level
+
+# P19 (R6) classes
+function compiler/claims.ConditionClass
+  params.events equals 1 and params.free equals 2 and params.instances equals 0 implies result equals 4 # an event claim taken for a law
+  params.events equals 0 and params.free equals 2 and params.instances equals 1 implies result equals 5 # a law with an instance taken for an invariant
+  params.events equals 0 and params.free equals 0 and params.instances equals 0 implies result equals 4 # a constant taken for a law (it would never be decided)
+
+# P20 (R6, 2.44 c) entry condition or guarantee
+function compiler/claims.EventKind
+  params.bareUses equals 1 and params.resultUses equals 0 implies result equals 1 # `store.Push(l, x) and l.Len() == entry l.Len() + 1` taken as an entry condition
+  params.bareUses equals 0 and params.resultUses equals 1 implies result equals 1 # a result claim taken as an entry condition
+  params.bareUses equals 0 and params.resultUses equals 0 implies result equals 2 # an entry-only claim taken as a guarantee (callers never checked)
+
+# P21 (R7) contexts
+function compiler/claims.ContextOf
+  params.where equals 2 and params.class equals 6 implies result equals 1 # a spawn body read as a function body
+  params.where equals 4 and params.class equals 3 implies result equals 4 # an event claim read as a law
+  params.where equals 3 and params.class equals 3 implies result equals 1 # an expect read as a body claim
+
+# P22 (R7, e45-e58) entry, exit, result, params
+function compiler/claims.CheckUse
+  params.u.Word equals 1 and params.u.Root equals 1 and params.u.Index equals -1 and params.c.Kind equals 4 and params.c.Results equals 0 and params.c.Params equals 0 implies result equals 0 # `entry x` in a law accepted (A3)
+  params.u.Word equals 1 and params.u.Root equals 1 and params.u.Index equals -1 and params.c.Kind equals 5 and params.c.Results equals 0 and params.c.Params equals 0 implies result equals 0 # `entry x` in an invariant accepted
+  params.u.Word equals 1 and params.u.Root equals 1 and params.u.Index equals -1 and params.c.Kind equals 3 and params.c.Results equals 1 and params.c.Params equals 0 implies result equals 77 # `entry list.Len()` beside an event refused
+  params.u.Word equals 2 and params.u.Root equals 1 and params.u.Index equals -1 and params.c.Kind equals 3 and params.c.Results equals 1 and params.c.Params equals 0 implies result equals 30 # `exit x` beside an event refused (A3)
+  params.u.Word equals 1 and params.u.Root equals 5 and params.u.Index equals -1 and params.c.Kind equals 1 and params.c.Results equals 1 and params.c.Params equals 2 implies result equals 0 # `entry result` accepted
+  params.u.Word equals 2 and params.u.Root equals 4 and params.u.Index equals -1 and params.c.Kind equals 1 and params.c.Results equals 1 and params.c.Params equals 2 implies result equals 0 # `exit` of a local accepted
+  params.u.Word equals 1 and params.u.Root equals 11 and params.u.Index equals -1 and params.c.Kind equals 1 and params.c.Results equals 1 and params.c.Params equals 2 implies result equals 0 # `entry entry x` accepted
+  params.u.Word equals 0 and params.u.Root equals 5 and params.u.Index equals -1 and params.c.Kind equals 1 and params.c.Results equals 0 and params.c.Params equals 2 implies result equals 0 # result in a function returning nothing accepted
+  params.u.Word equals 0 and params.u.Root equals 5 and params.u.Index equals -1 and params.c.Kind equals 1 and params.c.Results equals 2 and params.c.Params equals 2 implies result equals 0 # bare result with two results accepted
+  params.u.Word equals 0 and params.u.Root equals 5 and params.u.Index equals 2 and params.c.Kind equals 1 and params.c.Results equals 2 and params.c.Params equals 2 implies result equals 0 # result[2] of two results accepted (off by one)
+  params.u.Word equals 0 and params.u.Root equals 5 and params.u.Index equals 1 and params.c.Kind equals 1 and params.c.Results equals 2 and params.c.Params equals 2 implies result equals 36 # result[1] of two results refused (off by one the other way)
+  params.u.Word equals 0 and params.u.Root equals 5 and params.u.Index equals 0 and params.c.Kind equals 1 and params.c.Results equals 2 and params.c.Params equals 2 implies result equals 36 # result[0] refused (one-based)
+  params.u.Word equals 0 and params.u.Root equals 5 and params.u.Index equals -1 and params.c.Kind equals 4 and params.c.Results equals 0 and params.c.Params equals 0 implies result equals 0 # result in a law accepted
+  params.u.Word equals 0 and params.u.Root equals 5 and params.u.Index equals -1 and params.c.Kind equals 3 and params.c.Results equals 1 and params.c.Params equals 0 implies result equals 77 # result beside an event refused
+  params.u.Word equals 0 and params.u.Root equals 5 and params.u.Index equals -1 and params.c.Kind equals 7 and params.c.Results equals 0 and params.c.Params equals 0 implies result equals 0 # result in an expect accepted
+  params.u.Word equals 0 and params.u.Root equals 6 and params.u.Index equals 2 and params.c.Kind equals 1 and params.c.Results equals 1 and params.c.Params equals 2 implies result equals 0 # params[2] of two parameters accepted
+  params.u.Word equals 0 and params.u.Root equals 6 and params.u.Index equals 1 and params.c.Kind equals 1 and params.c.Results equals 1 and params.c.Params equals 2 implies result equals 41 # params[1] of two parameters refused
+  params.u.Word equals 0 and params.u.Root equals 6 and params.u.Index equals 0 and params.c.Kind equals 3 and params.c.Results equals 1 and params.c.Params equals 0 implies result equals 0 # params at top level accepted (A4)
+  params.u.Word equals 0 and params.u.Root equals 6 and params.u.Index equals -1 and params.c.Kind equals 1 and params.c.Results equals 1 and params.c.Params equals 2 implies result equals 0 # bare params accepted
+  params.u.Word equals 0 and params.u.Root equals 13 and params.u.Index equals -1 and params.c.Kind equals 1 and params.c.Results equals 1 and params.c.Params equals 2 implies result equals 0 # result while a local named result is visible
+  params.u.Word equals 1 and params.u.Root equals 7 and params.u.Index equals -1 and params.c.Kind equals 3 and params.c.Results equals 1 and params.c.Params equals 0 implies result equals 0 # `entry Cues.Count` accepted
+
+# P23 (R8, e59-e61) reserved words
+function compiler/claims.Reserved
+  params.word equals "prove" implies result equals 0 # prove not reserved
+  params.word equals "program" implies result equals 1 # program reserved (it is contextual)
+  params.word equals "result" implies result equals 1 # result reserved
+
+# P24 (R8) clashes
+function compiler/claims.Clash
+  params.r equals 4 and params.kind equals 5 implies result equals 0 # a field named prove accepted (prove begins a statement)
+  params.r equals 4 and params.kind equals 4 implies result equals 43 # a method named prove refused (L9a)
+  params.r equals 4 and params.kind equals 1 implies result equals 0 # a local named prove accepted
+  params.r equals 1 and params.kind equals 10 implies result equals 43 # an import named entry given the declaration message
+
+# P25 (R5, e62-e63) signature words
+function compiler/claims.WordPlace
+  params.where equals 2 and params.word equals 11 implies result equals 0 # terminates on a function type accepted (8.2: not now)
+  params.where equals 3 and params.word equals 15 implies result equals 0 # nonetwork on a lambda accepted
+  params.where equals 1 and params.word equals 11 implies result equals 46 # terminates on a declaration refused
+  params.where equals 1 and params.word equals 23 implies result equals 0 # noreach on a declaration accepted
+
+# P26 (R5, e64) import tails
+function compiler/claims.ImportTail
+  params.next equals 5 implies result equals 0 # `import "store" x > 0` accepted
+  params.next equals 3 implies result equals 0 # the old colon tail `import "store": nofiles` accepted
+  params.next equals 1 implies result equals 61 # words refused on an import
+
+# P27 (R5) import words
+function compiler/claims.ImportWord
+  params.word equals 23 implies result equals 0 # `import "store" noreach(internet)` accepted
+  params.word equals 16 implies result equals 20 # `import "store" nofiles` refused
+
+# P28 (R5, e65) signature order
+function compiler/claims.AfterWords
+  params.next equals 1 implies result equals 0 # `fn F() I64 noalloc ? E` accepted
+  params.next equals 2 implies result equals 0 # noreturn after words accepted
+
+# P29 (R5) duplicate and family
+function compiler/claims.CheckWords
+  length of params.words equals 2 and params.words[0] equals 15 and params.words[1] equals 19 implies result equals 0 # nonetwork beside networkonly(...)
+  length of params.words equals 2 and params.words[0] equals 1 and params.words[1] equals 1 implies result equals 0 # noalloc twice
+
+# P30 (R9, e66) phrases
+function compiler/claims.PhraseWord
+  params.lead equals 1 and params.verb equals 1 and params.object equals 1 implies result equals 16 # never uses network named nofiles
+
+# P31 (R11, v06) -check-claims
+function compiler/claims.RunTimeCheck
+  params.ctx equals 4 implies result # a law checked at run time (it has no values)
+  params.ctx equals 3 implies not result # event claims not checked at calls (A10)
+  params.ctx equals 1 implies not result # body claims not checked
+
+# P32 (R11, D9) counting
+function compiler/claims.Counts
+  params.item equals 2 and params.proverWords equals 0 implies result # `store.Get noalloc` counted though the compiler checks it
+  params.item equals 3 and params.proverWords equals 0 implies not result # a condition not counted
+
+# P33 (D9) never PROVED or UNKNOWN without a prover
+function compiler/claims.NoProverVerdict
+  params.checker equals 2 implies result equals 3 # UNKNOWN without a prover
+  params.checker equals 2 implies result equals 1 # PROVED without a prover
+
+# P34 (R10, A8) fix never weakens
+function compiler/claims.FixPin
+  params.fact equals "Terminates" and not params.negated implies result equals 11 # assert f.Terminates moved to the prover word
+  params.fact equals "Allocates" and not params.negated implies result equals 1 # `assert f.Allocates` moved to noalloc (inverted)
+  params.fact equals "Allocates" and params.negated implies result equals 0 # the main pin not moved
+
+# P35 (R10) verdicts read from the prover
+function compiler/claims.VerdictCode
+  params.word equals "NOT CHECKED" implies result equals 1 # NOT CHECKED from a prover read as PROVED
+  params.word equals "proved" implies result equals 1 # case-insensitive
+
+# P36 (R10) versions
+function compiler/claims.VerdictsHeader
+  params.line equals "olang-verdicts 2" implies result # an unknown version read
+
+# P37 (R10) texts
+function compiler/claims.Message
+  params.code equals 66 and params.arg equals 1 implies result equals "S3: a condition alone does nothing; write expect CONDITION" # program code told expect
+  params.code equals 64 and params.arg equals 0 implies result equals "" # C1f without text
+  params.code equals 63 and params.arg equals 0 implies result equals "C4n: this function is declared in this file; write the condition in its body" # a retired code revived
+
+# P38 (R10) rule names
+function compiler/claims.Rule
+  params.code equals 66 implies result equals "C1" # S3 renamed
+  params.code equals 2 implies result equals "C1a" # a retired code revived
+
+# P39 (R11, D9) the build line
+function compiler/claims.NotChecked
+  params.n equals 1 implies result equals "1 claims not checked (no prover installed)"
+  params.n equals 0 implies result equals "0 claims not checked (no prover installed)"
+
+# P40 (R10, fmt) the formatter
+function compiler/claims.FormatProve
+  length of params.items equals 2 and params.items[0] equals "a" and params.items[1] equals "b" and params.block and params.oneLine implies result equals "prove {\n    a\n    b\n}\n" # a one-line block unfolded
+  length of params.items equals 1 and params.items[0] equals "a" and not params.block implies result equals "prove:a\n" # no space after the colon
+
+# P41 (R10) doc tags
+function compiler/claims.DocTag
+  params.origin equals 2 and params.file equals "a.olang" and params.line equals 3 implies result equals "[claim]" # source dropped
+
+# P42 (R10) doc sections
+function compiler/claims.Section
+  params.ctx equals 3 and params.kind equals 1 and params.first and not params.forward implies result equals 2 # an entry condition listed as a guarantee
+
+# P43 (R10) prover file
+function compiler/claims.ClaimRecord
+  params.id equals 1 and params.file equals "a.olang" and params.line equals 7 and params.item equals 3 and params.scope equals "module" and params.text equals "x > 0" implies result equals "1 a.olang:7 condition module x > 0\n" # spaces for tabs
+
+# P44 (R10) scope tags
+function compiler/claims.ScopeTag
+  params.subject equals 13 implies result equals "" # a subjectless item has no scope

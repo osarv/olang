@@ -1,0 +1,22 @@
+# EXPECT: compiles, runs (prints "4"), and `olang test` passes 1 test
+# R3: assert is the test check, at any depth of a test block; the twin writes today's assert.
+fn Get(list Vec<I64>&, index I64) I64 {
+
+    return list[index]
+}
+
+test "get" {
+    v := Vec<I64>()
+    v.Push(3)
+    v.Push(4)
+    assert Get(v, 1) == 4
+    for x in v {
+        assert x > 2
+    }
+}
+
+fn main() {
+    v := Vec<I64>()
+    v.Push(4)
+    Println($Get(v, 0))
+}

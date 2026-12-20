@@ -1,0 +1,2 @@
+# a module whose derived import name is a reserved word (cases/e60)
+Size I64 = 2

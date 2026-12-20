@@ -1,0 +1,11 @@
+# EXPECT: error C4l at every line marked # C4l (each marked line reported, with that rule's text);
+# no other error. The program is otherwise valid olang.
+fn files(x I64) I64 { return x }
+
+fn F(key I64) I64 {
+    prove: key noreach(files) # C4l
+    prove: key noreach(fn files) # fine
+    return key
+}
+
+fn main() { Println($F(1) + $files(1)) }

@@ -1,0 +1,17 @@
+# EXPECT: `olang build` compiles, prints "3 claims not checked (no prover installed)", and the program prints "7" and
+# ends with status 0. `olang build -check-claims` compiles, and the program prints nothing on standard output, ends
+# with status 2, and its standard error names "v06_check_claims.olang:15" and the claim's text "x < 5".
+# (R11: a false claim does nothing without -check-claims; with it, body conditions become checks. The compiler word
+# noalloc is the compiler's and does not count; the item `program terminates` counts.)
+fn Small(x I64) I64 {
+
+    return x
+}
+
+
+
+fn main() {
+    x := Small(7)
+
+    Println($x)
+}

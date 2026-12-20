@@ -1,0 +1,7 @@
+# EXPECT: error C8c at every line marked # C8c (each marked line reported, with that rule's text);
+# no other error. The program is otherwise valid olang.
+import "lib/store"
+
+prove: store.Put(l, x) and params[1] == x # C8c
+
+fn main() { Println($store.Cache) }

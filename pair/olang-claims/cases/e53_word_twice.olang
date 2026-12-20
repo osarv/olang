@@ -1,0 +1,9 @@
+# EXPECT: error C10b at every line marked # C10b (each marked line reported, with that rule's text);
+# no other error. The program is otherwise valid olang.
+fn F(x I64) I64 terminates nonetwork terminates { # C10b
+    return x
+}
+
+prove: program nofiles nofiles # C10b
+
+fn main() { Println($F(1)) }

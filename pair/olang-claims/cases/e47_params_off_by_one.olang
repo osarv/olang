@@ -1,0 +1,13 @@
+# EXPECT: error C8b at every line marked # C8b (each marked line reported, with that rule's text);
+# no other error. The program is otherwise valid olang.
+type Box struct() {
+    N I64 = 0
+}
+
+fn (b Box&) Add(x I64) I64 {
+    prove: params[0] == x # fine: the receiver is not counted
+    prove: params[1] == x # C8b
+    return b.N + x
+}
+
+fn main() { Println($Box().Add(1)) }

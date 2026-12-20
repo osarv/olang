@@ -1,0 +1,13 @@
+# EXPECT: error C1f at every line marked # C1f (each marked line reported, with that rule's text);
+# no other error. The program is otherwise valid olang.
+fn F(x I64) I64 {
+    prove x > 0 # C1f
+    prove index # C1f
+    return x
+}
+
+prove x == 1 # C1f
+prove program: nonetwork # C1f
+prove store.Get: noalloc # C1f
+
+fn main() { Println($F(1)) }

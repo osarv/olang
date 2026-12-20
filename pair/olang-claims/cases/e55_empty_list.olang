@@ -1,0 +1,7 @@
+# EXPECT: error C10d at every line marked # C10d (each marked line reported, with that rule's text);
+# no other error. The program is otherwise valid olang.
+fn F(x I64) I64 networkonly() { # C10d
+    return x
+}
+
+fn main() { Println($F(1)) }

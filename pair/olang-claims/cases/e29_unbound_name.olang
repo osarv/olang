@@ -1,0 +1,16 @@
+# EXPECT: error C5d at every line marked # C5d (each marked line reported, with that rule's text);
+# no other error. The program is otherwise valid olang.
+# A free name is only a plain argument of a call in the same condition; in a body every name resolves (the
+# compiler's own "names nothing" error may be reported instead, under rule C5d).
+import "lib/store"
+
+prove: store.Get(lsit, index) == list[index] # C5d
+prove: n > 0 # C5d
+prove: store.Get(list, index + k) > 0 # C5d
+
+fn F(x I64) I64 {
+    prove: x > y # C5d
+    return x
+}
+
+fn main() { Println($F(1) + $store.Cache) }

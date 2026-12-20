@@ -1,0 +1,8 @@
+# EXPECT: error C5e at every line marked # C5e (each marked line reported, with that rule's text);
+# no other error. The program is otherwise valid olang.
+import "lib/store"
+
+prove: store.Get(l, x) == store.Get(l, x) and store.Name(x).Len() > 0 # fine: both I64
+prove: store.Get(l, i) > 0 and store.Get(i, 0) > 0 # C5e
+
+fn main() { Println($store.Cache) }

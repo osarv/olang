@@ -1,0 +1,5 @@
+# EXPECT: error C9b at every line marked # C9b (each marked line reported, with that rule's text);
+# no other error. The program is otherwise valid olang.
+import "lib/entry" # C9b
+
+fn main() { Println("1") }

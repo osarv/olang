@@ -1,0 +1,12 @@
+# EXPECT: error C2i at every line marked # C2i (each marked line reported, with that rule's text);
+# no other error. The program is otherwise valid olang.
+import "lib/store"
+
+prove: module store # C2i
+prove: type Cues # C2i
+
+type Cues struct() {
+    N I64 = 0
+}
+
+fn main() { Println($store.Cache + $Cues().N) }

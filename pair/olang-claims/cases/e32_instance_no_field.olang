@@ -1,0 +1,9 @@
+# EXPECT: error C5g at every line marked # C5g (each marked line reported, with that rule's text);
+# no other error. The program is otherwise valid olang.
+type Cues struct() {
+    Count I64 = 2
+}
+
+prove: Cues.Size >= 0 # C5g
+
+fn main() { Println($Cues().Count) }

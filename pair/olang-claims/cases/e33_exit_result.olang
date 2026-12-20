@@ -1,0 +1,9 @@
+# EXPECT: error C6a at every line marked # C6a (each marked line reported, with that rule's text);
+# no other error. The program is otherwise valid olang.
+fn F(x I64) I64 {
+    prove: exit result > 0 # C6a
+    prove: entry result > 0 # C6a
+    return x
+}
+
+fn main() { Println($F(1)) }

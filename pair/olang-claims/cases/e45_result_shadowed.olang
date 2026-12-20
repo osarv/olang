@@ -1,0 +1,14 @@
+# EXPECT: error C7f at every line marked # C7f (each marked line reported, with that rule's text);
+# no other error. The program is otherwise valid olang.
+fn F(result I64) I64 {
+    prove: result > 0 # C7f
+    return result
+}
+
+fn G(x I64) I64 {
+    params := x
+    prove: params[0] > 0 # C7f
+    return params
+}
+
+fn main() { Println($F(1) + $G(1)) }

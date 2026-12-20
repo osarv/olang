@@ -1,0 +1,27 @@
+# EXPECT: compiles and runs, prints "3 1 7"
+# R8: reserved words may still name methods (L9a), and fields except expect and prove; result and params are not
+# reserved and may name things where no claim of the function uses them; program and module are ordinary names
+# where no prove item names them as a subject.
+type Gate struct() {
+    exit I64 = 1
+    terminates I64 = 2
+}
+
+fn (g Gate&) entry() I64 { return g.exit + g.terminates }
+
+fn Count(params I64) I64 {
+    result := params + 1
+    return result
+}
+
+fn Run(x I64) I64 {
+    program := x + 6
+    module := program
+    prove: x >= 0 # claim
+    return module
+}
+
+fn main() {
+    g := Gate()
+    Println($g.entry() + " " + $(Count(0) - 0 * g.exit) + " " + $Run(1))
+}

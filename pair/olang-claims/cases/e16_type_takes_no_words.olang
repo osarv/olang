@@ -1,0 +1,10 @@
+# EXPECT: error C4c at every line marked # C4c (each marked line reported, with that rule's text);
+# no other error. The program is otherwise valid olang.
+type Cues struct() {
+    N I64 = 0
+}
+
+prove: Cues nofiles # C4c
+prove: Cues noreach(internet) # C4c
+
+fn main() { Println($Cues().N) }

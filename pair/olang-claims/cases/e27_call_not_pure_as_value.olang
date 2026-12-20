@@ -1,0 +1,9 @@
+# EXPECT: error C5a at every line marked # C5a (each marked line reported, with that rule's text);
+# no other error. The program is otherwise valid olang.
+import "lib/store"
+
+prove: store.Pop(list) == 1 # C5a
+prove: x == store.Pop(list) and list.Len() > 0 # C5a
+prove: store.Get(list, store.Pop(list)) > 0 # C5a
+
+fn main() { Println($store.Cache) }

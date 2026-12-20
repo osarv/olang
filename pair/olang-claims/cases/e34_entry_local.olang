@@ -1,0 +1,10 @@
+# EXPECT: error C6b at every line marked # C6b (each marked line reported, with that rule's text);
+# no other error. The program is otherwise valid olang.
+fn F(x I64) I64 {
+    y := x
+    prove: entry y == x # C6b
+    prove: exit y == x # C6b
+    return y
+}
+
+fn main() { Println($F(1)) }

@@ -1,0 +1,8 @@
+# EXPECT: error C3b at every line marked # C3b (each marked line reported, with that rule's text);
+# no other error. The program is otherwise valid olang.
+fn F(x I64) I64 { return x }
+
+prove: program nonet # C3b
+prove: program norace # C3b
+
+fn main() { Println($F(1)) }
