@@ -2191,7 +2191,7 @@ de7aedc8bf904e88 662badc9c4b34dab checks/cases/x2result.olang
 be8ad4d232250c0f d9e5a463d0b6875d checks/cases/zeroeffect.olang
 ac0cb24df228eac5 494276e48e18f7fa checks/cases/zerofails.olang
 94ae6b408242df2d 30ea45a10a2424d8 checks/cases/zeroshared.olang
-f59219d0e29bacf9 ba349c7f29266db6 checks/checks.olang
+48e761822023bd90 c74e0bed47b36ec2 checks/checks.olang
 3636f5eb375a6811 737569dbddb4fa8a checks/fixtures/agree/agree.olang
 403c0d2e6952d5d4 efb54136ad6286dc checks/fixtures/agree/bfrand.olang
 7a26040b03756cbb 11ac830c3b4509ca checks/fixtures/agree/math.olang
@@ -2858,7 +2858,7 @@ f51e8cda1aaea954 9cd3ca73d6456e7c std/imgdecode.olang
 b43238e3aa861233 b2b29e8b574fa241 std/io.olang
 cb0a74b61bd747cc f00ac908e849dafa std/jni.olang
 cbc547361227202a b270018e1f966a34 std/jpeg.olang
-e23a590c28d782c1 96f7b343ee199ef4 std/json.olang
+d657a0c4f9d614ad 86c087835664f1a7 std/json.olang
 221b8519dc86705d dfed119dd3db340c std/list.olang
 cd22406ed67f637d 10f51663c144a4c5 std/net.olang
 e9aa94e405345e7a 4927fbcc42dcb6a9 std/order.olang

@@ -1901,6 +1901,7 @@
 | ok - what Encode writes, Parse reads back as an equal value
 | ok - objects keep their order, answer with the last of a repeated name, and index big ones
 | ok - two values are equal when they hold equal parts, objects in any order
+| ok - repeated member names count once, with the last value, in Eq and Hash
 | ok - values built in code
 | ok - a tree lives where its caller puts it, and no longer needs the text
 | ok - the fixture file
