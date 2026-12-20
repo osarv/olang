@@ -45020,3 +45020,12 @@ late`, `-sanitize` and the evaluator give `200 word199.`. Left open: `-memory -c
 (`writebackview`'s too) as keeping what it lets go of until the Vec closes - the free pass reads a view call's value as
 storage it was given (`'name' returns storage it was given`), not as the copy lowering makes; safe, a freeing gap.
 
+
+## 2026-12-20: json Eq is symmetric and Hash agrees with it for objects with a repeated member name (found by Votum's blind spec)
+Eq compared an object by length and then looked each of the left's names up in the right, so `{"a":1,"a":1}` equalled
+`{"a":1,"b":1}` but not the other way round, and equal values could hash differently. An object now means its distinct
+names each with its last value - the member `At`, `Has` and `[]` already answer with - so Eq compares the distinct names
+(same count, each name's last value equal both ways) and Hash combines each distinct name once with its last value.
+What changes for users: `{"a":1,"a":2}` now equals `{"a":2}` (it did not before, by length), and `{"a":1,"a":1}` no
+longer equals `{"a":1,"b":1}`; objects without a repeated name behave as before. Parse still keeps every member (Keys,
+Values and Len are unchanged); only Eq and Hash read the last of a name. Test in std/json.olang; goldens updated.
