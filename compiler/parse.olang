@@ -14,6 +14,7 @@ import "scan"
 import "ast"
 import "diag"
 import "msgs"
+import "claims"
 import "diagmsg"
 import "std/os"
 
@@ -88,6 +89,13 @@ type Parser struct(src source.Source&, ts scan.Tokens&, names mut source.Names&,
     unclosed Bool = false              # an unclosed block ended at a declaration: the item ends where it stands
     listTry I32 = -1                   # where a try stands that is a whole destructuring's, return's or spawn's value: its
                                        # clause may give one default a result (R9a)
+    Claims Vec<Claim>                 # the claims read, in order (SPEC 6.12): recorded, never run
+    claimWhere I64 = 4                # where a claim would stand: 1 a function's body, 3 a test's, 4 the top level
+    inClaim Bool = false              # reading a claim's condition: "entry" and "exit" name a state, not a value
+    sigCodes Vec<I64>                 # and their codes
+    sigTexts Vec<String>              # the prover's words read after a declaration's signature, as written
+    sigProver Bool = false
+    pending Vec<ast.Decl&>            # declarations a signature's words made: assertions of the function's facts
     ItemStarts Vec<I32>               # where each top-level item begins, in order - nested ones in an if's branches too
     ItemKept Vec<Bool>                # beside ItemStarts: whether the item parsed whole (an L21 may be said in one that did)
     SaidIn Map<I32, I64>               # where each syntax error said starts: the item it was said in (an item may read past
@@ -544,7 +552,9 @@ fn (p mut Parser&) item() {
         if p.pos == start: p.advance()
         return
     }
-    p.decls.Push(d!)
+    if d is not null: p.decls.Push(d)
+    for x in p.pending: p.decls.Push(x)
+    p.pending.Truncate(0)
 }
 
 fn (p mut Parser&) decl() ast.Decl?& ? Fail {
@@ -559,6 +569,7 @@ fn (p mut Parser&) decl() ast.Decl?& ? Fail {
             p.advance()
             # X9, X17: "link" after the path names the library a C header's declarations are in - a word only there
             link := try p.linkClause()
+            try p.importWords(path)
             sp := p.from(at)
             try p.endStmt()
             return ast.Decl.Import(sp, alias, source.Span(path.Start, path.End), link)
@@ -594,6 +605,9 @@ fn (p mut Parser&) decl() ast.Decl?& ? Fail {
             if not p.sees(token.Tok.StrLit): try p.fail(token.Tok.StrLit.Describe())
             nt := p.tk()
             p.advance()
+            wasWhere := p.claimWhere
+            p.claimWhere = 3
+            defer { p.claimWhere = wasWhere }
             body :~ try p.body()
             return ast.Decl.Test(p.from(at), source.Span(nt.Start, nt.End), body, target)
         }
@@ -609,6 +623,14 @@ fn (p mut Parser&) decl() ast.Decl?& ? Fail {
             return ast.Decl.Assert(sp, cond, msg)
         }
         case token.Tok.Iden {
+            if p.proveHere() {
+                try p.proveStmt()
+                return null
+            }
+            if p.claimWithoutProve() or p.phraseHere() {
+                try p.bareClaim()
+                return null
+            }
             # X12: export fn - a contextual word too
             if p.text(p.tk()) == "export" and p.look(1) == token.Tok.Fn {
                 p.advance()
@@ -1061,7 +1083,11 @@ fn (p mut Parser&) function() ast.Func& ? Fail {
     p.valueAfter = recv is not null and (nm == "SetAt" or nm == "setAt" or nm == "SetSlice" or nm == "setSlice")
     s :~ try p.sig(false, false, true)
     p.valueAfter = false
+    try p.declaredWords(s, recv, name, at)
     braced := p.sees(token.Tok.LBrace)
+    wasWhere := p.claimWhere
+    p.claimWhere = 1
+    defer { p.claimWhere = wasWhere }
     body :~ try p.body() catch {
         if braced {
             p.salvage.Push(ast.Decl.Fn(ast.Func(p.from(at), recv, name, s, Array<ast.Stmt&>(0), tps, false, false
@@ -1223,8 +1249,14 @@ fn (p mut Parser&) sig(lambda Bool, value Bool = false, named Bool = false, ofTr
     }
     errs :~ try p.errorSet(one)
     # T21c: a function type's promises follow its signature - and a trait's method's (T30c) - written nowhere else
-    words :~ try p.promises()
-    if words.Len() > 0 and (lambda or not value) and not ofTrait {
+    words :~ try p.promises(named)
+    if named and words.Len() > 0 and (p.sees(token.Tok.Question) or p.sees(token.Tok.Noreturn)) {
+        t := p.tk()
+        p.claimError(t.Start, t.End, 78, 0)
+        p.accept(token.Tok.Noreturn)
+        try p.errorSet(one)
+    }
+    if words.Len() > 0 and (lambda or not value) and not ofTrait and not named {
         w :~ words[0]
         p.report(w.Sp.Start, w.Sp.End, msgs.PromiseMisplaced(w.Word.Text()))
     }
@@ -1233,10 +1265,15 @@ fn (p mut Parser&) sig(lambda Bool, value Bool = false, named Bool = false, ofTr
 
 # T21c: the promises after a signature - read for as long as a token on its line begins one: a word, "borrows NAME",
 # "keeps NAME" with "in NAME" and ".NAME"s after it (a path of more than one field is the checker's to refuse)
-fn (p mut Parser&) promises() Array<ast.Promise&>& ? Fail {
+fn (p mut Parser&) promises(declared Bool = false) Array<ast.Promise&>& ? Fail {
     out mut Vec<ast.Promise&>& = Vec<ast.Promise&>()
-    for promiseWord(p.peek()) and not p.breakBefore() {
+    for (promiseWord(p.peek()) or p.proverWordHere()) and not p.breakBefore() {
         at := p.here()
+        if p.proverWordHere() {
+            # SPEC 6.12: the prover's words after a declaration's signature are recorded, nowhere else read
+            try p.signatureWord(declared)
+            continue
+        }
         w := p.peek()
         p.advance()
         ns mut Vec<source.NameId>& = Vec<source.NameId>()
@@ -1254,6 +1291,424 @@ fn (p mut Parser&) promises() Array<ast.Promise&>& ? Fail {
     return out.ToArray()
 }
 
+# ---- claims (SPEC 6.12): read and recorded, never run ----
+
+# a claim read: Item is claims' item kind (1 words with no subject, 2 words of a subject, 3 a condition); Prover whether
+# it counts in the build's "N claims not checked" (the prover's words do, and every word claim about a module or the
+# program: the compiler checks only the words written on a function)
+type Claim struct(Item I64, Where I64, Sp source.Span, Text String&, Prover Bool) {
+    Item
+    Where
+    Sp
+    Text
+    Prover
+}
+
+# the diagnostic of a claims rule, by claims' code
+fn claimMsg(code I64, arg I64) diagmsg.Msg {
+    if code == 3: return msgs.ClaimC1b(arg)
+    if code == 7: return msgs.ClaimC2a(arg)
+    if code == 15: return msgs.ClaimC3b(arg)
+    if code == 46: return msgs.ClaimC10a(arg)
+    if code == 78: return msgs.ClaimC10m(arg)
+    if code == 6: return msgs.ClaimC1e(arg)
+    if code == 14: return msgs.ClaimC3a(arg)
+    if code == 47: return msgs.ClaimC10b(arg)
+    if code == 48: return msgs.ClaimC10c(arg)
+    if code == 49: return msgs.ClaimC10d(arg)
+    if code == 50: return msgs.ClaimC10e(arg)
+    if code == 51: return msgs.ClaimC10f(arg)
+    if code == 52: return msgs.ClaimC10g(arg)
+    if code == 53: return msgs.ClaimC10h(arg)
+    if code == 54: return msgs.ClaimC10i(arg)
+    if code == 55: return msgs.ClaimC10j(arg)
+    if code == 56: return msgs.ClaimC10k(arg)
+    if code == 61: return msgs.ClaimC2h(arg)
+    if code == 64: return msgs.ClaimC1f(arg)
+    if code == 65: return msgs.ClaimC1g(arg)
+    if code == 67: return msgs.ClaimC2i(arg)
+    if code == 68: return msgs.ClaimC3c(arg)
+    if code == 69: return msgs.ClaimC4q(arg)
+    return msgs.ClaimC1h(arg)
+}
+
+fn (p mut Parser&) claimError(start I32, end I32, code I64, arg I64) {
+    p.report(start, end, claimMsg(code, arg))
+}
+
+# the class of a token for claims' recognition: 1 a word of the table, 2 a name, 3 ":", 4 "{", 5 begins an expression,
+# 6 anything else
+fn (p Parser&) classOf(t token.Token) I64 {
+    k := t.Kind
+    if k == token.Tok.Iden {
+        if claims.WordCode(p.text(t)) > 0: return 1
+        return 2
+    }
+    if promiseWord(k): return 1
+    if k == token.Tok.Colon: return 3
+    if k == token.Tok.LBrace: return 4
+    return match k {
+        case token.Tok.IntLit, token.Tok.FloatLit, token.Tok.CharLit, token.Tok.StrLit, token.Tok.BoolLit, token.Tok.NullLit: 5
+        case token.Tok.Not, token.Tok.Minus, token.Tok.LParen, token.Tok.LBrack: 5
+        case _: 6
+    }
+}
+
+# the index (as look counts it) after the name or path at i
+fn (p Parser&) pathNext(i I64) I64 {
+    n := i + 1
+    for p.look(n) == token.Tok.Dot and p.look(n + 1) == token.Tok.Iden: n += 2
+    return n
+}
+
+# whether a prove statement begins here: "prove" and ":" or "{"
+fn (p Parser&) proveHere() Bool {
+    t := p.tk()
+    if t.Kind != token.Tok.Iden or p.text(t) != "prove": return false
+    k := p.look(1)
+    if k == token.Tok.Colon or k == token.Tok.LBrace: return true
+    # "prove x > 0" (C1f): a name, a word or the start of an expression follows on the line
+    c := p.classOf(p.lookTok(1))
+    return (c == 1 or c == 2 or c == 5) and not p.lookTok(1).Has(token.LineBreak) and k != token.Tok.LParen
+}
+
+# whether the statement here is a claim written without "prove" (C1g): a word of the table, or a name and a word
+fn (p Parser&) claimWithoutProve() Bool {
+    t := p.tk()
+    first := p.classOf(t)
+    if p.inCtor: return false
+    if first == 1 and t.Kind == token.Tok.Iden {
+        k := p.look(1)
+        return p.lookTok(1).Has(token.LineBreak) or k == token.Tok.StmtEnd or k == token.Tok.RBrace or k == token.Tok.Eof or
+               p.classOf(p.lookTok(1)) == 1 or k == token.Tok.LParen
+    }
+    if first != 2: return false
+    return p.classOf(p.lookTok(p.pathNext(0))) == 1
+}
+
+# whether a phrase ("never uses network") begins here
+fn (p Parser&) phraseHere() Bool {
+    return claims.LeadOf(p.text(p.tk())) > 0 and p.look(1) == token.Tok.Iden and claims.VerbOf(p.text(p.lookTok(1))) > 0
+}
+
+# a claim written as a statement without "prove" (C1g), or a phrase (C3a): said, and its line passed over
+fn (p mut Parser&) bareClaim() ? Fail {
+    at := p.here()
+    t := p.tk()
+    if p.phraseHere() {
+        try p.phrase(at)
+    } else {
+        p.claimError(t.Start, t.End, 65, 0)
+        p.skipItem()
+    }
+    try p.endStmt()
+}
+
+# whether the next token is one of the prover's words (claims codes 11 to 24)
+fn (p Parser&) proverWordHere() Bool {
+    t := p.tk()
+    if t.Kind != token.Tok.Iden: return false
+    w := claims.WordCode(p.text(t))
+    return w >= 11 and w <= 24
+}
+
+# whether a token is "entry" or "exit" naming a state of the operand after it
+fn (p Parser&) stateWord(t token.Token) Bool {
+    w := p.text(t)
+    if w != "entry" and w != "exit": return false
+    k := p.look(1)
+    return k == token.Tok.Iden or k == token.Tok.LParen
+}
+
+# what ends one item of a claim: a "," a line's end, a block's "}" or the file's end
+fn (p Parser&) itemEnds() Bool {
+    k := p.peek()
+    return k == token.Tok.Comma or k == token.Tok.StmtEnd or k == token.Tok.RBrace or k == token.Tok.Eof
+}
+
+fn (p mut Parser&) skipItem() {
+    for not p.itemEnds(): p.advance()
+}
+
+# prove: item | prove { item, ... } - the cursor at "prove"; its span
+fn (p mut Parser&) proveStmt() source.Span ? Fail {
+    at := p.here()
+    pt := p.tk()
+    p.advance()
+    where := p.claimWhere
+    if where == 3: p.claimError(pt.Start, pt.End, 3, 0)
+    if p.inCtor {
+        p.claimError(pt.Start, pt.End, 7, 0)
+        p.skipItem()
+        return p.from(at)
+    }
+    wasClaim := p.inClaim
+    p.inClaim = true
+    defer { p.inClaim = wasClaim }
+    if p.accept(token.Tok.Colon) {
+        try p.proveItem(where)
+    } else if p.sees(token.Tok.LBrace) {
+        try p.proveBlock(where, at)
+    } else {
+        p.claimError(pt.Start, p.tk().End, 64, 0)
+        p.skipItem()
+    }
+    sp := p.from(at)
+    try p.endStmt()
+    return sp
+}
+
+fn (p mut Parser&) proveBlock(where I64, at I32) ? Fail {
+    try p.want(token.Tok.LBrace)
+    p.skipEnds()
+    n := 0
+    for not p.sees(token.Tok.RBrace) {
+        if p.sees(token.Tok.Eof): try p.fail(token.Tok.RBrace.Describe())
+        try p.proveItem(where)
+        n++
+        if not p.accept(token.Tok.Comma) and not p.sees(token.Tok.StmtEnd) and not p.sees(token.Tok.RBrace) {
+            try p.fail(token.Tok.RBrace.Describe())
+        }
+        p.skipEnds()
+    }
+    close := p.tk()
+    p.advance()
+    code := claims.BlockCount(n)
+    if code != 0: p.claimError(at, close.End, code, 0)
+}
+
+# one item of a prove statement: a condition, or words (with a subject, or of the enclosing module)
+fn (p mut Parser&) proveItem(where I64) ? Fail {
+    at := p.here()
+    t0 := p.tk()
+    if claims.LeadOf(p.text(t0)) > 0 and p.look(1) == token.Tok.Iden and claims.VerbOf(p.text(p.lookTok(1))) > 0 {
+        try p.phrase(at)
+        return
+    }
+    marker := 0
+    f := 0
+    if t0.Kind == token.Tok.Fn and p.look(1) == token.Tok.Iden {
+        marker = 2
+        f = 1
+    } else if t0.Kind == token.Tok.Type and p.look(1) == token.Tok.Iden {
+        marker = 3
+        f = 1
+    } else if t0.Kind == token.Tok.Iden and p.text(t0) == "module" and p.look(1) == token.Tok.Iden {
+        marker = 1
+        f = 1
+    }
+    first := p.classOf(p.lookTok(f))
+    nx := f + 1
+    if first == 2: nx = p.pathNext(f)
+    item := claims.ItemKind(marker, first, p.classOf(p.lookTok(nx)))
+    if item == 3 and first == 2 and p.classOf(p.lookTok(nx)) == 2 and not p.lookTok(nx).Has(token.LineBreak) and not p.stateWord(t0) {
+        n := p.lookTok(nx)
+        p.claimError(n.Start, n.End, 15, 0)
+        p.skipItem()
+        return
+    }
+    if item == 4 {
+        p.claimError(at, p.tk().End, 67, 0)
+        p.skipItem()
+        return
+    }
+    if item == 3 {
+        try p.proveCondition(at)
+        return
+    }
+    if marker > 0: p.advance()
+    subject := ""
+    if item == 2 {
+        st := p.tk()
+        p.advance()
+        for p.sees(token.Tok.Dot) and p.look(1) == token.Tok.Iden {
+            p.advance()
+            p.advance()
+        }
+        subject = p.src.Text[st.Start:p.prevEnd] + ""
+    }
+    code := claims.PlaceItem(where, item, 0) if item == 1 else 0
+    if code != 0: p.claimError(at, p.tk().End, code, claims.WordCode(p.text(p.tk())))
+    codes := Vec<I64>()
+    texts := Vec<String>()
+    prover := where == 4
+    for p.classOf(p.tk()) == 1 {
+        w := claims.WordCode(p.text(p.tk()))
+        wt := p.tk()
+        text := try p.wordItem()
+        if claims.WordKind(w) == 4: p.claimError(wt.Start, wt.End, 68, 0)
+        if claims.Checker(w) == 2: prover = true
+        codes.Push(w)
+        texts.Push(text)
+    }
+    bad := claims.CheckWords(codes)
+    if bad != 0: p.claimError(at, p.prevEnd, bad, 0)
+    p.Claims.Push(Claim(item, where, p.from(at), claims.FormatItem(subject, texts.Join(" "), ""), prover))
+}
+
+# one word of a claim, the cursor at it, with its list where it takes one: the word as the formatter writes it
+fn (p mut Parser&) wordItem() String ? Fail {
+    wt := p.tk()
+    code := claims.WordCode(p.text(wt))
+    p.advance()
+    if (code == 9 or code == 10) and p.sees(token.Tok.Iden): p.advance()    # borrows a, keeps a: the name it takes
+    items := Vec<String>()
+    parens := false
+    if p.sees(token.Tok.LParen) {
+        parens = true
+        p.advance()
+        for not p.sees(token.Tok.RParen) {
+            if p.itemEnds(): try p.fail(token.Tok.RParen.Describe())
+            try p.listItem(code, items)
+            if not p.accept(token.Tok.Comma): break
+        }
+        try p.want(token.Tok.RParen)
+    }
+    shape := claims.ListShape(code, parens, items.Len())
+    if shape != 0: p.claimError(wt.Start, p.prevEnd, shape, 0)
+    if claims.Duplicate(items): p.claimError(wt.Start, p.prevEnd, 56, 0)
+    return claims.ListText(code, items)
+}
+
+# one item of a word's list: a name or path, a quoted text, or "fn NAME"
+fn (p mut Parser&) listItem(word I64, items mut Vec<String>&) ? Fail {
+    t := p.tk()
+    if t.Kind == token.Tok.StrLit {
+        raw := p.text(t)
+        p.advance()
+        if claims.HasList(word) {
+            bad := claims.CheckItem(word, true, raw[1:raw.Len() - 1])
+            if bad != 0: p.claimError(t.Start, t.End, bad, 0)
+        }
+        items.Push(raw + "")
+        return
+    }
+    written := ""
+    if t.Kind == token.Tok.Fn {
+        p.advance()
+        written = "fn "
+    }
+    if not p.sees(token.Tok.Iden): try p.fail("a place")
+    st := p.tk()
+    p.advance()
+    for p.sees(token.Tok.Dot) and p.look(1) == token.Tok.Iden {
+        p.advance()
+        p.advance()
+    }
+    text := p.src.Text[st.Start:p.prevEnd]
+    if claims.HasList(word) and written == "" {
+        bad := claims.CheckItem(word, false, text)
+        if bad != 0 and word != 23 and word != 24: p.claimError(st.Start, p.prevEnd, bad, 0)
+    }
+    items.Push(written + text)
+}
+
+# a condition: an expression after "prove:" (an "=" is an assignment, not a claim)
+fn (p mut Parser&) proveCondition(at I32) ? Fail {
+    try p.expr()
+    if p.sees(token.Tok.Assign) {
+        p.claimError(at, p.tk().End, 6, 0)
+        p.skipItem()
+        return
+    }
+    p.Claims.Push(Claim(3, p.claimWhere, p.from(at), p.src.Text[at:p.prevEnd] + "", true))
+}
+
+# a phrase ("never uses network"): olang has no phrases - the word of the table is named where there is one
+fn (p mut Parser&) phrase(at I32) ? Fail {
+    lead := claims.LeadOf(p.text(p.tk()))
+    verb := claims.VerbOf(p.text(p.lookTok(1)))
+    last := p.tk()
+    for not p.itemEnds() {
+        last = p.tk()
+        p.advance()
+    }
+    w := claims.PhraseWord(lead, verb, claims.ObjectOf(p.text(last)))
+    p.claimError(at, p.prevEnd, 14, w)
+}
+
+# the words after an import's path (and its link): the module claim made at the import (SPEC 6.12), or C2h for anything
+# else there
+fn (p mut Parser&) importWords(path token.Token) ? Fail {
+    at := p.here()
+    texts := Vec<String>()
+    codes := Vec<I64>()
+    for p.classOf(p.tk()) == 1 and not p.breakBefore() {
+        w := claims.WordCode(p.text(p.tk()))
+        wt := p.tk()
+        texts.Push(try p.wordItem())
+        if claims.WordKind(w) == 4: p.claimError(wt.Start, wt.End, 68, 0)
+        codes.Push(w)
+    }
+    if codes.Len() > 0 {
+        bad := claims.CheckWords(codes)
+        if bad != 0: p.claimError(at, p.prevEnd, bad, 0)
+        text := p.src.Text[path.Start + 1:path.End - 1]
+        p.Claims.Push(Claim(2, 5, p.from(at), claims.FormatItem(text + "", texts.Join(" "), ""), true))
+    }
+    if not p.atEnd() and not p.breakBefore() {
+        p.claimError(p.here(), p.tk().End, 61, 0)
+        p.skipItem()
+    }
+}
+
+# the words written after a declaration's signature (SPEC 6.12): the compiler's own become assertions of the function's
+# facts, as `assert not f.Allocates`; the prover's were recorded as the signature was read
+fn (p mut Parser&) signatureWord(declared Bool) ? Fail {
+    t := p.tk()
+    if not declared: p.claimError(t.Start, t.End, 46, 0)
+    text := try p.wordItem()
+    if declared {
+        p.sigTexts.Push(text)
+        p.sigCodes.Push(claims.WordCode(p.src.Text[t.Start:t.End]))
+        p.sigProver = true
+    }
+}
+
+fn (p mut Parser&) declaredWords(s ast.Sig&, recv ast.Param?&, name source.NameId, at I32) ? Fail {
+    sp := p.from(at)
+    codes := Vec<I64>()
+    for w in s.Promises: codes.Push(claims.WordCode(w.Word.Text()))
+    for c in p.sigCodes: codes.Push(c)
+    bad := claims.CheckWords(codes)
+    if bad != 0: p.claimError(at, p.prevEnd, bad, 0)
+    for w in s.Promises {
+        if recv is not null or w.Word == token.Tok.Borrows or w.Word == token.Tok.Keeps or w.Word == token.Tok.Noborrow {
+            p.report(w.Sp.Start, w.Sp.End, msgs.PromiseMisplaced(w.Word.Text()))
+            continue
+        }
+        fact := ""
+        negated := true
+        match w.Word {
+            case token.Tok.Noalloc { fact = "Allocates" }
+            case token.Tok.Noblock { fact = "Blocks" }
+            case token.Tok.Nospawn { fact = "Spawns" }
+            case token.Tok.Norecurse { fact = "Recursive" }
+            case token.Tok.Noextern { fact = "CallsC" }
+            case token.Tok.Pure {
+                fact = "Pure"
+                negated = false
+            }
+            case _ {
+                fact = "Returns"
+                negated = false
+            }
+        }
+        x := ast.Expr.Member(w.Sp, ast.Expr.Name(w.Sp, name), p.names.Intern(fact))
+        if negated {
+            p.pending.Push(ast.Decl.Assert(w.Sp, ast.Expr.Unary(w.Sp, token.Tok.Not, x), null))
+        } else {
+            p.pending.Push(ast.Decl.Assert(w.Sp, x, null))
+        }
+    }
+    if p.sigTexts.Len() > 0 {
+        p.Claims.Push(Claim(2, 1, sp, $p.names.Text(name) + " " + p.sigTexts.Join(" "), true))
+    }
+    p.sigTexts.Truncate(0)
+    p.sigCodes.Truncate(0)
+    p.sigProver = false
+}
+
 # T21c: whether a token begins a promise
 fn promiseWord(k token.Tok) Bool {
     return match k {
@@ -1266,7 +1721,7 @@ fn promiseWord(k token.Tok) Bool {
 # whether a signature's result type follows its parameters
 fn (p Parser&) startsResult() Bool {
     k := p.peek()
-    return k == token.Tok.Iden or k == token.Tok.Mut or k == token.Tok.Fn or k == token.Tok.LParen or
+    return (k == token.Tok.Iden and not p.proverWordHere()) or k == token.Tok.Mut or k == token.Tok.Fn or k == token.Tok.LParen or
            k == token.Tok.Enum or k == token.Tok.Struct or k == token.Tok.Trait or k == token.Tok.Any or k == token.Tok.Weak or
            k == token.Tok.Extern
 }
@@ -2018,6 +2473,14 @@ fn (p mut Parser&) fieldDecl() ast.Stmt& ? Fail {
 fn (p mut Parser&) idenStmt() ast.Stmt& ? Fail {
     at := p.here()
     k2 := p.look(1)
+    if p.proveHere() {
+        sp :~ try p.proveStmt()
+        return ast.Stmt.Block(sp, Array<ast.Stmt&>(0))
+    }
+    if p.claimWithoutProve() or p.phraseHere() {
+        try p.bareClaim()
+        return ast.Stmt.Block(p.from(at), Array<ast.Stmt&>(0))
+    }
     if p.inCtor and (k2 == token.Tok.StmtEnd or k2 == token.Tok.RBrace or k2 == token.Tok.Eof) {
         nt := p.tk()
         name := try p.name()
@@ -3008,6 +3471,11 @@ fn (p mut Parser&) binaryFrom(first ast.Expr&, min I64) ast.Expr& ? Fail {
 fn (p mut Parser&) unary() ast.Expr& ? Fail {
     at := p.here()
     if p.ellipsis(): return try p.spread()
+    if p.inClaim and p.sees(token.Tok.Iden) and p.stateWord(p.tk()) {
+        # a claim's "entry x" and "exit x": the value x has at the function's start and at a return (SPEC 6.12)
+        p.advance()
+        return try p.unary()
+    }
     match p.peek() {
         case token.Tok.Not {
             p.advance()

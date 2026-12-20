@@ -940,6 +940,14 @@ fn placeWord(place I64) String {
     return names[place - 1] + ""
 }
 
+# the text of a diagnostic without its rule's name: what msgs says after the rule
+fn Body(code I64, arg I64) String {
+    m := Message(code, arg)
+    r := Rule(code)
+    if m.Len() <= r.Len() + 2: return ""
+    return m[r.Len() + 2:m.Len()] + ""
+}
+
 fn NotChecked(n I64) String {
     if n <= 0: return ""
     if n == 1: return "1 claim not checked (no prover installed)"

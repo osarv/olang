@@ -302,6 +302,16 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   (the bracketed block after the parameters, its guarantees, named results and `fits`: D17 reads requirements off the
   body); `error IoError { ... }` declarations (`type IoError error { ... }`, T19);
   `nomatch` and `=>` (QBQ/QBR); `Clone` (E31d: `Copy()`); text joined by adjacency (`"n = " $n`, E11b: `+`).
+- **Claims: `prove` statements and word claims (2026-12-20, Oscar's direction; SPEC 6.12, `compiler/claims.olang`):** a claim is written in
+  olang - `prove: CONDITION`, `prove { ... }`, `prove: store.Get noalloc terminates`, words after a declaration's signature
+  and after an import's path - and is only parsed and recorded; the compiler decides its own words (`noalloc noblock
+  nospawn norecurse noextern pure returns`, as the pins `assert not f.Allocates`) and never a prover's. A build without
+  `olang prove` prints `N claims not checked (no prover installed)`. The pure module `compiler/claims` decides every code
+  (word table, statement and item recognition, diagnostics C1-C12a, counting, the prover's line format); its interface and
+  vows are `pair/olang-claims/`. Built so far: parsing and recording, the rules that need no name resolution (C1b C1e C1f C1g
+  C1h C2a C2h C2i C3a C3b C3c C4q C10a-C10k C10m); not built yet: `expect` and the removal of `assert`, entry/exit/result/params
+  checks, subject and condition resolution (C4, C5, C6-C8), reserved names (C9), constants and assumptions, `-check-claims`,
+  the formatter, `olang doc`, `olang fix`, the wrap rule for long word lists.
 
 ### Types
 

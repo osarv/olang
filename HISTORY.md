@@ -45020,3 +45020,17 @@ late`, `-sanitize` and the evaluator give `200 word199.`. Left open: `-memory -c
 (`writebackview`'s too) as keeping what it lets go of until the Vec closes - the free pass reads a view call's value as
 storage it was given (`'name' returns storage it was given`), not as the copy lowering makes; safe, a freeing gap.
 
+
+## 2026-12-20: `prove` statements and word claims, parsed and recorded (SPEC 6.12; Oscar's direction)
+
+Oscar's direction of 2026-12-19/20: olang carries its claims itself, in real syntax (never comments), the compiler stays
+untrusted and a private prover decides. Built first: the pure decision module `compiler/claims.olang` (83 functions over
+small codes, written by a thread that never saw the interface's blind spec thread's reasoning, checked by Votum against
+`pair/olang-claims/vows.votum`), then the parser's side: `prove: item` and `prove { items }` at the top level and in bodies,
+words after a declaration's signature (the compiler's own become top-level assertions of the function's facts, which the
+checker already decides - `fn Get(...) I64 noalloc` is `assert not Get.Allocates`; the prover's are recorded) and after an
+import's path, the C-rules that need no name resolution, and the build's `N claims not checked (no prover installed)`
+line (the loader counts the claims whose verdict only a prover gives). A condition is parsed as an expression, with
+`entry x` and `exit x` read as the operand; it is never checked, run or evaluated. Left, in the order they are wanted:
+`expect`/`assert` (a migration over about 10,000 lines), subject and condition resolution, `-check-claims`, formatter,
+`olang doc`, `olang fix`, and the wrap of long word lists (a scanner layout rule).

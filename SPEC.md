@@ -6788,6 +6788,85 @@ fn isOdd(n I64) Bool {
 }
 ```
 
+### 6.12 Claims: `prove`
+
+A **claim** says something a program must keep: a condition that holds where it stands, or a **word** (`noalloc`,
+`nonetwork`, ...) that says what a function, a module or the program never does. The compiler parses and records
+claims and never decides the prover's words; a private prover (`olang prove`, a separate program) decides them, and the
+compiler never trusts its answer. Writing olang never needs the prover: a build without one prints `N claims not
+checked (no prover installed)` and a claim is never executed.
+
+```
+prove-stmnt ::= "prove" ( ":" item | "{" item { "," item } "}" )
+item        ::= condition | [ "module" | "fn" | "type" ] [ subject ] word { word }
+subject     ::= "program" | IDEN { "." IDEN }
+word        ::= "terminates" | "nopanic" | "nooverflow" | "noclock" | "nonetwork" | "nofiles" | "noexec" | "nodevices"
+              | ( "networkonly" | "filesonly" | "execonly" | "devicesonly" | "noreach" | "reachonly" ) "(" list ")"
+              | "noalloc" | "noblock" | "nospawn" | "norecurse" | "noextern" | "pure"
+```
+
+**C1a.** A `prove` statement stands in a function's body, where it is a claim at that point, or at the top level of a
+file. `prove: nofiles` at the top level claims the file's module; `prove: program nonetwork` the whole program;
+`prove: store nofiles` an imported module; `prove: store.Get terminates` a function of another file. A word written
+on a declaration (`fn Get(...) I64 noalloc terminates { ... }`, `import "store" nofiles`) takes no `prove`. The
+compiler's own words (`returns noalloc noblock nospawn norecurse noextern pure`) written on a function are checked
+like the assertions `assert not Get.Allocates`, `assert Get.Pure`; the prover's words (`terminates nopanic nooverflow
+noclock nonetwork nofiles noexec nodevices` and the list forms) are only recorded and count in the build's "N claims
+not checked". `entry x` and `exit x` name a value at a function's start and at a return, and `result[i]` and
+`params[i]` the i-th result and parameter (counted from 0), in any condition.
+
+**C2a.** A claim stands where a statement does, or at the top level; a struct's body is neither.
+
+**C1b.** A `prove` statement in a `test` is a compile-time error: a claim is not checked when the test runs.
+
+**C1e.** A condition compares with `==`; `=` assigns, and an assignment is no claim.
+
+**C1f.** `prove` is followed by `:` and one claim, or by `{` and a list of claims.
+
+**C1g.** A claim begins with `prove`: a word, or a name and a word, written as a statement without it is an error.
+
+**C1h.** `prove { }` holds at least one claim.
+
+**C2h.** An import takes words, not a condition: `import "store" nofiles`.
+
+**C2i.** A kind marker (`module`, `fn`, `type`) begins a word claim: the marker, a name, then words.
+
+**C3a.** olang has no phrases (`never uses network`); a claim is written with the word of the table (`nonetwork`).
+
+**C3b.** An item of a claim that names something and then a name that is no word of the table (`prove: program nonet`) is
+an error: the words are the table's.
+
+**C3c.** A lifetime word (`borrows`, `noborrow`, `keeps`) is part of a function's signature and is written there, not
+in a claim about another file's function.
+
+**C4q.** A function's own words are written in its signature, not in a `prove` in its body.
+
+**C10a.** The prover's words stand on a declared function (and in claims), not on a function type or a lambda.
+
+**C10b.** The same word twice in one claim or signature is an error.
+
+**C10c.** A bare word and its list form (`nonetwork` and `networkonly(lan)`) are not written together.
+
+**C10d.** A list form with an empty list is an error: write the bare word.
+
+**C10e.** A bare word takes no list, and a list form needs one.
+
+**C10f.** An item of `networkonly` is a tier (`machine`, `lan`, `internet`), an IPv4 address, a mask (`10.0.0.0/8`) or
+a host name, each with an optional port, in quotes; a tier is also written without them.
+
+**C10g.** A tier, place or device name is written without quotes.
+
+**C10h.** An item of `filesonly` is an absolute path in quotes; a folder ends with its separator.
+
+**C10i.** An item of `execonly` is a program name or an absolute path to a file, in quotes.
+
+**C10j.** An item of `devicesonly` is a device name (`microphone`, `camera`, `speaker`, `audio`, `clipboard`,
+`screen`, `keyboard`, `registry`, `terminal`), written without quotes.
+
+**C10k.** The same item twice in one list is an error.
+
+**C10m.** A signature's words come last: after the result, the error set and `noreturn`.
+
 ## 7. Error Handling
 
 olang has no exceptions. Errors are values (of a declared error type, §2.6) that a function's

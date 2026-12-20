@@ -1,0 +1,4 @@
+arithmetic: engine budget 20000 steps per promise
+env       no env.votum: no assumption is made
+proof: prog.Failed.Errors("main.olang: error: cannot open this file\n")
+proof: the run of claim 1 ended with status 2 before answering them all (its output is above); the other runs were stopped
