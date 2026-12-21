@@ -1223,7 +1223,7 @@ fn ifLinks(ti ast.TopIf&) Bool {
 
 # X9: what the program's link names besides its objects, from every module's links - an import's (X17) where the
 # import is in a chosen branch, an extern block's in a chosen branch - each once, in the modules' order: a library's
-# name as "-lNAME", a file's path (one naming a directory, or ending in .a, .o or .so) resolved from its module's
+# name as "-lNAME", a macOS framework as FrameworkArg and its name, a file's path (one naming a directory, or ending in .a, .o or .so) resolved from its module's
 # directory. A name that is neither is reported
 fn (l mut Loader&) Links() Vec<String&> {
     out Vec<String&>
@@ -1259,6 +1259,8 @@ fn (l mut Loader&) addLink(mi I64, path source.Span, out mut Vec<String&>&, seen
     arg := ""
     if LinkIsFile(text) {
         arg = $(text if filepath.IsAbs(text) else filepath.Join(filepath.Dir(m.Real), text))
+    } else if LinkFramework(text) {
+        arg = $FrameworkArg + $text[:text.Len() - 10]
     } else if LinkName(text) {
         arg = $"-l" + $text
     } else {
@@ -1280,6 +1282,12 @@ fn (l mut Loader&) linksIf(mi I64, ti ast.TopIf&, chosen I64, index I64, out mut
 fn LinkIsFile(text String&) Bool {
     return text.Contains("/") or text.EndsWith(".a") or text.EndsWith(".o") or text.EndsWith(".so") or text.Contains(".so.")
 }
+
+# X9: the link argument naming a macOS framework, its name after it: one argument (the linker's -framework NAME)
+FrameworkArg := "-Wl,-framework,"
+
+# X9: whether a link names a macOS framework - a library's name ending in ".framework", "Security.framework"
+fn LinkFramework(text String&) Bool { return text.Len() > 10 and text.EndsWith(".framework") and LinkName(text) }
 
 # X9: whether a link is a library's name: letters, digits, "_", "-", "+" and ".", the first a letter or a digit
 fn LinkName(text String&) Bool {

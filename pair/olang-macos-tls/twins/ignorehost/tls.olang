@@ -1,0 +1,125 @@
+# A twin of std/tls's macOS path, written by the spec thread from the requirements and Apple's public API only (not
+# from the code under test). Each twin folder is one variant; only the good one keeps every requirement.
+import "std/net"
+import "std/time"
+
+type Error error { Verify(why String), Pin, Handshake, Closed, Timeout, Failed }
+
+HandshakeMs I64 = 10000
+
+extern link "Security.framework" {
+    fn SSLCreateContext(alloc U64, side I32, kind I32) U64
+    fn SSLSetConnection(ctx U64, conn U64) I32
+    fn SSLSetPeerDomainName(ctx U64, name Array<U8>&, len U64) I32
+    fn SSLSetProtocolVersionMin(ctx U64, v I32) I32
+    fn SSLSetSessionOption(ctx U64, opt I32, value U8) I32
+    fn SSLHandshake(ctx U64) I32
+    fn SSLCopyPeerTrust(ctx U64, trust mut Array<U64>&) I32
+    fn SSLRead(ctx U64, data mut Array<U8>&, len U64, got mut Array<U64>&) I32
+    fn SSLWrite(ctx U64, data Array<U8>&, len U64, put mut Array<U64>&) I32
+    fn SSLClose(ctx U64) I32
+    fn SecPolicyCreateSSL(server U8, name U64) U64
+    fn SecTrustSetPolicies(trust U64, policies U64) I32
+    fn SecTrustEvaluateWithError(trust U64, err mut Array<U64>&) U8
+}
+extern {
+    fn send(fd I32, data Array<U8>&, len U64, flags I32) I64
+}
+extern link "CoreFoundation.framework" {
+    fn CFStringCreateWithCString(alloc U64, text Array<U8>&, enc U32) U64
+    fn CFRelease(x U64)
+}
+
+type Conn struct(fd I32, ctx U64, plain Bool) {
+    fd, ctx, plain
+}
+
+fn ok(r I32) {}
+
+fn validPin(pin String&) Bool {
+    n := 0
+    for c in pin {
+        if c == ':': continue
+        fine := (c >= '0' and c <= '9') or (c >= 'a' and c <= 'f') or (c >= 'A' and c <= 'F')
+        if not fine: return false
+        n += 1
+    }
+    return n == 64
+}
+
+fn Conn.Dial(host String&, port U16, ca String& = "", pin String& = "") Conn ? Error, net.Error {
+    if pin.Len() > 0 and not validPin(pin): error Error.Pin
+    a := try net.Addr.Resolve(host + ":" + $port)
+    sock := try net.Conn.Dial(a)
+    ctx := SSLCreateContext(0, 1, 0)
+    ok(SSLSetConnection(ctx, U64(sock.Fd())))
+    ok(SSLSetProtocolVersionMin(ctx, 8))
+    ok(SSLSetSessionOption(ctx, 0, 1))
+    st := SSLHandshake(ctx)
+    if st != -9841 {
+        error Error.Handshake
+    }
+    if pin.Len() > 0 {
+        try macosPinned(ctx, pin)
+    } else {
+        try macosVerify(ctx, host) catch {
+            error Error.Verify("not trusted")
+        }
+    }
+    if SSLHandshake(ctx) != 0: error Error.Handshake
+    return Conn(sock.Fd(), ctx, false)
+}
+
+fn Conn.DialToLearn(host String&, port I64) Conn ? Error, net.Error {
+    a := try net.Addr.Resolve(host + ":" + $port)
+    sock := try net.Conn.Dial(a)
+    ctx := SSLCreateContext(0, 1, 0)
+    ok(SSLSetConnection(ctx, U64(sock.Fd())))
+    ok(SSLSetProtocolVersionMin(ctx, 8))
+    ok(SSLSetPeerDomainName(ctx, host.Bytes(), U64(host.Len())))
+    ok(SSLSetSessionOption(ctx, 0, 1))
+    ok(SSLHandshake(ctx))
+    return Conn(sock.Fd(), ctx, true)
+}
+
+fn macosVerify(ctx U64, host String&) ? Error {
+    tr := Array<U64>(1)
+    ok(SSLCopyPeerTrust(ctx, tr))
+    pol := SecPolicyCreateSSL(1, 0)
+    ok(SecTrustSetPolicies(tr[0], pol))
+    e := Array<U64>(1)
+    if SecTrustEvaluateWithError(tr[0], e) == 0: error Error.Verify("not trusted")
+}
+
+fn macosPinned(ctx U64, pin String&) ? Error {
+    if pin.Len() == 0: error Error.Pin
+}
+
+fn macosSend(ctx U64, data Array<U8>&) ? Error {
+    put := Array<U64>(1)
+    if SSLWrite(ctx, data, U64(data.Len()), put) != 0: error Error.Failed
+}
+
+fn macosRecv(ctx U64, buf mut Array<U8>&) Array<U8>& ? Error {
+    got := Array<U64>(1)
+    if SSLRead(ctx, buf, U64(buf.Len()), got) != 0: error Error.Failed
+    return buf[:I64(got[0])]
+}
+
+fn (c Conn&) Fingerprint() String { return "" }
+
+fn (c Conn&) Fd() I32 { return c.fd }
+
+fn (c mut Conn&) Read(buf mut Array<U8>&) Array<U8>& ? Error {
+    if c.plain: error Error.Closed
+    return try macosRecv(c.ctx, buf)
+}
+
+fn (c mut Conn&) Write(data Array<U8>&) ? Error {
+    if c.plain: error Error.Closed
+    try macosSend(c.ctx, data)
+}
+
+fn (c Conn&) SetTimeout(d time.Duration) {
+    if d.Millis() < 0: return
+}

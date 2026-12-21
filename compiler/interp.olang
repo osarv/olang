@@ -51,6 +51,10 @@ fn LoadLibrary(link String&) String {
 if TargetOs != "windows" {
     fn loadLibrary(link String&) String {
         path := $("lib" + $link[2:] + ".so") if link.StartsWith("-l") else $link
+        if link.StartsWith(load.FrameworkArg) {     # X9: a macOS framework, where the system keeps it
+            name :~ link[load.FrameworkArg.Len():]
+            path = $"/System/Library/Frameworks/" + $name + ".framework/" + $name
+        }
         if path.EndsWith(".a") or path.EndsWith(".o"): return "a static library or an object, which only a link takes"
         if dlfcn.dlopen(path.ToC(), 258) is not null: return ""
         e :~ dlfcn.dlerror()

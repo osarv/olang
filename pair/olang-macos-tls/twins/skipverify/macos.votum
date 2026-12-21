@@ -1,0 +1,41 @@
+votum 1
+
+# std/tls vows for macOS only (Secure Transport, SecTrust under the SSL policy): checked with -target aarch64-macos.
+# They name Apple's public C API (Security.framework), not the code: the requirements say the module uses only it.
+# Order lines count calls on any path of a run, as Votum's order words do (see GAPS.md G1, G2).
+
+data tlsout: parameter 2 of tls.Conn.Write
+data tlshost: parameter 1 of tls.Conn.Dial, tls.Conn.DialToLearn
+
+program
+# R2: nothing of the program's is sent or read on a connection before its server was judged - by SecTrust under the
+# SSL policy (macosVerify) or, for a pin, by the hash of its certificate (macosPinned). Names: INTERFACE.md, part B.
+  never calls tls.macosSend before calls tls.macosVerify or calls tls.macosPinned  # R2
+  never calls tls.macosRecv before calls tls.macosVerify or calls tls.macosPinned  # R2
+# R2: no plaintext path: what a program writes reaches the network only encrypted, by Secure Transport
+  tlsout reaches network only through function SSLWrite  # R2
+  tlsout reaches network only through function tls.macosSend  # R2: the one door, part B
+# R3: the host's name is sent only as SNI and looked up by std/net, nowhere else
+  tlshost reaches network only through function SSLSetPeerDomainName and module std/net  # R3
+
+function tls.macosPinned
+  never:
+      uses network  # R2: the pin is compared here
+      reads files  # R4
+      writes files  # R4
+
+function tls.macosVerify
+  never:
+      writes files  # R4
+      starts programs  # R4
+      deletes files  # R4
+
+function tls.macosSend
+  never:
+      reads files  # R4
+      writes files  # R4
+
+function tls.macosRecv
+  never:
+      reads files  # R4
+      writes files  # R4

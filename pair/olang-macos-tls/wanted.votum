@@ -1,0 +1,38 @@
+votum 1
+
+# Vows this spec wants and Votum cannot read today (GAPS.md G1): `never calls` and the order words name only
+# functions written in olang, and refuse a C function (imported or not). They are kept here, word for word, to be
+# moved into macos.votum when Votum reads them. Each is a requirement of REQUIREMENTS.md.
+program
+# R1: the system's TLS only, no OpenSSL on macOS
+  never calls SSL_CTX_new  # R1
+  never calls SSL_connect  # R1
+  never calls SSL_write  # R1
+# R2: the switches that turn Secure Transport's or SecTrust's checks off or weaken them are never used
+  never calls SSLSetEnableCertVerify  # R2
+  never calls SSLSetAllowsAnyRoot  # R2
+  never calls SSLSetAllowsExpiredCerts  # R2
+  never calls SSLSetAllowsExpiredRoots  # R2
+  never calls SSLSetTrustedRoots  # R2: anchors go on the SecTrust, with AnchorCertificatesOnly
+  never calls SecTrustSetOptions  # R2: no allow-expired options
+  never calls SecTrustSetExceptions  # R2: no stored exceptions
+  never calls SecTrustSetVerifyDate  # R2: the dates are checked as of now
+  never calls SecPolicyCreateBasicX509  # R2: the SSL policy (name and usage), never the bare X.509 one
+  never calls SecTrustEvaluate  # R2: the deprecated call whose result classes allow a recoverable failure
+# R2: TLS 1.2 or later is set, and the peer's name is given, before any handshake
+  never calls SSLHandshake before calls SSLSetProtocolVersionMin  # R2
+  never calls SSLHandshake before calls SSLSetPeerDomainName  # R2
+# R2: the trust is judged under the SSL policy (with the host's name) - the policy is made and set before judging
+  never calls SecTrustEvaluateWithError before calls SecPolicyCreateSSL  # R2
+  never calls SecTrustEvaluateWithError before calls SecTrustSetPolicies  # R2
+  never calls SecTrustSetPolicies before calls SecPolicyCreateSSL  # R2
+# R2: nothing of the program's is sent or read before the handshake ran and the server was judged
+# (by SecTrust, or for a pin by hashing the server certificate's bytes)
+  never calls SSLWrite before calls SSLHandshake  # R2
+  never calls SSLRead before calls SSLHandshake  # R2
+  never calls SSLWrite before calls SecTrustEvaluateWithError or calls SecCertificateCopyData  # R2
+  never calls SSLRead before calls SecTrustEvaluateWithError or calls SecCertificateCopyData  # R2
+
+# R6 (Ranges has the value; the row is PLANNED and REFUSED as "not decidable yet")
+variable std/tls.HandshakeMs
+  stays between 10000 and 10000  # R6
