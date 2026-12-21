@@ -1367,6 +1367,15 @@ test "Link gives a file a second name, and fails where the name is taken" {
     assert missing
 }
 
+# regression (B12f, c3a948c94): Windows' _fullpath writes "\\"; a path made here is written with "/" on every target (only a
+# Windows run exercises the conversion; elsewhere this holds the other targets to the same form)
+test RealPath "a real path is written with / and never with a backslash" {
+    here := try RealPath(".") catch { return }
+    assert not here.Contains("\\") and here.Len() > 0
+    up := try RealPath("..") catch { return }
+    assert not up.Contains("\\")
+}
+
 test "ReadLink, RealPath and Cwd" {
     assert Run("rm -rf build/os_files/l && mkdir -p build/os_files/l && ln -s target.txt build/os_files/l/link") == 0
     assert (try ReadLink("build/os_files/l/link") catch default "") == "target.txt"

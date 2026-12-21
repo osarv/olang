@@ -851,3 +851,15 @@ if TestBuild {
 
 }
 
+
+# regression (PR 29): sortMerge's recursion is bounded by its depth parameter; where the depth runs out an insertion
+# merge finishes the range, so merging two sorted runs at depth 0 (and any depth in between) gives the same result
+test sortMerge "two sorted runs merge into one, at every depth down to the insertion fallback" {
+    less := fn(x I64, y I64) Bool { return x < y }
+    for depth in range 0, 4 {
+        a := Array<I64>(60, 0)
+        for k in range 60: a[k] = 3 * k + 1 if k < 30 else 3 * (k - 30)
+        sortMerge(a, 0, 30, 60, less, depth)
+        for k in range 59: assert a[k] <= a[k + 1]
+    }
+}

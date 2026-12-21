@@ -45067,3 +45067,7 @@ name ending in `.framework`) is passed to the link as one argument, `-Wl,-framew
 exist off the SDK, and lld does not re-root it, so a file path was no answer. Zig's SDK copy has no frameworks: the
 CI adds stubs naming the functions std/tls calls (`.github/macos/frameworks/`). std/tls and std/https leave
 MACOS_SKIP; their tests on the Mac start the test server under perl's alarm (macOS has no timeout(1)).
+
+## 2026-12-21: regression cases for two earlier fixes
+
+- `std/prelude/array.olang` (`test sortMerge`) merges two sorted runs at every depth down to the insertion fallback of the depth bound (PR 29); `std/os.olang` (`test RealPath`) holds every target to `/` in a real path (B12f, c3a948c94; only a Windows run exercises the conversion itself, and CI builds Windows without running it). Each was shown to fail with the fix reverted, except the Windows one, which cannot fail on Linux.
