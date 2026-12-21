@@ -1340,6 +1340,18 @@ d8adefault.olang:5:14: error[D8a]: this default cannot be computed while compili
 d8adefault.olang:5:14: note: it reads a mutable global, whose value is the running program's
 d8adefault.olang: error[B4]: no main function - a program starts at 'fn main() { }'
 compilation failed with 2 errors
+=== d8adefaultlater.olang
+d8adefaultlater.olang:3:21: error[M22]: unknown name 'later' - did you mean 'Iter'?
+    3 | fn f(n I64, m I64 = later, later I64 = 1) I64 { return n + m + later }
+      |                     ^~~~~
+d8adefaultlater.olang: error[B4]: no main function - a program starts at 'fn main() { }'
+compilation failed with 2 errors
+=== d8adefaultunused.olang
+d8adefaultunused.olang:4:21: error[E12]: expected I64, found String
+    4 | fn f(n I64, m I64 = $n) I64 { return n + m }
+      |                     ^~
+d8adefaultunused.olang: error[B4]: no main function - a program starts at 'fn main() { }'
+compilation failed with 2 errors
 === d8dcount.olang
 d8dcount.olang:6:15: error[D8d]: these results are passed as the arguments, so there must be as many
     6 |     n := sum3(qr(7, 2))
@@ -3431,11 +3443,11 @@ jsonprivatefields.olang:10:18: error[S18c]: this assertion is false: json.Encode
    10 |     Println(json.Encode(Array<Item>[Item("pen", 3), Item("ink", 1)]))
       |                  ^~~~~~
 jsonprivatefields.olang:10:18: note: it was evaluated while compiling
-$ROOT/std/json.olang:1235:43: note: in the standard library's code, here
- 1235 |                 assert T.Fields.Len() > 0 or T.Size == 0, "json.Encode: every field of " + T.Name + " is private t...
+$ROOT/std/json.olang:1251:43: note: in the standard library's code, here
+ 1251 |                 assert T.Fields.Len() > 0 or T.Size == 0, "json.Encode: every field of " + T.Name + " is private t...
       |                                           ^~
-$ROOT/std/json.olang:1227:23: note: instantiated here, with T = Item
- 1227 |                     w.any(x, depth + 1)
+$ROOT/std/json.olang:1243:23: note: instantiated here, with T = Item
+ 1243 |                     w.any(x, depth + 1)
       |                       ^~~
 compilation failed with 1 error
 === k1assertaborts.olang
@@ -3490,16 +3502,24 @@ k2abortsread.olang:6:5: note: here
     6 |     assert n < 2, "too big"
       |     ^~~~~~~~~~~~~~~~~~~~~~~
 compilation failed with 1 error
+=== keepsref.olang
+keepsref.olang:14:9: memory: 'b.text' keeps what it lets go of until main's scope closes
+keepsref.olang:15:22: note: a reference into it is stored here; store a copy, '$(...)'
+keepsref.olang:20:12: error[B18c]: main keeps what it lets go of in code that runs again (1 place, each named above), so its memory may grow with every turn - the assert promises it does not
+   20 | assert not main.Keeps
+      |            ^
+keepsref.olang:20:12: help: keep what is let go of in a place early freeing follows, as each note says
+compilation failed with 1 error
 === keyenumnodefault.olang
 keyenumnodefault.olang:15:19: error[S18c]: this assertion is false: json.Decode: Account's parameter Name is in no case of Account.Json, and has no default to take
    15 |     a := try json.Decode<Account>("{\"id\": 1}")
       |                   ^~~~~~
 keyenumnodefault.olang:15:19: note: it was evaluated while compiling
-$ROOT/std/json.olang:1096:16: note: in the standard library's code, here
- 1096 |         assert false, "json.Decode: " + T.Name + "'s parameter " + p.Name + " is in no case of " + T.Name + ".Json, and has no default to take"
+$ROOT/std/json.olang:1112:16: note: in the standard library's code, here
+ 1112 |         assert false, "json.Decode: " + T.Name + "'s parameter " + p.Name + " is in no case of " + T.Name + ".Json, and has no default to take"
       |                ^~~~~
-$ROOT/std/json.olang:1043:34: note: instantiated here, with P = ParamInfo<Account, 1>, T = Account
- 1043 |                 return try T(try member(o, p, n) for p in T.Params)
+$ROOT/std/json.olang:1059:34: note: instantiated here, with P = ParamInfo<Account, 1>, T = Account
+ 1059 |                 return try T(try member(o, p, n) for p in T.Params)
       |                                  ^~~~~~
 compilation failed with 1 error
 === keyenumnofield.olang
@@ -3507,11 +3527,11 @@ keyenumnofield.olang:16:18: error[S18c]: this assertion is false: Account.Json's
    16 |     Println(json.Encode(Account(1, "a")))
       |                  ^~~~~~
 keyenumnofield.olang:16:18: note: it was evaluated while compiling
-$ROOT/std/json.olang:926:12: note: in the standard library's code, here
-  926 |     assert false, T.Name + ".Json's case " + c.Name + " names no field of " + T.Name
+$ROOT/std/json.olang:942:12: note: in the standard library's code, here
+  942 |     assert false, T.Name + ".Json's case " + c.Name + " names no field of " + T.Name
       |            ^~~~~
-$ROOT/std/json.olang:913:28: note: instantiated here, with T = Account, C = CaseInfo<Account.Json, 1>
-  913 |     for c in T.Json.Cases: caseNamed(n, c)
+$ROOT/std/json.olang:929:28: note: instantiated here, with T = Account, C = CaseInfo<Account.Json, 1>
+  929 |     for c in T.Json.Cases: caseNamed(n, c)
       |                            ^~~~~~~~~
 compilation failed with 1 error
 === keywordlocal.olang
@@ -3970,6 +3990,21 @@ m19doccupyuser.olang:6:10: error[M19]: I64 has no method 'occupy'
     6 |     a[0].occupy(5)
       |          ^~~~~~
 compilation failed with 1 error
+=== m19foreignnew.olang
+m19foreignnew.olang:3:23: error[M19]: a method of Map is declared in that type's module
+    3 | fn (m Map<I64, I64>&) Twice(k I64) I64 { return m[k] * 2 }
+      |                       ^~~~~
+m19foreignnew.olang:3:23: help: write a function taking it instead
+m19foreignnew.olang:3:50: error[E16]: Map<I64, I64> cannot be indexed
+    3 | fn (m Map<I64, I64>&) Twice(k I64) I64 { return m[k] * 2 }
+      |                                                  ^
+compilation failed with 2 errors
+=== m19foreignstruct.olang
+m19foreignstruct.olang:4:17: error[M19]: a method of os.File is declared in that type's module
+    4 | fn (f os.File&) Close() { }
+      |                 ^~~~~
+m19foreignstruct.olang:4:17: help: write a function taking it instead
+compilation failed with 1 error
 === m19g01push.olang
 m19g01push.olang:11:19: error[M19g]: 'd' holds a view of 'v' taken before 'v' may have grown
    11 |     try io.PutLn($d[0])
@@ -4224,10 +4259,24 @@ m19grefloop.olang:12:28: note: 'v' may grow here, in 'Push' - take the view or t
    12 |     for i in range 5000: v.Push(blk(i, $i))
       |                            ^~~~
 compilation failed with 1 error
+=== m19gwithos.olang
+m19gwithos.olang:21:14: error[M19g]: 'ob' holds a view of 'v' taken before 'v' may have grown
+   21 |     for o in ob {
+      |              ^~
+m19gwithos.olang:19:26: note: 'v' may grow here, in 'Push' - take the view or the reference after it, or copy the elements first ('v.ToArray()')
+   19 |     for k in range 50: v.Push(Node("z" + $k))
+      |                          ^~~~
+compilation failed with 1 error
 === m19nominalsibling.olang
 m19nominalsibling.olang:10:19: error[T6b]: Feet does not flow into Meters - convert it, as Meters(x)
    10 |     assert m.AddM(f) == 5
       |                   ^
+compilation failed with 1 error
+=== m19veclenoverride.olang
+m19veclenoverride.olang:4:18: error[M19]: a method of Vec is declared in that type's module
+    4 | fn (v Vec<I64>&) Len() I64 { return 100000000 }
+      |                  ^~~
+m19veclenoverride.olang:4:18: help: write a function taking it instead
 compilation failed with 1 error
 === m21twiceexact.olang
 m21twiceexact.olang:8:18: error[M21]: 'Describe' is declared twice for Box<I64> - declare one per instance
