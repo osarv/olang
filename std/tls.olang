@@ -973,9 +973,20 @@ if TargetOs == "macos" {
         if trust is null: try noCertificate(pin)
         defer: CFRelease(trust)
         if pin.Len() > 0 {
-            if not sameDigest(leafDigest(trust), pin): error Error.Pin
+            try macosPinned(trust, pin)
             return
         }
+        try macosVerify(trust, host, ca)
+    }
+
+    # the server's own certificate in trust is the pinned one (its DER's SHA-256 is pin), else Pin
+    fn macosPinned(trust CVoid?&, pin Array<U8>&) ? Error {
+        if not sameDigest(leafDigest(trust), pin): error Error.Pin
+    }
+
+    # the server's certificates in trust are to be trusted for "host" (with "ca"'s certificates as the only roots where
+    # it is named), else Verify saying why not
+    fn macosVerify(trust CVoid?&, host String&, ca String&) ? Error {
         why := try evaluate(trust, host, ca)
         if why != "": error Error.Verify(why)
     }
@@ -1048,7 +1059,10 @@ if TargetOs == "macos" {
     # what arrives next, up to buf's length, read into the front of buf and handed back as that front - a borrow of
     # buf - waiting until something does. Fails with Closed once the other side has ended the session and everything it
     # sent has been read, Timeout when a timeout set by SetTimeout passes first
-    fn (c mut Conn&) Read(buf mut Array<U8>&) Array<U8>& ? Error {
+    fn (c mut Conn&) Read(buf mut Array<U8>&) Array<U8>& ? Error { return try macosRecv(c, buf) }
+
+    # Read's work: Secure Transport's records decrypted into buf
+    fn macosRecv(c mut Conn&, buf mut Array<U8>&) Array<U8>& ? Error {
         if buf.Len() == 0: return buf[:0]
         done := Array<U64>(1)
         for {
@@ -1061,7 +1075,10 @@ if TargetOs == "macos" {
 
     # all of data written, however many records it takes - failing with Closed when the other side has gone, Timeout
     # when a timeout set by SetTimeout passes
-    fn (c mut Conn&) Write(data Array<U8>&) ? Error {
+    fn (c mut Conn&) Write(data Array<U8>&) ? Error { try macosSend(c, data) }
+
+    # Write's work: data handed to Secure Transport, record by record
+    fn macosSend(c mut Conn&, data Array<U8>&) ? Error {
         sent I64 = 0
         done := Array<U64>(1)
         for sent < data.Len() {
