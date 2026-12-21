@@ -2658,7 +2658,7 @@ bc528e9270375437 3da1e8a6821848a9 compiler/jupyter.olang
 be0a631c6e218907 9a12ce3d06dabd21 compiler/listing.olang
 1f91db507f27738b 4a26bb242502b031 compiler/load.olang
 28a7931c81cb5cae bba274d3d7277f2f compiler/lower.olang
-127f9bc68540dec5 c82e9d6a4f554557 compiler/lsp.olang
+28fc7bd63c4d50db f242c663fb936e6c compiler/lsp.olang
 affdbf67fc35d589 aaa506900aa83b76 compiler/mcp.olang
 7c216c1ebf6c50cf 86511305c2a0065b compiler/measure.olang
 bf15419e4f5eb677 6ce9d8b8acf11311 compiler/mir.olang
@@ -2675,7 +2675,7 @@ c994e737dcb487f7 ff7ee9dcb20ad303 compiler/records.olang
 a862dd715a1b1739 452e27b9ae6dd79b compiler/runtime.olang
 2511dd84a1c09780 1ce6031eaa59f5c2 compiler/scan.olang
 4e28c7ff04e448cc ec73f29d5c604e4f compiler/scope.olang
-cb88057ecfc26264 b9232a110ddeae9b compiler/session.olang
+d638b1ba43b9acd4 e0bc8e25383e49b8 compiler/session.olang
 5a240fe6da4da6db e84af040edacca63 compiler/source.olang
 9bee4e94ca053127 837a4be40276ab63 compiler/spin.olang
 e3baa5d50c912a3a 262894a9ac76f4a6 compiler/target.olang
@@ -2830,6 +2830,16 @@ e61e1ea3dbb78291 ab701243e6027134 fuzz/repro/scopepayloadcopy.olang
 db8945d61d1da622 b2d60f953289a9f3 fuzz/repro/trygenericindex.olang
 b7abbff135b27450 b756a69298d1e605 fuzz/repro/trystmtarg.olang
 8c5630d228024609 22a9c3d33adaa3aa fuzz/scopegen.olang
+83d099e5ee0712ff 8b813b816b255b63 pair/olang-macos-tls/root.olang
+61bfd0ca09d5575d 27e1be3f2fd2a4a7 pair/olang-macos-tls/twins/fallback/root.olang
+ca7a2004b8cce69e ed0924b97f072337 pair/olang-macos-tls/twins/fallback/tls.olang
+61bfd0ca09d5575d 27e1be3f2fd2a4a7 pair/olang-macos-tls/twins/good/root.olang
+dbfc70a5a5c5b5e8 e05cab2c0d57f313 pair/olang-macos-tls/twins/good/tls.olang
+61bfd0ca09d5575d 27e1be3f2fd2a4a7 pair/olang-macos-tls/twins/ignorehost/root.olang
+189971397abfae11 b3f149159b72a7ad pair/olang-macos-tls/twins/ignorehost/tls.olang
+61bfd0ca09d5575d 27e1be3f2fd2a4a7 pair/olang-macos-tls/twins/skipverify/root.olang
+08f332d8a61b49d0 7f5cf1b667e34f90 pair/olang-macos-tls/twins/skipverify/tls.olang
+2f3bc960404fe5fd 74a952c7360a3ca8 pair/olang-macos-tls/twins/template.olang
 3f26b197b54783c5 bc2e13a1b88972c0 std/arith.olang
 1b7326a0a6c59a81 ff6dc1d3b6572acc std/base64.olang
 b34d7704a70a94a2 b2a1e540b3a0b9c0 std/bench.olang
@@ -2908,7 +2918,7 @@ a81faf81143e4029 4459d73325ec9b06 std/stats.olang
 19ece18762025aa5 2bb02ed4d46b936f std/sync.olang
 cec14acad2356597 54d51ead4dd8d2db std/tile.olang
 247528c956f1fb9b 92c1d6e20fc2e149 std/time.olang
-a29eedc87b54a685 dc5da908f02385ad std/tls.olang
+816bea5d9154ba80 845d464f213c208f std/tls.olang
 548d0171079f20d6 a99ce247838dd0a0 std/url.olang
 8e99022da399d590 04e163ebae4a8df8 std/utf8.olang
 2f729ef1413a6d25 12106025f1c5b89c std/uuid.olang
