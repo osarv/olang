@@ -1,0 +1,29 @@
+# The root the vows are checked on: it calls every public item of std/tls once, the way an application does, and
+# does nothing else (no files, no terminal, no other network) so every effect a check finds is std/tls's own.
+import "tls"
+import "std/net"
+import "std/time"
+import "std/os"
+
+fn fetch(host String&, ca String&, pin String&) ? tls.Error, net.Error {
+    c := try tls.Conn.Dial(host, 443, ca, pin)
+    c.SetTimeout(time.Duration.Seconds(5))
+    try c.Write(("GET / HTTP/1.0\r\nHost: " + host + "\r\n\r\n").Bytes())
+    buf := Array<U8>(4096)
+    got := try c.Read(buf)
+    if got.Len() == 0: return
+    if c.Fd() < 0: return
+}
+
+fn learn(host String&) String ? tls.Error, net.Error {
+    c := try tls.Conn.DialToLearn(host, 443)
+    return c.Fingerprint()
+}
+
+fn main() {
+    args := os.Args()
+    if args.Len() < 4: return
+    try fetch(args[1], args[2], args[3]) catch { return }
+    fp := try learn(args[1]) catch { return }
+    if fp.Len() == 0: return
+}
