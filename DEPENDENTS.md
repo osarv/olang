@@ -340,7 +340,7 @@ emit changes what a bootstrap needs, `make seed`); `docs/optsurvey.md` / `bench/
 | `compiler/emit.olang` (`abiArch`, `jmpBuf`, `setjmpCall`, `stderrLoad`, the location strings' comdat) and `compiler/cabi.olang` | the C ABI and what generated code asks of C |
 | `compiler/bindgen.olang` (`llp64`, `plainCall`, `darwin`) | C's types as the target's headers give them |
 | std's `if TargetOs == ...` branches (prelude `print`/`input`, `io`, `os`, `time`, `chan`) | the C library's calls where it differs |
-| `makefile` (`cross`, `android-test`, `windows-test`, `macos-build` and their SKIP lists; `.github/workflows/macos.yml`), `tests/shared.olang` (the target constants test) | where it is tested |
+| `makefile` (`cross`, `android-test`, `windows-test`, `windows-compiler`, `macos-build` and their SKIP lists; `.github/workflows/macos.yml`), `tests/shared.olang` (the target constants test) | where it is tested |
 | SPEC B10a, B12, the target's own rule (B12e, B12f, B12g), `docs/settled.md`, `docs/android.md`/`docs/windows.md`/`docs/macos.md`, `README.md`, `compiler/README.md`, `docs/README.md`, `examples/` | where it is described |
 
 ## A file format

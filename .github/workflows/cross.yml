@@ -27,6 +27,8 @@ jobs:
         run: make bootstrap
       - name: the tests built for Windows
         run: OLANG_CLANG=clang-20 make windows-build PARALLEL=4
+      - name: the compiler's modules built for Windows
+        run: OLANG_CLANG=clang-20 make windows-compiler PARALLEL=4
       - name: the macOS SDK's headers and libSystem's stubs (Zig 0.14.1's)
         run: |
           curl -sSfL https://ziglang.org/download/0.14.1/zig-x86_64-linux-0.14.1.tar.xz -o zig.tar.xz
