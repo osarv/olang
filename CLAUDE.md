@@ -41,6 +41,15 @@ the user goes into the ledger (`decisions.md`) when it is asked.
 @.claude/memory/plan.md
 @.claude/memory/decisions.md
 
+## The four files
+
+Every repository follows the general coding rules in the orchestrator repo's `CODING-RULES.md` (a private repo; the
+rules are summarised here). The four project files are at the repo root: `HISTORY.md` (the full record), `SPECIFICATION.md`
+(a one-page map onto `SPEC.md`, `PRINCIPLES.md` and `docs/settled.md`), `PLAN.md` (what is next, from
+`.claude/memory/plan.md`) and `DECISIONS.md` (an index of the main decisions with links to the full entries).
+Read them before starting and update them in the same commit as the work. The rules here are stricter where they differ;
+this file's checklist below still governs language changes.
+
 ## Checklist for every language change
 
 Go through this for every change to what olang means - a rule added, revised or removed - before calling it done:

@@ -31,9 +31,13 @@ import "fmt"
 import "doc"
 import typecheck "check"
 import unistd "unistd.h"
-import syswait "sys/wait.h"
-import csignal "signal.h"
-import cpoll "poll.h"
+# B12f: POSIX's waits, signals and poll - not on Windows, where kernel32 and the runtime's process calls stand in (the
+# functions below say what each does there); mingw-w64's headers have none of these
+if TargetOs != "windows" {
+    import syswait "sys/wait.h"
+    import csignal "signal.h"
+    import cpoll "poll.h"
+}
 
 # ---- the analysis ----
 
@@ -1431,8 +1435,28 @@ fn Log(text String&) {
 # signal.h's own signal takes a handler function, and SIG_IGN is a cast of 1 to one, which olang cannot write (X19)
 extern { fn signal(sig I32, handler I64) I64 }
 
-# a new process, a copy of this one: 0 in the child, the child's id in the parent, -1 where none can be made
-fn Fork() I32 { return unistd.fork() }
+# B12f: Windows' calls behind Pipe, Reap, KillAndReap and Readable there - the runtime's process wait and kill
+# (std/runtime/windows.ll, as std/os uses them), the C runtime's descriptor to handle, kernel32's pipe peek
+if TargetOs == "windows" {
+    extern {
+        fn __olang_win_wait(pid I32, status Array<I32>, nohang I32) I32
+        fn __olang_win_kill(pid I32)
+        fn _get_osfhandle(fd I32) I64
+        fn GetFileType(handle I64) U32
+        fn PeekNamedPipe(handle I64, buf I64, size U32, read I64, avail mut Array<U32>&, left I64) I32
+        fn Sleep(ms U32)
+    }
+}
+
+# a new process, a copy of this one: 0 in the child, the child's id in the parent, -1 where none can be made - always
+# on Windows, which has no fork, so each caller's own fallback runs (work done in this process, or no worker)
+fn Fork() I32 {
+    if TargetOs == "windows" {
+        return -1
+    } else {
+        return unistd.fork()
+    }
+}
 
 # this process ended at once - nothing flushed, no deferred code - as a forked child ends
 fn Exit(status I32) noreturn { unistd._exit(status) }
@@ -1440,7 +1464,11 @@ fn Exit(status I32) noreturn { unistd._exit(status) }
 # a pipe: its reading end and its writing end, -1 and -1 where none can be made
 fn Pipe() I32, I32 {
     fds := Array<I32>(2)
-    if unistd.pipe(fds) != 0: return -1, -1
+    if TargetOs == "windows" {
+        if unistd._pipe(fds, 65536, 0x8000) != 0: return -1, -1   # binary mode, as std/io's pipes
+    } else {
+        if unistd.pipe(fds) != 0: return -1, -1
+    }
     return fds[0], fds[1]
 }
 
@@ -1449,36 +1477,71 @@ fn CloseFd(fd I32) { if fd >= 0: unistd.close(fd) }
 # fd made a second name of to: the writing end of a child's own output, say
 fn Dup2(from I32, to I32) { unistd.dup2(from, to) }
 
-# the process pid ended (SIGKILL) and waited for
+# the process pid ended (SIGKILL; TerminateProcess on Windows) and waited for
 fn KillAndReap(pid I32) {
     if pid <= 0: return
-    csignal.kill(pid, 9)
+    if TargetOs == "windows" {
+        __olang_win_kill(pid)
+    } else {
+        csignal.kill(pid, 9)
+    }
     Reap(pid)
 }
 
 # the process pid waited for: the status it ended with (ExitStatus's), -1 where it cannot be
 fn Reap(pid I32) I32 {
     st := Array<I32>(1)
-    if syswait.waitpid(pid, st, 0) < 0: return -1
+    if TargetOs == "windows" {
+        if __olang_win_wait(pid, st, 0) < 0: return -1
+    } else {
+        if syswait.waitpid(pid, st, 0) < 0: return -1
+    }
     return ExitStatus(st[0])
 }
 
-# a writer to a pipe whose reader is gone gets an error, not SIGPIPE
-fn IgnoreBrokenPipes() { signal(13, 1) }
+# a writer to a pipe whose reader is gone gets an error, not SIGPIPE (Windows has no SIGPIPE: nothing to do there)
+fn IgnoreBrokenPipes() { if TargetOs != "windows": signal(13, 1) }
 
 # which of the descriptors fds can be read from - or have been closed at the other end - waiting at most timeout
 # milliseconds (-1 for as long as it takes): a Bool per descriptor
 fn Readable(fds Array<I32>&, timeout I32) Array<Bool> {
-    n := fds.Len()
-    raw := Array<cpoll.pollfd>(n)
-    for i in range n {
-        raw[i].fd = fds[i]
-        raw[i].events = I16(cpoll.POLLIN)
+    if TargetOs == "windows" {
+        return readableWindows(fds, timeout)
+    } else {
+        return readablePosix(fds, timeout)
     }
-    out := Array<Bool>(n)
-    if cpoll.poll(raw, U32(n), timeout) <= 0: return out  # nfds_t: unsigned long on glibc, unsigned int on macOS
-    for i in range n: out[i] = (raw[i].revents & I16(cpoll.POLLIN | cpoll.POLLERR | cpoll.POLLHUP)) != 0
-    return out
+}
+
+# Readable on Windows, which has no poll over the C runtime's descriptors: a pipe is readable when PeekNamedPipe sees
+# bytes in it or fails (its writer gone, poll's POLLHUP); anything else - a console, a file - counts as readable at
+# once, its read blocking as poll's caller expects. Pipes are looked at again every 10 milliseconds until one is ready
+# or timeout runs out
+if TargetOs == "windows" {
+    fn readableWindows(fds Array<I32>&, timeout I32) Array<Bool> {
+        n := fds.Len()
+        out := Array<Bool>(n)
+        waited I64 = 0
+        for {
+            ready := false
+            for i in range n {
+                out[i] = pipeReady(fds[i])
+                if out[i]: ready = true
+            }
+            if ready or (timeout >= 0 and waited >= I64(timeout)): return out
+            Sleep(10)
+            waited += 10
+        }
+    }
+
+    fn pipeReady(fd I32) Bool {
+        if fd < 0: return false
+        h := _get_osfhandle(fd)
+        if h == -1: return false
+        if GetFileType(h) != 3: return true                       # FILE_TYPE_PIPE
+        avail := Array<U32>(1)
+        if PeekNamedPipe(h, 0, 0, 0, avail, 0) == 0: return true  # the writing end closed
+        return avail[0] > 0
+    }
 }
 
 # the messages read from a descriptor: LSP's ("Content-Length: N" headers, a blank line, N bytes), or lines (MCP's)
@@ -1491,12 +1554,15 @@ type Reader struct(Fd I32) {
 # what the descriptor has, read once into the buffer (it may block): false at its end or on an error
 fn (r mut Reader&) Fill() Bool {
     chunk := Array<U8>(65536)
-    n := unistd.read(r.Fd, chunk, U64(chunk.Len()))
-    if n <= 0 {
+    got :~ try io.Read(r.Fd, chunk) catch io.Error {
         r.Eof = true
         return false
     }
-    r.buf.PushAll(chunk[:n])
+    if got.Len() == 0 {
+        r.Eof = true
+        return false
+    }
+    r.buf.PushAll(got)
     return true
 }
 
@@ -1555,39 +1621,70 @@ fn WriteFramed(fd I32, body String&) {
 }
 
 # what work writes, run in a child process: the text, and the child's status (ExitStatus's); where no child can be
-# made, work runs here
+# made - always on Windows - work runs here
 fn ChildOutput(work fn&() String) String, I32 {
-    rd, wr := Pipe()
-    if rd < 0: return work(), 0
-    pid := unistd.fork()
-    if pid < 0 {
-        CloseFd(rd)
-        CloseFd(wr)
+    if TargetOs == "windows" {
         return work(), 0
+    } else {
+        return childOutputPosix(work)
     }
-    if pid == 0 {
-        CloseFd(rd)
-        Dup2(2, 1)
-        try io.Write(wr, work()) catch io.Error { }
-        unistd._exit(0)
-    }
-    CloseFd(wr)
-    r := Reader(rd)
-    for r.Fill() { }
-    CloseFd(rd)
-    status := Reap(pid)
-    return $String(r.buf.View()), status
 }
 
 # work run in a child process - a copy of this one - and waited for: the status it ends with, 128 and its signal where
-# one ends it. Where no process can be made, work runs here
+# one ends it. Where no process can be made - always on Windows - work runs here
 fn InChild(work fn&() I32) I32 {
-    pid := unistd.fork()
-    if pid < 0: return work()
-    if pid == 0: unistd._exit(work())
-    st := Array<I32>(1)
-    if syswait.waitpid(pid, st, 0) < 0: return 1
-    return ExitStatus(st[0])
+    if TargetOs == "windows" {
+        return work()
+    } else {
+        return inChildPosix(work)
+    }
+}
+
+# B12f: what has only POSIX's form - poll, fork and its child's ending
+if TargetOs != "windows" {
+    fn readablePosix(fds Array<I32>&, timeout I32) Array<Bool> {
+        n := fds.Len()
+        raw := Array<cpoll.pollfd>(n)
+        for i in range n {
+            raw[i].fd = fds[i]
+            raw[i].events = I16(cpoll.POLLIN)
+        }
+        out := Array<Bool>(n)
+        if cpoll.poll(raw, U32(n), timeout) <= 0: return out  # nfds_t: unsigned long on glibc, unsigned int on macOS
+        for i in range n: out[i] = (raw[i].revents & I16(cpoll.POLLIN | cpoll.POLLERR | cpoll.POLLHUP)) != 0
+        return out
+    }
+
+    fn childOutputPosix(work fn&() String) String, I32 {
+        rd, wr := Pipe()
+        if rd < 0: return work(), 0
+        pid := unistd.fork()
+        if pid < 0 {
+            CloseFd(rd)
+            CloseFd(wr)
+            return work(), 0
+        }
+        if pid == 0 {
+            CloseFd(rd)
+            Dup2(2, 1)
+            try io.Write(wr, work()) catch io.Error { }
+            unistd._exit(0)
+        }
+        CloseFd(wr)
+        r := Reader(rd)
+        for r.Fill() { }
+        CloseFd(rd)
+        status := Reap(pid)
+        return $String(r.buf.View()), status
+    }
+
+    fn inChildPosix(work fn&() I32) I32 {
+        pid := unistd.fork()
+        if pid < 0: return work()
+        if pid == 0: unistd._exit(work())
+        status := Reap(pid)
+        return 1 if status < 0 else status
+    }
 }
 
 # a wait status as a shell gives it: the exit code, or 128 and the signal

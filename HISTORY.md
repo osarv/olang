@@ -45030,6 +45030,24 @@ What changes for users: `{"a":1,"a":2}` now equals `{"a":2}` (it did not before,
 longer equals `{"a":1,"b":1}`; objects without a repeated name behave as before. Parse still keeps every member (Keys,
 Values and Len are unchanged); only Eq and Hash read the last of a name. Test in std/json.olang; goldens updated.
 
+## 2026-12-21: the compiler's embeddable modules build for Windows again; make windows-compiler (B12f; found by Votum's release)
+
+Since the agent diagnostics change (b84012d) Votum's analyzer reaches `compiler/session.olang`, whose process helpers
+imported `sys/wait.h`, `signal.h` and `poll.h` unconditionally (fork, waitpid, kill, poll). `olang build -target
+x86_64-windows proof/proof.olang` in Votum failed with X17 "no C header", blocking its Windows release; nothing here
+built the compiler's modules for Windows, so nothing caught it. Those imports are now behind `if TargetOs != "windows"`,
+as std/os's are, and each helper has a Windows form: `Fork` gives -1 (no fork), so `ChildOutput` and `InChild` run their
+work in the process, as they already did where no child could be made; `Pipe` is `_pipe` in binary mode; `Reap` and
+`KillAndReap` are the runtime's `__olang_win_wait` and `__olang_win_kill`, as std/os's processes; `IgnoreBrokenPipes`
+does nothing (no SIGPIPE); `Readable` peeks at each pipe (`PeekNamedPipe`, a failure meaning its writer closed, poll's
+POLLHUP) every 10 ms until one has bytes or the timeout runs out, and counts a console or a file as readable at once.
+`Reader.Fill` reads through `io.Read`, whose count is msvcrt's 32-bit one there. The POSIX forms live in top-level
+`if TargetOs != "windows"` blocks: a constant `Fork` on Windows otherwise makes `if pid < 0` a decided condition
+(S8a). For the same reason the language server's worker (`forkWorker`) is POSIX-only; on Windows no worker is made.
+`make windows-compiler` compiles every module of compiler/ but the command line's own (WINDOWS_COMPILER_SKIP: the
+driver, the prompt, its line editor, cells, notebook, jupyter, profile, which have no Windows form) for Windows, and
+cross.yml runs it.
+
 
 ## 2026-12-21: std/tls on macOS through Secure Transport, and `link "NAME.framework"` (B12g, X9; a release blocker)
 std/tls was OpenSSL's on every target but Windows, and macOS ships no OpenSSL headers, so no program importing std/tls
