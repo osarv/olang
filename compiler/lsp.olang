@@ -255,35 +255,47 @@ fn (s mut Server&) addPending(k I64) {
 
 # ---- the worker ----
 
-# a worker for the files as they are now, to check what is pending
+# a worker for the files as they are now, to check what is pending. B12f: Windows has no fork, so no worker is made
+# there and what is pending stays unchecked - the command line that serves this protocol is not built for Windows yet
 fn (s mut Server&) startWorker() {
     s.DueAt = 0
-    if s.W.Pid > 0: return
-    toR, toW := session.Pipe()
-    fromR, fromW := session.Pipe()
-    if toR < 0 or fromR < 0 {
-        session.CloseFd(toR)
-        session.CloseFd(toW)
-        session.CloseFd(fromR)
-        session.CloseFd(fromW)
+    if TargetOs == "windows" {
         return
+    } else {
+        s.forkWorker()
     }
-    pid := session.Fork()
-    if pid < 0: return
-    if pid == 0 {
-        session.CloseFd(toW)
-        session.CloseFd(fromR)
-        session.Dup2(2, 1)      # nothing the compiler writes reaches the editor but through the protocol
-        work mut worker& = worker(s, s.Cfg, toR, fromW)
-        work.Run()
-        session.Exit(0)
+}
+
+# the worker, a copy of this process, made with the pipes to and from it
+if TargetOs != "windows" {
+    fn (s mut Server&) forkWorker() {
+        if s.W.Pid > 0: return
+        toR, toW := session.Pipe()
+        fromR, fromW := session.Pipe()
+        if toR < 0 or fromR < 0 {
+            session.CloseFd(toR)
+            session.CloseFd(toW)
+            session.CloseFd(fromR)
+            session.CloseFd(fromW)
+            return
+        }
+        pid := session.Fork()
+        if pid < 0: return
+        if pid == 0 {
+            session.CloseFd(toW)
+            session.CloseFd(fromR)
+            session.Dup2(2, 1)      # nothing the compiler writes reaches the editor but through the protocol
+            work mut worker& = worker(s, s.Cfg, toR, fromW)
+            work.Run()
+            session.Exit(0)
+        }
+        session.CloseFd(toR)
+        session.CloseFd(fromW)
+        s.W.Pid = pid
+        s.W.To = toW
+        s.W.From ~ session.Reader(fromR)
+        s.W.Started = time.Now()
     }
-    session.CloseFd(toR)
-    session.CloseFd(fromW)
-    s.W.Pid = pid
-    s.W.To = toW
-    s.W.From ~ session.Reader(fromR)
-    s.W.Started = time.Now()
 }
 
 # the worker of the moment ended, and its fds closed; what it was asked and had not answered gets null
