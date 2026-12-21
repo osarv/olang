@@ -1148,7 +1148,15 @@ if TestBuild {
             c := try Conn.Dial(host, U16(port), ca, pin) catch net.Error.Refused {
                 time.Sleep(time.Duration(100000000))
                 continue
-            } catch Error.Verify { return "verify" } catch Error.Pin { return "pin" } catch Error.Handshake { return "handshake" } catch { return "failed" }
+            } catch Error e {
+                Println("dial to " + host + ": " + $e) # why it failed, for a run on a machine of its own (a Mac's)
+                match e {
+                    case Error.Verify { return "verify" }
+                    case Error.Pin { return "pin" }
+                    case Error.Handshake { return "handshake" }
+                    case _ { return "failed" }
+                }
+            } catch { return "failed" }
             try c.Write("GET / HTTP/1.0\r\n\r\n") catch { return "write failed" }
             buf := Array<U8>(4096)
             got :~ try c.Read(buf) catch { return "read failed" }
@@ -1165,7 +1173,7 @@ if TestBuild {
 
     test "a session to a server whose certificate is trusted and names the host carries bytes both ways" {
         dir :~ try os.MkTemp("build", "tls")
-        assert sh(dir, "openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost -addext subjectAltName=DNS:localhost -keyout " + dir + "/k.pem -out " + dir + "/c.pem 2>/dev/null")
+        assert sh(dir, "openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost -addext subjectAltName=DNS:localhost -addext extendedKeyUsage=serverAuth -addext basicConstraints=critical,CA:FALSE -keyout " + dir + "/k.pem -out " + dir + "/c.pem 2>/dev/null")
         port := try freePort()
         # a wall-clock limit (timeout) ends the server even if this test dies
         wall :~ "perl -e 'alarm 60; exec @ARGV' " if TargetOs == "macos" else "timeout 60 " # macOS has no timeout(1)
