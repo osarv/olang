@@ -8882,7 +8882,7 @@ compilation failed with 1 error
 x9linkname.olang:3:13: error[X9]: 'lib m' names no library and no file
     3 | extern link "lib m" { }
       |             ^~~~~~~
-x9linkname.olang:3:13: help: write a library's name, as 'link "m"', or a path to one, as 'link "lib/libx.a"'
+x9linkname.olang:3:13: help: write a library's name, as 'link "m"', a macOS framework's, as 'link "Security.framework"', or a path to one, as 'link "lib/libx.a"'
 compilation failed with 1 error
 === zeroeffect.olang
 zeroeffect.olang:9:5: error[D13c]: Counted has no zero value, so this needs one

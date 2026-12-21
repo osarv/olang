@@ -30,6 +30,11 @@ jobs:
           mv zig-x86_64-linux-0.14.1/lib/libc/include/any-macos-any macsdk/usr/include
           cp zig-x86_64-linux-0.14.1/lib/libc/darwin/libSystem.tbd macsdk/usr/lib/
           echo '{"Version":"15.1","DisplayName":"macOS 15.1","CanonicalName":"macosx15.1","MaximumDeploymentTarget":"15.1.99","DefaultDeploymentTarget":"15.1"}' > macsdk/SDKSettings.json
+          # std/tls's frameworks, as stubs naming what it calls (Zig's copy holds no frameworks)
+          for f in CoreFoundation Security; do
+            mkdir -p macsdk/System/Library/Frameworks/$f.framework
+            cp .github/macos/frameworks/$f.tbd macsdk/System/Library/Frameworks/$f.framework/
+          done
       - name: the tests built for macOS
         run: OLANG_SYSROOT=$PWD/macsdk OLANG_CLANG=clang-20 make macos-build PARALLEL=2
       - name: the compiler built for macOS

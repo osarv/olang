@@ -9293,7 +9293,8 @@ is 64 bits wide; a C block type (`^`) has no olang form (X18's refusal names it)
 meaning: what libSystem lays out or numbers otherwise (errno, signals, `mmap`, sockets) is translated where it is
 called, and a lock, condition or read-write lock all of zero bytes is a ready one, as on Linux. `test` and `run` run
 the program with `OLANG_EMULATOR`, as for B12a; off a Mac there is no default. `build -library`, `profile` and `-race`
-are not built for macOS, nor std's `ffi`, `tls` and `https` (a program naming them does not build).
+are not built for macOS, nor std's `ffi` (a program naming it does not build); std's `tls` is Secure Transport's
+there, its certificates checked by SecTrust (Security.framework, CoreFoundation), with the same API.
 
 **B12d (clang).** A build compiles and links with clang, of LLVM 18, 19 or 20 - the intermediate form written is one
 all three read. The clang used is the first of: the one `OLANG_CLANG` names (a path, or a name looked up on `PATH`);
@@ -10045,7 +10046,10 @@ name. No library is named for the C library itself (the runtime links it into ev
   compiler's `-lNAME` links it (`link "sqlite3"` reads `libsqlite3.so`, or `libsqlite3.a`, from the platform's library
   path);
 - a **file's path** - text holding a `/`, or ending in `.a`, `.o` or `.so` (or `.so.` and a version) - resolved, when
-  it is relative, from the directory of the module declaring it (`link "vendor/libz.a"`).
+  it is relative, from the directory of the module declaring it (`link "vendor/libz.a"`);
+- a **macOS framework** - a library's name ending in `.framework` - linked as the linker's `-framework NAME` links it
+  (`link "Security.framework"` reads the SDK's `Security.framework`), and loaded by `interpret` from
+  `/System/Library/Frameworks/NAME.framework/NAME`; only a build for macOS (B12g) has frameworks.
 
 Anything else is a compile-time error. A module's `link`s count when it is part of a build (`build`, `test`, running a
 file, `-library`), in a chosen branch of a top-level `if` (B9) like any declaration, each once whatever number of

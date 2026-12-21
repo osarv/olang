@@ -45029,3 +45029,23 @@ names each with its last value - the member `At`, `Has` and `[]` already answer 
 What changes for users: `{"a":1,"a":2}` now equals `{"a":2}` (it did not before, by length), and `{"a":1,"a":1}` no
 longer equals `{"a":1,"b":1}`; objects without a repeated name behave as before. Parse still keeps every member (Keys,
 Values and Len are unchanged); only Eq and Hash read the last of a name. Test in std/json.olang; goldens updated.
+
+
+## 2026-12-21: std/tls on macOS through Secure Transport, and `link "NAME.framework"` (B12g, X9; a release blocker)
+std/tls was OpenSSL's on every target but Windows, and macOS ships no OpenSSL headers, so no program importing std/tls
+or std/https built for aarch64-macos (Votum's front end among them). macOS's own TLS is Network.framework's, whose API
+is blocks and dispatch queues - no olang form (X18 refuses block types) - or Secure Transport's (Security.framework),
+deprecated by Apple since macOS 10.15 but present and plain C: a context, two I/O callbacks (X13 export fns over the
+socket), SSLHandshake/SSLRead/SSLWrite. Secure Transport was chosen; it speaks TLS 1.2 (no 1.3), which every server
+std/tls is for still accepts, and the minimum is set to 1.2. The checks are not left to it: the handshake stops when the
+server's certificate has come (kSSLSessionOptionBreakOnServerAuth) and std/tls checks it as Schannel's block does -
+SecTrust under the SSL policy for "host" (`SecPolicyCreateSSL(true, host)`: chain, dates, usage, the name), with "ca"'s
+certificates as the only anchors when it is named (`SecTrustSetAnchorCertificatesOnly`), the pin compared to the
+leaf's DER SHA-256 instead, nothing for DialToLearn; a handshake that finishes without that stop (no certificate came)
+fails. A stalled handshake ends with Handshake, as OpenSSL's does. `anchorsIn` and the base64/sha256/string.h imports
+moved to a block shared by Windows and macOS. Frameworks needed a link form: `link "Security.framework"` (a library's
+name ending in `.framework`) is passed to the link as one argument, `-Wl,-framework,Security`, and `interpret` loads
+`/System/Library/Frameworks/NAME.framework/NAME`; clang refuses an absolute path to a framework's `.tbd` that does not
+exist off the SDK, and lld does not re-root it, so a file path was no answer. Zig's SDK copy has no frameworks: the
+CI adds stubs naming the functions std/tls calls (`.github/macos/frameworks/`). std/tls and std/https leave
+MACOS_SKIP; their tests on the Mac start the test server under perl's alarm (macOS has no timeout(1)).

@@ -1463,7 +1463,8 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   std/runtime/macos.ll's shims translate glibc's numbers and layouts - sigaction, sigaltstack, sysconf, mmap, madvise,
   rlimit, errno - and sign a lock still all zero bytes before libSystem's call, by renaming those calls in every
   object, target.MacosRenames); bindgen strips Darwin's leading `_` and refuses block types. std: os (unlinked temp file
-  for memfd, `_NSGetExecutablePath`, napping waits), net (BSD numbers and sockaddr). Not yet: tls/https, ffi,
+  for memfd, `_NSGetExecutablePath`, napping waits), net (BSD numbers and sockaddr). tls (Secure Transport, its certificates checked by SecTrust under the SSL policy, frameworks
+  linked by `link "NAME.framework"`, X9; 2026-12-21). Not yet: ffi,
   `-library`, profile, race. Tested by building the cross tests on Linux and running them on GitHub's M1 (docs/macos.md).
 - **Windows (B12f, 2026-11-24):** `-target x86_64-windows` (`x86_64-w64-windows-gnu`), `TargetOs` `"windows"`, x86-64
   alone. Built by the build's own clang with mingw-w64's headers and import libraries, linked by lld, static but for the
