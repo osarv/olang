@@ -655,6 +655,14 @@
 | status 0
 | ok - the null test is '== null' and '!= null', never Eq, at run time and while compiling
 | ok - a test that holds narrows: after an assert, a leaving if, inside and/or, through a loop
+=== test tests/o8fcaughtstore.olang
+| status 0
+| ok - a failed assignment leaves the old value
+=== test tests/o8freturncopy.olang
+| status 0
+| ok - a value handed back by a copy is let go whole: what its Map holds is not taken for storage of its own
+| ok - as is a parameter grown and handed back
+| ok - and one in an enum
 === test tests/osdisk.olang
 | status 0
 | ok - a lock is one File's until it is let go of, in this program and in others

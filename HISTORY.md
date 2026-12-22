@@ -45135,6 +45135,31 @@ SPEC forbade most of it, and the checker looked only at parameters, functions, g
   with "slice bounds out of range", or, for a second head on one connection, could miss its end. What was looked at is now
   counted from `at`. The test drips three chunked answers over one connection at every read size.
 
+- **O8f: a value its return copies was let go as if made for its places (2026-12-22, found by oagent's core/devices tests).**
+  A function handing back a local by value copies it where the result goes when the local was not built there, or when
+  something is still to run on the way out - deferred code, a join, or a by-value holder's drop, which any local holding an
+  `os.File` has (lowering's `retArrays`). The copy is made through the type's Copy helper: an owner place in it (a Map entry's
+  value, `Map<String, Kept>` with text in `Kept`) is copied into the result's scope, in no region. Early freeing did not know of
+  that copy: `copiedRet` only named it in the -memory report, so the place was decided sole, and a let-go of the value read the
+  word before the entry's text as the region it is in. In memory used for the first time that word is 0 and nothing happened;
+  in memory used before it was whatever lay there, and the program ended by a signal. The walk now judges the copy as it does
+  every other value made with no store into its places (`walker.returnCopy`, `untracked`): the owners it holds keep. Several
+  results are judged each for itself; a PartsOnly value alone is not, its parts being built for their places (gap 19).
+  `tests/o8freturncopy.olang` ends by a signal without the fix.
+
+- **A store under a `try` with a `catch` made the first value dead (O8f's dead first value, 2026-12-22, found by oagent's core/door
+  tests).** `f := Frame(0)` and then `try f = read(x) catch { }`: the value a `:=` made from a call and a later store replaces, with
+  nothing reading it in between, is not made at all (`check.deadLet`, the store becomes the declaration). Under a try with catch clauses
+  the store may not happen, and the first value is what the local then holds; it was dropped, so the local was read unset and the program
+  ended by a signal. Inside such a store (`Checker.caughtStores`) nothing is dead. `tests/o8fcaughtstore.olang` fails without it.
+- **A returned array widened from a fixed length (T7c) was judged as copied (2026-12-22).** The return copy's rule above named places
+  that a widening builds where the result goes, and `-check` then reported keeps that were none: `free.widens` leaves them out.
+- checks.olang's aarch64 C-ABI case called the compiler without `run`, the form that went away; it never ran the program.
+
+- **std/os refuses a path that holds a zero byte (2026-12-22, found while building Eldprov's folder promises).** Every path went
+  to C as `$path + "\0"`, and C stops at the first zero: `WriteFile("/srv/app\0/x", ...)` emptied and wrote `/srv/app`. Each
+  function of std/os that takes a path now fails with `Failed` first (`noZero`); `Exists` and `IsDir` answer false.
+
 ## 2026-12-22: a task calling through a function value stopped every early freeing (O8d1, O18c)
 Found in the Odysx app's memory test: one background worker calling a hook made the whole program keep what it let go of, since such a call "may let go of anything". It cannot: freeing is decided over the whole program, and an olang function value is made only by an expression of the program (C's function pointers are another type, X13a). So the call is one of the functions made values whose type may be held as the value's (T22). Types are compared without permissions, errors and promises, which only admits more. Those functions' let-gos are the call's; a task runs them; what they captured is reached through a global holding one; one that calls through a value of its own brings in that value's type's functions. The set grows while the fixed point runs, so a body that asked about a type is walked again when a function of it is met. Tried to break it with some 25 programs - a hook in a global, a field's default, a list, a tuple of calls, a generic, a method, an adapter, a lambda calling what it captured, a value handed a value, one spawned, one with more errors or permissions than its holder's - each keeps the place in use and is clean under -sanitize (checks' o8dvalue*). Kept as before: a task calling through an `any` or a C function pointer.
 

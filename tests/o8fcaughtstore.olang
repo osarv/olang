@@ -1,0 +1,50 @@
+# O8f: the first value of a ":=" local whose later assignment stands under a try with a catch clause is kept when the
+# call fails (both the local declared with no value and the second local of the name would lose it)
+
+type E error { Bad }
+type F struct(Is I64) { 
+    Is
+    Who String = ""
+}
+fn F.Read(text String&) F ? E {
+    if text.Len() < 3: error E.Bad
+    f := F(1)
+    f.Who = String(text)
+    return f
+}
+fn num(text String&) I64 ? E {
+    if text.Len() < 3: error E.Bad
+    return text.Len()
+}
+fn txt(text String&) String ? E {
+    if text.Len() < 3: error E.Bad
+    return text + "!"
+}
+fn one(t String&) String {
+    f := F(7)
+    try f = F.Read(t) catch { }
+    return $f.Is + f.Who
+}
+fn two(t String&) I64 {
+    n := 7
+    try n = num(t) catch { }
+    return n
+}
+fn three(t String&) String {
+    s := "seven " + t
+    try s = txt(t) catch { }
+    return s
+}
+fn four(t String&) String {
+    s := "seven " + t
+    n := s.Len()
+    try s = txt(t) catch { }
+    return s + $n
+}
+test "a failed assignment leaves the old value" {
+    all := Vec<String>()
+    out := ""
+    for t in Array<String>["ab", "abc"]: all.Push(t)
+    for t in all: out += one(t) + " " + $two(t) + " " + three(t) + " " + four(t) + "\n"
+    assert out == "7 7 seven ab seven ab8\n1abc 3 abc! abc!9\n"
+}

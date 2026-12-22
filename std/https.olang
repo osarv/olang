@@ -20,9 +20,19 @@ import "time"
 import "tls"
 import "url"
 
-# a TLS connection whose Read and Write fail with http1's Error, as http1.Response.Exchange takes
-type secure unique struct(conn tls.Conn) {
+# a TLS connection whose Read and Write fail with http1's Error, as http1.Response.Exchange takes; past "until" (time.Now's,
+# 0: never) both fail with Timeout, and no wait is longer than what is left
+type secure unique struct(conn tls.Conn, timeout time.Duration, until I64) {
     conn
+    timeout
+    until
+}
+
+fn (s mut secure&) wait() ? http1.Error {
+    if s.until == 0: return
+    left := s.until - time.Now()
+    if left <= 0: error http1.Error.Timeout
+    s.conn.SetTimeout(time.Duration(left) if I64(s.timeout) == 0 or left < I64(s.timeout) else s.timeout)
 }
 
 fn mapTls(e tls.Error) ? http1.Error {
@@ -34,6 +44,7 @@ fn mapTls(e tls.Error) ? http1.Error {
 }
 
 fn (s mut secure&) Read(buf mut Array<U8>&) Array<U8>& ? http1.Error {
+    try s.wait()
     return try s.conn.Read(buf) catch tls.Error e {
         try mapTls(e)
         unreachable
@@ -41,20 +52,23 @@ fn (s mut secure&) Read(buf mut Array<U8>&) Array<U8>& ? http1.Error {
 }
 
 fn (s mut secure&) Write(data Array<U8>&) ? http1.Error {
+    try s.wait()
     try s.conn.Write(data) catch tls.Error e { try mapTls(e) }
 }
 
-# one request, req, to u - over TLS for https, as http1 makes it for http - no redirect followed
-fn Once(u url.Url&, req http1.Request&, timeout time.Duration, maxBody I64, ca String&) http1.Response ? http1.Error, url.Error, net.Error, tls.Error {
+# one request, req, to u - over TLS for https, as http1 makes it for http - no redirect followed. Each wait lasts "timeout" at
+# most; "total" (0: no limit; https alone) limits sending the request and reading the answer together, so a server that
+# sends a byte now and then cannot hold the caller
+fn Once(u url.Url&, req http1.Request&, timeout time.Duration, maxBody I64, ca String&, total time.Duration = time.Duration(0)) http1.Response ? http1.Error, url.Error, net.Error, tls.Error {
     if u.Scheme == "http": return try http1.Response.Once(u, req, timeout, maxBody)
     if u.Scheme != "https": error http1.Error.Scheme(u.Scheme)
-    s := secure(try tls.Conn.Dial(u.Host, try u.PortNumber(), ca = ca))
+    s := secure(try tls.Conn.Dial(u.Host, try u.PortNumber(), ca = ca, timeout = timeout), timeout, time.Now() + I64(total) if I64(total) > 0 else 0)
     s.conn.SetTimeout(timeout)
     return try http1.Response.Exchange(s, req, maxBody = maxBody)
 }
 
 # the response to a request of "method" to the http or https URL "target", with the fields and body given; redirects
-# followed up to "redirects" times (http1.Error.Redirects past it), each read and write waiting at most "timeout"; the
+# followed up to "redirects" times (http1.Error.Redirects past it), connecting and each read and write waiting at most "timeout"; the
 # server's certificate checked against the system's trusted ones, or the PEM file "ca" where one is named
 fn Send(method String&, target String&, headers Array<http1.Header>&, body Array<U8>&, timeout time.Duration = time.Duration.Seconds(30), redirects I64 = 10, maxBody I64 = http1.MaxBody, ca String& = "") http1.Response ? http1.Error, url.Error, net.Error, tls.Error {
     u := try url.Url.Parse(target)
@@ -104,6 +118,33 @@ test "plain http goes through http1, https dials TLS, other schemes are refused"
         gone = k.Addr()!
     }
     try Get("https://127.0.0.1:" + $gone.Port + "/") catch net.Error.Refused { } catch { unreachable }
+}
+
+# a server that sends a byte now and then keeps every single wait short; the limit over the whole answer ends it
+if TargetOs == "linux" {
+    import "os"
+
+    test "a server that answers a byte at a time is given up after the total limit" {
+        dir :~ os.MkTemp("build", "https")!
+        defer: os.RemoveAll(dir)!
+        port := U16(0)
+        {
+            l := net.Listener.Listen(net.Addr(net.IP.Loopback4(), 0))!
+            port = l.Addr()!.Port
+        }
+        pem := " -keyout " + dir + "/k.pem -out " + dir + "/c.pem 2>/dev/null"
+        assert os.Run("openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost -addext subjectAltName=DNS:localhost" + pem) == 0
+        slow := "(printf 'HTTP/1.1 200 OK\\r\\nX: '; for i in $(seq 100); do printf a; sleep 0.1; done)"
+        server := "timeout 20 openssl s_server -quiet -naccept 1 -accept " + $port + " -cert " + dir + "/c.pem -key " + dir + "/k.pem"
+        assert os.Run(slow + " | " + server + " >/dev/null 2>&1 &") == 0
+        time.Sleep(time.Duration.Millis(500))
+        u := url.Url.Parse("https://localhost:" + $port + "/")!
+        req := http1.Request.To("GET", u, Array<http1.Header>(0), Array<U8>(0))
+        began := time.Now()
+        slowly := false
+        try Once(u, req, time.Duration.Seconds(2), http1.MaxBody, dir + "/c.pem", total = time.Duration.Seconds(1)) catch http1.Error.Timeout { slowly = true } catch { }
+        assert slowly and time.Since(began) < 3000000000
+    }
 }
 
 }

@@ -606,11 +606,11 @@ fn Redirected(r Response&, at url.Url&, req mut Request&) url.Url ? Error.Head, 
     return next
 }
 
-# one request, req, over a new TCP connection to the http URL u - no redirect followed - each read and write waiting
-# at most timeout
+# one request, req, over a new TCP connection to the http URL u - no redirect followed - connecting and each read and
+# write waiting at most timeout
 fn Response.Once(u url.Url&, req Request&, timeout time.Duration, maxBody I64 = MaxBody) Response ? Error, url.Error, net.Error {
     if u.Scheme != "http": error Error.Scheme(u.Scheme)
-    p := plain(try net.Conn.Dial(try net.Addr.Resolve(try Dialed(u))))
+    p := plain(try net.Conn.Dial(try net.Addr.Resolve(try Dialed(u)), timeout = timeout))
     p.conn.SetTimeout(timeout)
     return try Response.Exchange(p, req, maxBody = maxBody)
 }

@@ -264,6 +264,7 @@ type Checker struct(P mut generic.Program&, Tests Bool) {
     exprs Vec<typed.Expr&>                # nodes being gathered into lists, nested lists on top
     stmts Vec<typed.Stmt&>
     callLets Map<pair.Pair<I64, I64>, pair.Pair<I64, I64>>   # (body, local): a ":=" of a call's value - its index in stmts, its block (deadLet)
+    caughtStores I64 = 0       # inside so many stores under a try with catch clauses, which may leave the target as it was (deadLet)
     atRecs Vec<atRec>                     # each x[i] read through At as a place: what writing back through it needs
     laneNodes Vec<laneNode>               # E39: the lane operations not built yet, a placeholder naming each
     laneAccept Bool = false                # E39: the expression checked next may be left as lanes for its taker
@@ -18558,7 +18559,10 @@ fn (c mut Checker&) tryStore(sp source.Span, st ast.Stmt&, clauses Array<ast.Cat
     before := fr.Fallible
     asks := c.ContractAsks.Len()
     fr.Tries++
+    caught := 1 if clauses.Len() > 0 else 0
+    c.caughtStores += caught
     c.stmt(st)
+    c.caughtStores -= caught
     fr.Tries--
     covered := fr.Fallible != before
     fr.Fallible = before
@@ -20075,6 +20079,8 @@ fn (c mut Checker&) deadLet(s typed.Stmt&) typed.Stmt& {
             key := pair.Pair(c.fr().Body, l)
             at := try c.callLets.Get(key) catch default pair.Pair<I64, I64>(-1, -1)
             c.callLets.Remove(key)
+            # (`try r = build(i) catch { }` keeps the first value where build fails, so nothing of it is dead)
+            if c.caughtStores > 0: return s
             if at.First < 0 or at.Second != c.fr().Block: return s
             # (an earlier change of this block's moved its later statements on by one)
             for i in range at.First, c.stmts.Len() {

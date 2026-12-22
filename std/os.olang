@@ -1,7 +1,8 @@
 # Os - the program's command line and environment, running programs (Run through a shell, Exec without one), and files
 # and directories. Ordinary olang over the C library's headers imported (§11 X17), like std/io, and the runtime's
 # functions (X6) where C would hand back a pointer, a structure or errno. A path is
-# text; the C library wants it NUL-terminated, so each call here passes $path + "\0".
+# text; the C library wants it NUL-terminated, so each call here passes $path + "\0", and refuses a path holding a zero
+# byte (noZero), which would name another file: C reads "a\0b" as "a".
 
 import "io"
 import "cancel"
@@ -87,6 +88,11 @@ type Error error {
     NotEmpty(path String)
     Locked(path String)
     Failed(path String)
+}
+
+# fails with Failed when "path" holds a zero byte: the C library would stop reading there and take another file
+fn noZero(path String&) ? Error {
+    for c in path { if c == '\0': error Error.Failed(path) }
 }
 
 # fails with the Error naming "code" - what __olang_err() said, asked right after the call that failed, before
@@ -728,6 +734,7 @@ type File unique struct(fd I32) {
 
 # the file at "path", to write: created or emptied - 0666 less the process's umask, as C's creat gives it
 fn File.Create(path String&) File ? Error {
+    try noZero(path)
     fd := fcntl.creat($path + "\0", 0x1B6) if TargetOs != "windows" else fcntl.open($path + "\0", 0x8301, 0x180) # B12f: O_WRONLY | O_CREAT | O_TRUNC | O_BINARY
     try check(fd, path)
     return File(fd)
@@ -740,6 +747,7 @@ newFlags I32 = 0x8501 if TargetOs == "windows" else 0xA01 if TargetOs == "macos"
 # anything is at "path" already - a link included, which is not followed - so a secret written there cannot land in
 # a file someone else put in its place
 fn File.CreateNew(path String&) File ? Error {
+    try noZero(path)
     fd := fcntl.open($path + "\0", newFlags, 0x180)
     try check(fd, path)
     return File(fd)
@@ -751,6 +759,7 @@ appendFlags I32 = 0x8109 if TargetOs == "windows" else 0x209 if TargetOs == "mac
 # the file at "path", to write at its end: created when it is not there, kept as it is when it is (O_WRONLY | O_CREAT |
 # O_APPEND, 0666 less the umask) - every write lands after what the file held, whoever else appends too
 fn File.Append(path String&) File ? Error {
+    try noZero(path)
     fd := fcntl.open($path + "\0", appendFlags, 0x1B6 if TargetOs != "windows" else 0x180)
     try check(fd, path)
     return File(fd)
@@ -758,6 +767,7 @@ fn File.Append(path String&) File ? Error {
 
 # the file at "path", to read
 fn File.Open(path String&) File ? Error {
+    try noZero(path)
     fd := fcntl.open($path + "\0", 0x8000 if TargetOs == "windows" else 0)
     try check(fd, path)
     return File(fd)
@@ -880,6 +890,7 @@ fn FileInfo.fromStat(out Array<I64>&) FileInfo {
 
 # what is at "path", following a symbolic link to what it names
 fn FileInfo.Stat(path String&) FileInfo ? Error {
+    try noZero(path)
     out := Array<I64>(8)
     try check(__olang_stat($path + "\0", out), path)
     return FileInfo.fromStat(out)
@@ -889,6 +900,7 @@ fn FileInfo.Stat(path String&) FileInfo ? Error {
 # name), not followed - and so a link to an unreachable place is found where Stat fails. Windows has no such call: there
 # Lstat is Stat
 fn FileInfo.Lstat(path String&) FileInfo ? Error {
+    try noZero(path)
     out := Array<I64>(8)
     try check(__olang_lstat($path + "\0", out), path)
     return FileInfo.fromStat(out)
@@ -919,24 +931,28 @@ fn GroupName(id I64) String ? Error { return try nameOf(1, id) }
 
 # whether anything is at "path" - a symbolic link counts only when what it names is there
 fn Exists(path String&) Bool {
+    try noZero(path) catch { return false }
     out := Array<I64>(8)
     return __olang_stat($path + "\0", out) == 0
 }
 
 # whether "path" names a directory, directly or through a symbolic link
 fn IsDir(path String&) Bool {
+    try noZero(path) catch { return false }
     out := Array<I64>(8)
     return __olang_stat($path + "\0", out) == 0 and out[0] == 2
 }
 
 # makes the directory "path" - 0777 less the process's umask - whose parent must be there already
 fn MkDir(path String&) ? Error {
+    try noZero(path)
     try check(mkdir($path + "\0"), path)
 }
 
 # makes the directory "path" and every one above it that is missing; a directory already there is left as it is, and
 # anything else in the way fails with NotDir
 fn MkDirAll(path String&) ? Error {
+    try noZero(path)
     if IsDir(path): return
     for i in range 1, path.Len() + 1 {
         if i < path.Len() and path[i] != '/': continue
@@ -971,6 +987,7 @@ fn remove(p String&) I32 {
 
 # removes the file, the symbolic link or the empty directory at "path"
 fn Remove(path String&) ? Error {
+    try noZero(path)
     try check(remove($path + "\0"), path)
 }
 
@@ -980,6 +997,7 @@ fn Remove(path String&) ? Error {
 # before anything is removed: it names a directory through itself, or its parent. Anything that cannot be removed
 # fails with the Error naming why, what was removed before it staying removed
 fn RemoveAll(path String&) ? Error {
+    try noZero(path)
     e := path.Len()
     for e > 1 and path[e - 1] == '/' { e -= 1 }      # "a/b/" names b
     s := e
@@ -1006,6 +1024,8 @@ fn removeTree(path String&) ? Error {
 # "prefix" followed by six characters chosen to make the name unused. Only this user may read, write or enter it
 # (mode 0700). Removing it once done is the caller's - RemoveAll
 fn MkTemp(dir String& = "", prefix String& = "") String& ? Error {
+    try noZero(dir)
+    try noZero(prefix)
     if prefix.Contains("/") { error Error.Failed(prefix) }   # a name, never a path below "dir"
     base := tempDir(dir)
     sep :~ "" if base.EndsWith("/") else "/"
@@ -1029,6 +1049,8 @@ fn tempDir(dir String&) String {
 
 # moves what is at "from" to "to", in one step, replacing a file already at "to"
 fn Rename(from String&, to String&) ? Error {
+    try noZero(from)
+    try noZero(to)
     if TargetOs == "windows" {
         try check(__olang_win_rename($from + "\0", $to + "\0"), from)   # B12f: msvcrt's will not replace a file
     } else {
@@ -1039,6 +1061,8 @@ fn Rename(from String&, to String&) ? Error {
 # a second name, "to", for the file at "from" - a hard link: one file under two names, on one file system. Fails with
 # EXISTS where "to" is taken
 fn Link(from String&, to String&) ? Error {
+    try noZero(from)
+    try noZero(to)
     if TargetOs == "windows" {
         try check(__olang_win_link($from + "\0", $to + "\0"), from)
     } else {
@@ -1051,6 +1075,7 @@ fn ReadLink(path String&) String& ? Error {
     if TargetOs == "windows" {
         error Error.Failed(path)                        # B12f: not read on Windows yet
     } else {
+        try noZero(path)
         p := $path + "\0"
         cap I64 = 256
         buf mut Array<U8>& = Array<U8>(cap)
@@ -1067,6 +1092,7 @@ fn ReadLink(path String&) String& ? Error {
 
 # "path" made absolute, with every symbolic link, "." and ".." resolved - what it really names, which must exist
 fn RealPath(path String&) String& ? Error {
+    try noZero(path)
     p := $path + "\0"
     got := try copyOut(fn(buf mut Array<U8>&) I64 { return __olang_realpath(p, buf, buf.Len()) }, path)
     # B12f: Windows' _fullpath writes "\", olang's paths are written with "/" (which Windows takes too), so a path made
@@ -1082,6 +1108,7 @@ fn Cwd() String& ? Error {
 
 # the names in the directory "path", in byte order, without "." and ".."
 fn ReadDir(path String&) Array<String&>& ? Error {
+    try noZero(path)
     p := $path + "\0"
     all String& = try copyOut(fn(buf mut Array<U8>&) I64 { return __olang_dir(p, buf, buf.Len()) }, path)
     if all.Len() == 0: return Array<String&>(0)
@@ -1101,6 +1128,30 @@ fn Quote(t String&) String& {
         }
     }
     return $out + $t[start:] + "'"
+}
+
+test "a path holding a zero byte names no file" {
+    dir := try MkTemp()
+    defer { try RemoveAll(dir) catch { } }
+    cut := dir + "/a"
+    bad := cut + "\0/b"
+    refused := 0
+    try WriteFile(bad, "x".Bytes()) catch Error.Failed { refused += 1 }
+    assert not Exists(cut)
+    try WriteFile(cut, "x".Bytes())
+    try File.Append(bad) catch Error.Failed { refused += 1 }
+    try File.CreateNew(bad) catch Error.Failed { refused += 1 }
+    try File.Open(bad) catch Error.Failed { refused += 1 }
+    try FileInfo.Stat(bad) catch Error.Failed { refused += 1 }
+    try Remove(bad) catch Error.Failed { refused += 1 }
+    try RemoveAll(bad) catch Error.Failed { refused += 1 }
+    try Rename(bad, dir + "/c") catch Error.Failed { refused += 1 }
+    try Rename(cut, dir + "/c\0d") catch Error.Failed { refused += 1 }
+    try MkDir(dir + "/m\0n") catch Error.Failed { refused += 1 }
+    try MkDirAll(dir + "/m\0n") catch Error.Failed { refused += 1 }
+    try ReadDir(dir + "\0x") catch Error.Failed { refused += 1 }
+    assert refused == 12
+    assert Exists(cut) and not Exists(bad) and not IsDir(dir + "\0x") and not Exists(dir + "/m")
 }
 
 test "SetEnv sets what Env reads, and a program started later sees it" {

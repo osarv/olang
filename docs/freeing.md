@@ -1572,6 +1572,12 @@ is no slot (building every copy's text in slots would lift it, at a slot allocat
   of its 1056 places at once (master's compiler on the same source: 560 of 1022 - 34 more owner text locals counted, 25
   of them keeping, now named); warm peak 2608 MB both (child maximum resident set, second run); fix.olang:181's turn
   row gone (explain.olang:821, fix.olang:334 and lower.olang:393 remain, waste).
+- 2026-12-22: the copy a return makes of a value that is not PartsOnly (lower's `retArrays`, through the Copy helper) is a value
+  made with no store into its places: the owners it holds keep (`walker.returnCopy`, RCopied). Before, they were decided sole
+  and a let-go read the word before their text as a region's (HISTORY, "a value its return copies"). To free them too, the
+  copy would build each owner in a region of its own, as `partsCopied` does for a PartsOnly value's parts.
+- 2026-12-22: a local's first value is dead only where the store after it surely happens: under a `try` with catch clauses it stays
+  (`Checker.caughtStores`, HISTORY "A store under a `try` with a `catch`").
 - 2026-12-22 (wt-taskmem): **a task calling through a function value** no longer keeps every place. A value not followed is
   one of the functions of its type the program makes values of (`free.made`, noted at each `Expr.Fn` the walk meets;
   `fits` is T22 without permissions, errors and promises, so it only ever admits more), so a call through it lets go of
