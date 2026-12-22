@@ -1115,6 +1115,10 @@ fn landing(r mut report&) ? Failed {
                  "handles -d", dir)
     try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" handles.olang > i.txt 2>&1") == 0, "handles -i", dir)
     try r.expect(sh(dir, "cmp -s handles.want b.txt && cmp -s b.txt d.txt && cmp -s b.txt i.txt") == 0, "handles output", dir)
+    #O23a, O29: a value built for a place reached through a field of a parameter, one view deep and two, is built where
+    #that place lives - never in the block of the function putting it there (read back garbled, -sanitize stopping it)
+    try late(r, dir, "viafield", "500", "4500 0 one level, turn 499, one level, turn 499\nthe last, turn 499, the last, turn 499\n")
+    try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=50 viafield.olang > out.txt 2>&1") == 0 and outOf(dir).StartsWith("450 0 "), "viafield interpreted", dir)
 }
 
 # M22a: a std module and a local file with the same base name are two modules - but one module may not
@@ -2848,6 +2852,11 @@ fn typereview(r mut report&) ? Failed {
     try oneError(r, dir, "privword", "error[M6a]: error word")
     try oneError(r, dir, "privmethod", "error[M6]: method")
     try oneError(r, dir, "privtype", "error[M6]: type")
+    # M19: a public method named through its module, called or as a value ("does not lower an unknown type" once)
+    try oneError(r, dir, "methodcalled", "error[M22]: unknown function 'Look' - it is a method of its first argument")
+    try r.expect(outOf(dir).Contains("help: write 'r.Look(2)'"), "methodcalled: the call to write", dir)
+    try oneError(r, dir, "methodnamed", "error[M9]: module lib declares no function 'Look' - it is a method")
+    try oneError(r, dir, "methodprivate", "error[M22]: unknown function 'peek' - it is a method of its first argument")
     try oneError(r, dir, "privfn", "error[M6]: 'helper' is private to its module")
     try oneError(r, dir, "privglobal", "error[M6]: 'count' is private to its module")
     try oneError(r, dir, "privmember", "error[M6a]: member 'inner' of Box is private to its module")

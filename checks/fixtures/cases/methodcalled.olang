@@ -1,0 +1,6 @@
+# M19: a method named through its module, as a function of it would be: said, with the call to write
+import "lib"
+fn main() ? {
+  r := lib.Rec(1)
+  assert lib.Look(r, 2) == 3
+}
