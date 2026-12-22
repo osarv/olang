@@ -1420,6 +1420,9 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   asked for twins is never recorded (judged in every build); a module record naming a twin keeps a `twin SYMBOL HASH`
   line, the hash of the twin's key in stable body names, and is taken only where this program's twin of that symbol has
   it (review B2, 2026-11-10).
+  **What C gives a build is in its keys by content (2026-12-22)**: a header an imported one includes, the runtime's
+  files, a library named by path; a library found by `-lNAME` by size and time, from the linker's own list of what it
+  read (Linux, Android; elsewhere it is not followed). checks' `cinputs`.
   Effects are not kept (found on demand, ~20 ms on the compiler); early freeing is judged afresh (W3b's next step).
   `olang lsp` and `olang mcp` keep and take the same front and scope records as `olang test` in their directory. **At a precompiled module's boundary the defining module decides (B3i)**: its decisions from its own
   code, a store of the program's widening its field refused at that store. Compiling the program as one unit:
@@ -1646,7 +1649,8 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
 - **PutLn (the user's call 2026-11-16: "PutLine should probably be called PutLn"):** the output verbs end in `Ln` as
   Println/Scanln do - `io.PutLn`, `io.PutErrLn`, `Writer.PutLn`; the nouns stay (`Reader.Line`, `io.Lines`).
   tools/putln_rename.
-- **Libraries:** `std/os`, `std/json` (immutable recursive enum tree), `std/http` (over curl), `std/csv`, `std/stats`, `std/plot` (SVG charts, 2026-11-14: line, scatter, histogram, heatmap on a `Plot` value built by calls, `Svg()`/`Save`, `Display()` for notebooks; errors `plot.Error`),
+- **Libraries:** `std/os` (`f.Sync()`, `os.SyncDir(path)` put a file and a folder's names on the disk, `File.Lock(path)` one
+  holder at a time until closed, failing `Locked`, `os.FreeSpace(path)`; 2026-12-22), `std/json` (immutable recursive enum tree), `std/http` (over curl), `std/csv`, `std/stats`, `std/plot` (SVG charts, 2026-11-14: line, scatter, histogram, heatmap on a `Plot` value built by calls, `Svg()`/`Save`, `Display()` for notebooks; errors `plot.Error`),
   `std/rand`, `std/time` (`time.LocalOffset(wall)` seconds east of UTC with daylight saving, through localtime and strftime `%z`; `time.Date.Local(wall)`), `std/filepath`, `std/cancel`, `std/chan`, `std/ffi` (libffi), `std/jni` (calls into Java: one runtime function per JNI entry, `__olang_jni_NAME`, the env kept per thread by the runtime and never by the program, arrays the only memory crossing; 2026-12-13, so a checker reads each call by name), `std/sync` (`Mutex<T>` reached
   only in `m.With(fn(v mut T&) { })`, `RWLock`, `Once`), `std/net` (blocking TCP, UDP and unix domain sockets: `Listener.ListenUnix(path)` makes the file 0600, replaces a stale socket file, never a plain file; `Conn.DialUnix(path)`; `RemoveUnix(path)`; Linux and macOS, Failed on Windows; no network port), `std/set`, `std/deque`, `std/pool` (a slotmap of generational handles: `Add`, `try p.Get(h)`/`Ref`/`RefMut`/`Remove` failing with `pool.Error.Stale`; the user 2026-11-08),
   `std/heap`, `std/utf8`, `std/base64`, `std/hex`, `std/sha256`, `std/crc32`, `std/flags`, `std/regex` (RE2's syntax,
@@ -1663,7 +1667,8 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   `Uniforms`, `Choice`, `Choices`, `Sample` (`rand.Error.Empty`/`TooFew`). Tensors stay oann's.
 - **`extern fn` and C interop (X1-X16; v2 the user's design 2026-10-24).** Across the boundary: Bool, numeric
   primitives, arrays of them, **extern types** (`extern type Db`, held as `Db&`/`Db?&`, X10), plain-data structs by
-  reference and by value (X11). `link "name"` only on an extern block or a C import (X9). **Callbacks are `export
+  reference and by value (X11). An address crosses as a `U64`/`I64` too (X3): `compiler/clib.olang` lists the C functions
+  LLVM knows and which of their places are pointers, so the call is declared with `ptr` there. `link "name"` only on an extern block or a C import (X9). **Callbacks are `export
   fn`s only** (X13). **C function pointers** (X13a, 2026-11-23): `extern fn&(...)`/`extern fn?&(...)` - one word, no
   olang function value - in plain structs (callback tables), as extern parameters and results; made only of an export
   fn named, `null` an `extern fn?&`'s zero value; called as a function value is (`p!(x)`), a call of C taken at its

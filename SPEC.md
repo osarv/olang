@@ -1007,7 +1007,8 @@ representation available to a program: it supports only equality (`==`/`!=`) and
 constants beside the cases may be declared (T17e), which changes none of this.
 
 Cases follow the listing rule (L18a), as every list does: on one line they are separated by `,` (`enum { North, South
-}`), on different lines by the line break, and two on one line with nothing between them are a compile-time error.
+}`), on different lines by the line break, and two on one line with nothing between them are a compile-time error. Two
+cases of one name are a compile-time error.
 
 An enum may declare type parameters, its payloads then written over them (§12.3 G6b).
 
@@ -1018,7 +1019,7 @@ enum-body ::= "enum" [ type-ref ] "{" list(case-decl) "}"
 case-decl   ::= IDEN [ "(" param-list ")" | type-ref ] [ "=" expr ]
 ```
 
-(The `type-ref` after `enum` and the `= expr` are T17e's.)
+(The `type-ref` after `enum` and the `= expr` are T17e's.) The names of one payload are distinct.
 
 `Round Circle` carries one value of the type `Circle`, which is the payload: it is built as `Shape.Round(c)`, bound
 whole by `case Shape.Round(c)`, given whole by `s as Shape.Round`, and where a test narrows a local to that case (S8d)
@@ -5936,7 +5937,7 @@ position after one by name, and a name the case's payload has no field of (the n
 errors. A case carrying one whole type (T17a, `Round Circle`) has one position and no field names: its value is
 matched by a pattern of that type in the position - `case Shape.Round(Circle(r))` (S13i). A position, or what an item
 by name matches, is one of:
-- a **name**: a fresh local bound to a copy of that field, visible to the clause's guard and body only, and
+- a **name**, bound once in one alternative: a fresh local bound to a copy of that field, visible to the clause's guard and body only, and
   assignable as any local is (D11) - an identifier there is always a binding, never a value read, so the form never
   means "compare against a variable". Its storage is the clause's, as a local of the clause body is - unless a borrow of it
   is kept past the clause: then the copy is made where it is kept, a new one each time it binds (O28). A field of a unique type (T13b), never copied, is bound as a reference to it where the payload
@@ -8419,7 +8420,8 @@ zero value when no initializer is written, and D14's building of an array. A fie
 assembled into the constructed value — and in nothing else.
 A **bare pun** (C4) declares no local of its own: the same-named parameter it binds already carries
 that name and that value. A field name may therefore not collide with a parameter name (except as a
-bare pun, where matching one is the whole point) or with an earlier field's name.
+bare pun, where matching one is the whole point) or with an earlier field's name, a pun's included: that is a
+compile-time error at the later field, naming the earlier.
 
 **C2c.** A constructor's scope variables (§8 O3) are implicit: one per reference parameter (O4b), and the
 **instance scope** — where the instance lands, which a constructor has as a function has its result scope
@@ -9925,6 +9927,10 @@ there is no sound way to reconstruct a real `{ len, ptr }` value from it — acc
 either fabricating a length (silently unsound) or inventing a real pointer-typed value somewhere in
 the language (exactly what X3's own marshalling exists to avoid).
 
+Where C's own prototype has a pointer, a declaration may take or give the address as a `U64` or `I64` (`fn memcpy(to U64,
+from Array<U8>&, n U64) U64`). The call is C's call all the same: what the function writes at that address, and what it
+reads there, happens in order with the program's own loads and stores.
+
 A `fn&()` parameter (X2) is passed as two pointers: the function value's code, then its environment - what a lambda
 captured, or nothing for a named function - which the code takes as its one argument, as C's own callbacks take a
 context pointer.
@@ -10228,7 +10234,7 @@ what its code declares and every header it includes, and the file's own function
 (X20). The translation of a file is the same in every module importing it and is made once per compilation; an
 implementation keeps it between compilations (this one under `OLANG_CACHE/cimport`, keyed by the file, clang, the
 compiler and the flags; within 256 MiB, the one used longest ago going first, B3i's caps) and makes it again when a
-file it read has changed. Translating a C module needs clang.
+file it read holds something else than it did, whatever the file's time says. Translating a C module needs clang.
 
 **X18 (the translation).** A C module translates the declarations of its translation unit, compiled as the target's
 C compiler compiles them, with `_GNU_SOURCE` defined (glibc's whole interface, as most Linux C programs declare it),
