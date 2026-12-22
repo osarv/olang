@@ -28,13 +28,13 @@ module std/http1
 # ---------------------------------------------------------------- tls
 
 function std/tls.Conn.Fingerprint
-  length of result equals 64 or length of result equals 0 -- documented: 64 hex digits, "" with no certificate
+  guarantees length of result equals 64 or length of result equals 0 -- documented: 64 hex digits, "" with no certificate
 
 function std/tls.Conn.Fd
   never fails -- N6
 
 function std/tls.Conn.Read
-  length of result is at most length of params.buf -- documented: the front of buf
+  guarantees length of result is at most length of params.buf -- documented: the front of buf
 
 function std/tls.Conn.SetTimeout
   never fails -- N6
@@ -87,8 +87,9 @@ function std/http1.Request.Format
 
 function std/http1.Response.Of
   never fails -- N6
-    result.Status equals params.status -- N5
-    result.Body equals params.body -- N5
+  guarantees:
+      result.Status equals params.status -- N5
+      result.Body equals params.body -- N5
 
 function std/http1.Response.ParseHead
   never:
@@ -141,7 +142,7 @@ function std/http1.Chunked
 
 function std/http1.StandardReason
   never fails -- N6
-  params.status equals 200 implies result equals "OK" -- N5
+  guarantees params.status equals 200 implies result equals "OK" -- N5
 
 function std/http1.Dialed
   never:
@@ -150,14 +151,15 @@ function std/http1.Dialed
 
 function std/http1.Redirects
   never fails -- N6
-  result equals true exactly when (params.status equals 301 or params.status equals 302 or params.status equals 303 or params.status equals 307 or params.status equals 308) -- N3
+  guarantees result equals true exactly when (params.status equals 301 or params.status equals 302 or params.status equals 303 or params.status equals 307 or params.status equals 308) -- N3
 
 function std/http1.Redirected
   never:
       uses network -- N2
       reads files -- N2
-    not (result.Host equals params.at.Host) implies (no h in params.req.Headers: h.Name equals "Authorization") -- N4
-    not (result.Host equals params.at.Host) implies (no h in params.req.Headers: h.Name equals "authorization") -- N4: names compare without case
+  guarantees:
+      not (result.Host equals params.at.Host) implies (no h in params.req.Headers: h.Name equals "Authorization") -- N4
+      not (result.Host equals params.at.Host) implies (no h in params.req.Headers: h.Name equals "authorization") -- N4: names compare without case
 
 # ---------------------------------------------------------------- https
 
