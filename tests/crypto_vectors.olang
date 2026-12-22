@@ -1,0 +1,335 @@
+# The published test vectors for std's aes, ccm, kdf, p256 and spake2p, and the refusals and hidden secrets the interface
+# promises. Owned by the spec thread and written from the standards alone, without reading the modules: the code is made to
+# pass it, never the other way round. The vectors are the .txt files in crypto_vectors/ (each names its source).
+
+import "std/aes"
+import "std/ccm"
+import "std/hex"
+import "std/kdf"
+import "std/p256"
+import "std/spake2p"
+
+# the rows of a vector file: the words of each line, "-" for an empty value; '#' lines are comments
+fn rows(file Array<U8>&) Vec<Array<String>> {
+    out := Vec<Array<String>>()
+    for line in String(file).Split("\n") {
+        if line.Len() == 0 or line.StartsWith("#"): continue
+        words := line.Split(" ")
+        row := Array<String>(words.Len())
+        for i in range words.Len(): row[i] = String(words[i])
+        out.Push(row)
+    }
+    return out
+}
+
+fn hx(s String&) Array<U8> { return Array<U8>(0) if s == "-" else hex.Decode(s)! }
+
+fn num(s String&) I64 { return s.ParseInt()! }
+
+fn key(s String&) p256.Key { return p256.Key.Of(hx(s))! }
+
+none Array<U8> = Array<U8>(0)
+
+test "AES-128: FIPS 197 C.1 and B" {
+    assert hex.Encode(aes.Block(hx("000102030405060708090a0b0c0d0e0f"), hx("00112233445566778899aabbccddeeff"))!) == "69c4e0d86a7b0430d8cdb78070b4c55a"
+    assert hex.Encode(aes.Block(hx("2b7e151628aed2a6abf7158809cf4f3c"), hx("3243f6a8885a308d313198a2e0370734"))!) == "3925841d02dc09fbdc118597196a0b32"
+}
+
+test "AES-128 refuses other sizes" {
+    for n in Array<I64>[0, 15, 17, 24, 32] {
+        assert (try aes.Block(Array<U8>(n), Array<U8>(16)) catch default none).Len() == 0
+        assert (try aes.Block(Array<U8>(16), Array<U8>(n)) catch default none).Len() == 0
+    }
+}
+
+test "AES-128-CCM: NIST CAVP and Wycheproof" {
+    n := 0
+    for r in rows(embed "crypto_vectors/ccm.txt") {
+        k := hx(r[1])
+        nonce := hx(r[2])
+        aad := hx(r[3])
+        sealed := hx(r[5])
+        n++
+        if r[0] == "ok" {
+            assert ccm.Seal(k, nonce, aad, hx(r[4]))! == sealed, "seal, row " + $n
+            assert ccm.Open(k, nonce, aad, sealed)! == hx(r[4]), "open, row " + $n
+            continue
+        }
+        forged := false
+        try ccm.Open(k, nonce, aad, sealed) catch ccm.Bad.Forged { forged = true }
+        assert forged, "a forged message opened, row " + $n
+    }
+    assert n == 666
+}
+
+test "CCM: every changed byte, a cut, another nonce or key fails; sizes at the limits" {
+    k := hx("000102030405060708090a0b0c0d0e0f")
+    nonce := hx("101112131415161718191a1b1c")
+    aad := hx("a0a1a2")
+    plain := hx("202122232425262728292a2b2c2d2e2f3031323334")
+    sealed := ccm.Seal(k, nonce, aad, plain)!
+    for i in range sealed.Len() {
+        for bit in range 8 {
+            bad := sealed
+            bad[i] ^= U8(1 << bit)
+            assert (try ccm.Open(k, nonce, aad, bad) catch default none).Len() == 0
+        }
+        assert (try ccm.Open(k, nonce, aad, sealed[0:i]) catch default none).Len() == 0
+    }
+    for i in range 13 {
+        other := nonce
+        other[i] ^= 1
+        assert (try ccm.Open(k, other, aad, sealed) catch default none).Len() == 0
+    }
+    for i in range 16 {
+        other := k
+        other[i] ^= 1
+        assert (try ccm.Open(other, nonce, aad, sealed) catch default none).Len() == 0
+    }
+    assert (try ccm.Open(k, nonce, none, sealed) catch default none).Len() == 0
+    # a wrong length of the caller's own is Size, of the message Forged
+    for n in Array<I64>[0, 7, 12, 14, 16] {
+        size := false
+        try ccm.Seal(k, Array<U8>(n), aad, plain) catch ccm.Bad.Size { size = true }
+        assert size
+    }
+    for n in Array<I64>[0, 1, 15, 65552] {
+        forged := false
+        try ccm.Open(k, nonce, aad, Array<U8>(n)) catch ccm.Bad.Forged { forged = true }
+        assert forged
+    }
+    big := Array<U8>(65535)
+    assert ccm.Open(k, nonce, aad, ccm.Seal(k, nonce, aad, big)!)! == big
+    long := Array<U8>(65279)
+    assert ccm.Open(k, nonce, long, ccm.Seal(k, nonce, long, plain)!)! == plain
+    assert (try ccm.Seal(k, nonce, aad, Array<U8>(65536)) catch default none).Len() == 0
+    assert (try ccm.Seal(k, nonce, Array<U8>(65280), plain) catch default none).Len() == 0
+}
+
+test "HKDF-SHA256: RFC 5869 and Wycheproof" {
+    n := 0
+    for r in rows(embed "crypto_vectors/hkdf.txt") {
+        n++
+        got := try kdf.Hkdf(hx(r[1]), hx(r[2]), hx(r[3]), num(r[4])) catch default none
+        assert got == hx(r[5]), "row " + $n
+    }
+    assert n == 86
+    assert (try kdf.Hkdf(none, none, none, 0) catch default hx("00")).Len() == 1
+}
+
+test "PBKDF2-HMAC-SHA256: RFC 7914 and Wycheproof" {
+    n := 0
+    for r in rows(embed "crypto_vectors/pbkdf2.txt") {
+        n++
+        assert kdf.Pbkdf2(hx(r[0]), hx(r[1]), num(r[2]), num(r[3]))! == hx(r[4]), "row " + $n
+    }
+    assert n == 60
+    assert (try kdf.Pbkdf2(none, none, 0, 32) catch default none).Len() == 0
+}
+
+test "P-256 public keys: NIST CAVP" {
+    for r in rows(embed "crypto_vectors/public.txt"): assert key(r[0]).Public() == hx(r[1])
+}
+
+test "P-256 points: NIST CAVP" {
+    for r in rows(embed "crypto_vectors/points.txt"): assert p256.IsPoint(hx(r[1])) == (r[0] == "ok")
+}
+
+test "P-256 ECDH: NIST CAVP and Wycheproof, off-curve and compressed points refused" {
+    n := 0
+    for r in rows(embed "crypto_vectors/ecdh.txt") {
+        n++
+        k := key(r[1])
+        peer := hx(r[2])
+        if r[0] == "ok" {
+            assert p256.IsPoint(peer) and k.Shared(peer)! == hx(r[3]), "row " + $n
+            continue
+        }
+        refused := false
+        try k.Shared(peer) catch p256.Bad.Point { refused = true }
+        assert refused and not p256.IsPoint(peer), "row " + $n
+        assert (try k.Times(peer) catch default none).Len() == 0
+    }
+    assert n == 380
+}
+
+test "P-256 ECDSA verify: NIST CAVP and Wycheproof" {
+    n := 0
+    for r in rows(embed "crypto_vectors/ecdsa-verify.txt") {
+        n++
+        assert p256.Verify(hx(r[1]), hx(r[2]), hx(r[3])) == (r[0] == "ok"), "row " + $n
+    }
+    assert n == 292
+}
+
+test "P-256 ECDSA sign: RFC 6979 A.2.5, and what it signs verifies" {
+    for r in rows(embed "crypto_vectors/ecdsa-sign.txt"): assert key(r[0]).Sign(hx(r[1])) == hx(r[2])
+    for i in range 20 {
+        b := Array<U8>(32)
+        b[31] = U8(i + 1)
+        k := p256.Key.Of(b)!
+        m := Array<U8>(i)
+        assert p256.Verify(k.Public(), m, k.Sign(m))
+        assert not p256.Verify(k.Public(), hx("ff"), k.Sign(m))
+        # a right signature with a byte after it, or one short
+        long := Array<U8>(65)
+        sig := k.Sign(m)
+        for j in range 64: long[j] = sig[j]
+        assert not p256.Verify(k.Public(), m, long) and not p256.Verify(k.Public(), m, sig[0:63]) and not p256.Verify(k.Public(), m, none)
+    }
+}
+
+Order String = "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551"
+G String = "046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5"
+
+test "P-256 keys: the range's edges, negation, sums" {
+    for bad in Array<String&>["-", "00", Order, "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632552"
+        "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        "0000000000000000000000000000000000000000000000000000000000000000"
+        "000000000000000000000000000000000000000000000000000000000000000001"] {
+        refused := false
+        try p256.Key.Of(hx(bad)) catch p256.Bad.Key { refused = true }
+        assert refused
+    }
+    one := key("0000000000000000000000000000000000000000000000000000000000000001")
+    two := key("0000000000000000000000000000000000000000000000000000000000000002")
+    last := key("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632550")
+    assert hex.Encode(one.Public()) == G
+    assert one.Negate().Bytes() == last.Bytes() and last.Negate().Bytes() == one.Bytes()
+    assert p256.Sum(one.Public(), one.Public())! == two.Public()      # doubling
+    assert p256.Sum(two.Public(), last.Public())! == one.Public()
+    assert two.Times(one.Public())! == two.Public()
+    infinite := false
+    try p256.Sum(one.Public(), last.Public()) catch p256.Bad.Infinity { infinite = true }
+    assert infinite
+    assert (try p256.Sum(Array<U8>(65), one.Public()) catch default none).Len() == 0
+    # any first byte but 4, with a right x and y: the hybrid forms 6 and 7 too
+    for first in range 256 {
+        p := one.Public()
+        p[0] = U8(first)
+        assert p256.IsPoint(p) == (first == 4)
+    }
+    # x given as x + p: the same point mod p, but not the one way to write it
+    assert p256.IsPoint(hx("040000000000000000000000000000000000000000000000000000000000000005459243b9aa581806fe913bce99817ade11ca503c64d9a3c533415c083248fbcc"))
+    assert not p256.IsPoint(hx("04ffffffff00000001000000000000000000000001000000000000000000000004459243b9aa581806fe913bce99817ade11ca503c64d9a3c533415c083248fbcc"))
+    for n in Array<I64>[0, 1, 33, 64, 66]: assert not p256.IsPoint(Array<U8>(n))
+}
+
+test "P-256 Reduce" {
+    zero := Array<U8>(32)
+    assert p256.Reduce(hx(Order))! == zero
+    assert hex.Encode(p256.Reduce(hx("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632552"))!) == "0000000000000000000000000000000000000000000000000000000000000001"
+    # 2^320 - 1 and 2^512 - 1 mod n
+    ones := Array<U8>(64)
+    for i in range 64: ones[i] = 255
+    assert hex.Encode(p256.Reduce(ones[0:40])!) == "fffffffe00000001431905529c0166cd22159165b6faae70f756a571fc632550"
+    assert hex.Encode(p256.Reduce(ones)!) == "66e12d94f3d956202845b2392b6bec594699799c49bd6fa683244c95be79eea1"
+    assert (try p256.Reduce(Array<U8>(31)) catch default none).Len() == 0
+    assert (try p256.Reduce(Array<U8>(65)) catch default none).Len() == 0
+}
+
+fn setting(r Array<String>&) spake2p.Setting {
+    by := spake2p.KeySchedule.Rfc9383 if r[0] == "rfc9383" else spake2p.KeySchedule.Draft02
+    return spake2p.Setting(by, hx(r[1]), hx(r[2]), hx(r[3]))
+}
+
+test "SPAKE2+: RFC 9383 appendix C and draft-bar-cfrg-spake2plus-02 appendix B, both ends" {
+    n := 0
+    for r in rows(embed "crypto_vectors/spake2p.txt") {
+        n++
+        s := setting(r)
+        reg := spake2p.Registration(key(r[4]), key(r[5]))
+        x := key(r[7])
+        y := key(r[9])
+        assert reg.Record() == hx(r[6])
+        assert spake2p.ProverShare(reg.W0, x)! == hx(r[8])
+        assert spake2p.VerifierShare(reg.W0, y)! == hx(r[10])
+        assert spake2p.Transcript(s, hx(r[8]), hx(r[10]), hx(r[11]), hx(r[12]), reg.W0) == hx(r[18])
+        done := spake2p.Finished.For(s, reg, x, hx(r[10]), hx(r[16]))!
+        assert done.Proof == hx(r[15]) and done.Shared == hx(r[17]), "the prover, row " + $n
+        a := spake2p.Answer.For(s, reg.W0, hx(r[6]), y, hx(r[8]))!
+        assert a.Proof() == hx(r[16]) and a.Accept(hx(r[15]))! == hx(r[17]), "the verifier, row " + $n
+    }
+    assert n == 5
+}
+
+test "SPAKE2+ registration: the Matter test device's published verifier" {
+    for r in rows(embed "crypto_vectors/registration.txt") {
+        reg := spake2p.Registration.For(hx(r[0]), hx(r[1]), num(r[2]))!
+        assert reg.W0.Bytes() == hx(r[3]) and reg.Record() == hx(r[4])
+    }
+    for n in Array<I64>[0, 15, 33]: assert sized("1234", n, 1000)
+    for rounds in Array<I64>[-1, 0, 999, 100001, 4294967295]: assert sized("1234", 16, rounds)
+}
+
+# whether a registration is refused for its size
+fn sized(password Array<U8>&, salt I64, rounds I64) Bool {
+    try spake2p.Registration.For(password, Array<U8>(salt), rounds) catch spake2p.Bad { return true }
+    return false
+}
+
+test "SPAKE2+ gives nothing before the other side's proof: wrong password, changed share, proof or context" {
+    salt := hx("000102030405060708090a0b0c0d0e0f")
+    good := spake2p.Registration.For(hx("01020304"), salt, 1000)!
+    wrong := spake2p.Registration.For(hx("01020305"), salt, 1000)!
+    x := key("0000000000000000000000000000000000000000000000000000000000000007")
+    y := key("0000000000000000000000000000000000000000000000000000000000000009")
+    for by in Array<spake2p.KeySchedule>[spake2p.KeySchedule.Rfc9383, spake2p.KeySchedule.Draft02] {
+        s := spake2p.Setting(by, hx("aa"), none, none)
+        other := spake2p.Setting(by, hx("ab"), none, none)
+        shareP := spake2p.ProverShare(good.W0, x)!
+        shareV := spake2p.VerifierShare(good.W0, y)!
+        a := spake2p.Answer.For(s, good.W0, good.Record(), y, shareP)!
+        done := spake2p.Finished.For(s, good, x, shareV, a.Proof())!
+        assert a.Accept(done.Proof)! == done.Shared
+        assert done.Shared.Len() == (32 if by == spake2p.KeySchedule.Rfc9383 else 16)
+        assert proofFails(s, wrong, x, shareV, a.Proof())
+        assert proofFails(other, good, x, shareV, a.Proof())
+        assert proofFails(s, good, y, shareV, a.Proof())
+        assert proofFails(s, good, x, shareP, a.Proof())
+        assert proofFails(s, good, x, shareV, none)
+        assert proofFails(s, good, x, shareV, a.Proof()[0:16])
+        assert proofFails(s, good, x, shareV, done.Proof)
+        for i in range 32 {
+            bad := a.Proof()
+            bad[i] ^= 1
+            assert proofFails(s, good, x, shareV, bad)
+            bad = done.Proof
+            bad[i] ^= 1
+            assert (try a.Accept(bad) catch default none).Len() == 0
+        }
+        assert (try a.Accept(a.Proof()) catch default none).Len() == 0
+        assert (try a.Accept(none) catch default none).Len() == 0
+        off := shareV
+        off[64] ^= 1
+        point := false
+        try spake2p.Finished.For(s, good, x, off, a.Proof()) catch spake2p.Bad.Point { point = true }
+        assert point
+        point = false
+        try spake2p.Answer.For(s, good.W0, good.Record(), y, off) catch spake2p.Bad.Point { point = true }
+        assert point
+        # a share of exactly w0*N leaves nothing but infinity
+        point = false
+        try spake2p.Finished.For(s, good, x, good.W0.Times(hx(PointN))!, a.Proof()) catch spake2p.Bad.Point { point = true }
+        assert point
+    }
+}
+
+PointN String = "04d8bbd6c639c62937b04d997f38c3770719c629d7014d49a24b4f98baa1292b4907d60aa6bfade45008a636337f5168c64d9bd36034808cd564490b1e656edbe7"
+
+fn proofFails(s spake2p.Setting&, r spake2p.Registration&, x p256.Key&, shareV Array<U8>&, proofV Array<U8>&) Bool {
+    try spake2p.Finished.For(s, r, x, shareV, proofV) catch spake2p.Bad.Proof { return true } catch spake2p.Bad { return false }
+    return false
+}
+
+test "secrets do not show when a value is written as text" {
+    k := key("0000000000000000000000000000000000000000000000000000000000000007")
+    assert $k == "Key(secret)"
+    r := spake2p.Registration(k, k)
+    assert $r == "spake2p.Registration(Key(secret), Key(secret))"
+    s := spake2p.Setting(spake2p.KeySchedule.Draft02, none, none, none)
+    a := spake2p.Answer.For(s, r.W0, r.Record(), k, spake2p.ProverShare(r.W0, k)!)!
+    assert $a == "Answer(secret)"
+    done := spake2p.Finished.For(s, r, k, spake2p.VerifierShare(r.W0, k)!, a.Proof())!
+    assert $done == "Finished(secret)"
+}
