@@ -1,0 +1,176 @@
+# spake2p - SPAKE2+ on P-256 with SHA-256: two sides that share a short password agree on a strong key, and one who
+# guesses learns only whether that one guess was right. The prover knows the password (a Registration), the verifier only
+# a record made from it. The prover sends ProverShare, the verifier answers with VerifierShare and Answer's Proof, and
+# Finished checks it and gives the prover's key and proof; Accept checks that one and gives the verifier's key.
+# Two key schedules differ and do not work together: RFC 9383's, and the older one of draft-bar-cfrg-spake2plus-02.
+# Constant time on secrets. Every x and y is a fresh random key, used once.
+# Imported with `import "std/spake2p"`.
+
+import "kdf"
+import "p256"
+import "sha256"
+import "subtle"
+
+type Bad error {
+    Size                                           # Registration.For: the salt's or the rounds' limit
+    Secret                                         # a password scalar came out zero (never in practice)
+    Point                                          # a share or record is no point, or a step gave infinity
+    Proof                                          # the other side does not know the password, or a message was changed
+}
+
+type KeySchedule enum { Rfc9383, Draft02 }
+
+# what both sides must agree on; the names may be empty
+type Setting struct(Schedule KeySchedule, Context Array<U8>&, Prover Array<U8>&, Verifier Array<U8>&) {
+    Schedule, Context, Prover, Verifier
+}
+
+# RFC 9383's points M and N for P-256
+PointM Array<U8> = Array<U8>[0x04, 0x88, 0x6e, 0x2f, 0x97, 0xac, 0xe4, 0x6e, 0x55, 0xba, 0x9d, 0xd7, 0x24, 0x25, 0x79, 0xf2
+    0x99, 0x3b, 0x64, 0xe1, 0x6e, 0xf3, 0xdc, 0xab, 0x95, 0xaf, 0xd4, 0x97, 0x33, 0x3d, 0x8f, 0xa1
+    0x2f, 0x5f, 0xf3, 0x55, 0x16, 0x3e, 0x43, 0xce, 0x22, 0x4e, 0x0b, 0x0e, 0x65, 0xff, 0x02, 0xac
+    0x8e, 0x5c, 0x7b, 0xe0, 0x94, 0x19, 0xc7, 0x85, 0xe0, 0xca, 0x54, 0x7d, 0x55, 0xa1, 0x2e, 0x2d
+    0x20]
+PointN Array<U8> = Array<U8>[0x04, 0xd8, 0xbb, 0xd6, 0xc6, 0x39, 0xc6, 0x29, 0x37, 0xb0, 0x4d, 0x99, 0x7f, 0x38, 0xc3, 0x77
+    0x07, 0x19, 0xc6, 0x29, 0xd7, 0x01, 0x4d, 0x49, 0xa2, 0x4b, 0x4f, 0x98, 0xba, 0xa1, 0x29, 0x2b
+    0x49, 0x07, 0xd6, 0x0a, 0xa6, 0xbf, 0xad, 0xe4, 0x50, 0x08, 0xa6, 0x36, 0x33, 0x7f, 0x51, 0x68
+    0xc6, 0x4d, 0x9b, 0xd3, 0x60, 0x34, 0x80, 0x8c, 0xd5, 0x64, 0x49, 0x0b, 0x1e, 0x65, 0x6e, 0xdb
+    0xe7]
+
+# ---- the password
+
+# the password's two scalars, both secret
+type Registration struct(W0 p256.Key, W1 p256.Key) { W0, W1 }
+
+# the scalars of a password: salt of 16 to 32 bytes, 1000 to 100000 rounds (the other side may name both, and must not stall us)
+fn Registration.For(password Array<U8>&, salt Array<U8>&, rounds I64) Registration ? Bad {
+    if salt.Len() < 16 or salt.Len() > 32 or rounds < 1000 or rounds > 100000: error Bad.Size
+    ws := try kdf.Pbkdf2(password, salt, rounds, 80) catch { error Bad.Size }
+    return Registration(try scalar(ws[0:40]), try scalar(ws[40:80]))
+}
+
+fn scalar(wide Array<U8>&) p256.Key ? Bad {
+    w := try p256.Reduce(wide) catch { error Bad.Size }
+    return try p256.Key.Of(w) catch { error Bad.Secret }
+}
+
+# what a verifier stores beside W0
+fn (r Registration&) Record() Array<U8> { return r.W1.Public() }
+
+# ---- the shares
+
+fn blinded(w0 p256.Key&, mask Array<U8>&, x p256.Key&) Array<U8> ? Bad {
+    m := try w0.Times(mask) catch { error Bad.Point }
+    return try p256.Sum(x.Public(), m) catch { error Bad.Point }
+}
+
+# share without its mask
+fn unblinded(w0 p256.Key&, mask Array<U8>&, share Array<U8>&) Array<U8> ? Bad {
+    m := try w0.Negate().Times(mask) catch { error Bad.Point }
+    return try p256.Sum(share, m) catch { error Bad.Point }
+}
+
+fn ProverShare(w0 p256.Key&, x p256.Key&) Array<U8> ? Bad { return try blinded(w0, PointM, x) }
+fn VerifierShare(w0 p256.Key&, y p256.Key&) Array<U8> ? Bad { return try blinded(w0, PointN, y) }
+
+# ---- the keys
+
+# everything both sides saw or worked out, each part after its length; z, v and the result are secret
+fn Transcript(s Setting&, shareP Array<U8>&, shareV Array<U8>&, z Array<U8>&, v Array<U8>&, w0 p256.Key&) Array<U8> {
+    w := w0.Bytes()
+    n := 242 + s.Context.Len() + s.Prover.Len() + s.Verifier.Len() + shareP.Len() + shareV.Len() + z.Len() + v.Len()
+    out := Array<U8>(n)
+    at := put(out, 0, s.Context)
+    at = put(out, at, s.Prover)
+    at = put(out, at, s.Verifier)
+    at = put(out, at, PointM)
+    at = put(out, at, PointN)
+    at = put(out, at, shareP)
+    at = put(out, at, shareV)
+    at = put(out, at, z)
+    at = put(out, at, v)
+    put(out, at, w)
+    return out
+}
+
+# part after its length (8 bytes, little-endian) into out from at; where the next goes
+fn put(out mut Array<U8>&, at I64, part Array<U8>&) I64 {
+    for i in range 8: out[at + i] = U8((part.Len() >> (8 * i)) & 0xff)
+    for i in range part.Len(): out[at + 8 + i] = part[i]
+    return at + 8 + part.Len()
+}
+
+# the keys of the two proofs and the shared key
+type keys struct(prover Array<U8>, verifier Array<U8>, shared Array<U8>) { prover, verifier, shared }
+
+fn keys.from(by KeySchedule, transcript Array<U8>&) keys ? kdf.Bad {
+    h := sha256.Sum(transcript)
+    if by == KeySchedule.Rfc9383 {
+        kc := try kdf.Hkdf(h, "", "ConfirmationKeys", 64)
+        return keys(kc[0:32], kc[32:64], try kdf.Hkdf(h, "", "SharedKey", 32))
+    }
+    kc := try kdf.Hkdf(h[0:16], "", "ConfirmationKeys", 32)
+    return keys(kc[0:16], kc[16:32], h[16:32])
+}
+
+# ---- the prover's end
+
+# the shared key and our proof to send, given only when the verifier's proof was right
+type Finished struct(Shared Array<U8>, Proof Array<U8>) { Shared, Proof }
+
+fn (f Finished&) Str() String { return "Finished(secret)" }
+
+# x is the key our share was made with
+fn Finished.For(s Setting&, r Registration&, x p256.Key&, shareV Array<U8>&, proofV Array<U8>&) Finished ? Bad {
+    t := try unblinded(r.W0, PointN, shareV)
+    z := try x.Times(t) catch { error Bad.Point }
+    v := try r.W1.Times(t) catch { error Bad.Point }
+    shareP := try ProverShare(r.W0, x)
+    k := try keys.from(s.Schedule, Transcript(s, shareP, shareV, z, v, r.W0)) catch { error Bad.Size }
+    if not subtle.Equal(sha256.Hmac(k.verifier, shareP), proofV): error Bad.Proof
+    return Finished(k.shared, sha256.Hmac(k.prover, shareV))
+}
+
+# ---- the verifier's end
+
+# our proof to send, and the shared key kept back until the prover's proof is right
+type Answer struct(proof Array<U8>, expected Array<U8>, shared Array<U8>) { proof, expected, shared }
+
+fn (a Answer&) Str() String { return "Answer(secret)" }
+
+# y is the key our share was made with, record the prover's Record
+fn Answer.For(s Setting&, w0 p256.Key&, record Array<U8>&, y p256.Key&, shareP Array<U8>&) Answer ? Bad {
+    t := try unblinded(w0, PointM, shareP)
+    z := try y.Times(t) catch { error Bad.Point }
+    v := try y.Times(record) catch { error Bad.Point }
+    shareV := try VerifierShare(w0, y)
+    k := try keys.from(s.Schedule, Transcript(s, shareP, shareV, z, v, w0)) catch { error Bad.Size }
+    return Answer(sha256.Hmac(k.verifier, shareP), sha256.Hmac(k.prover, shareV), k.shared)
+}
+
+fn (a Answer&) Proof() Array<U8> { return a.proof }
+
+# the shared key, only for the right proof
+fn (a Answer&) Accept(proofP Array<U8>&) Array<U8> ? Bad {
+    if not subtle.Equal(a.expected, proofP): error Bad.Proof
+    return a.shared
+}
+
+if TestBuild {
+
+test "both sides end with one key, and a wrong password with none" {
+    s := Setting(KeySchedule.Rfc9383, "this program's name and version", "client", "server")
+    salt := Array<U8>(16, 5)
+    r := Registration.For("a password", salt, 1000)!
+    x := p256.Key.Of(Array<U8>(32, 1))!            # in a program, fresh random bytes for every run
+    y := p256.Key.Of(Array<U8>(32, 2))!
+    a := Answer.For(s, r.W0, r.Record(), y, ProverShare(r.W0, x)!)!
+    f := Finished.For(s, r, x, VerifierShare(r.W0, y)!, a.Proof())!
+    assert a.Accept(f.Proof)! == f.Shared
+    guess := Registration.For("another", salt, 1000)!
+    refused := false
+    try Finished.For(s, guess, x, VerifierShare(r.W0, y)!, a.Proof()) catch Bad.Proof { refused = true }
+    assert refused
+}
+
+}
