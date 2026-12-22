@@ -44956,3 +44956,9 @@ sending the reader to `$v`; `x I64 = $a + $b` says the two are joined as text. A
 `olang://agent-card` print docs/agent-card.md, embedded in the compiler; `olang doc std/os` names a std module. Not done:
 a warning for `"hi $x"` (legal code never warns), and reporting more than one parse error. Regression: checks'
 `agent_*` cases and the `agentdiag` scenario; mcp.olang's scripted session.
+
+- **http1: a place in the read buffer kept across a fill (2026-12-22, found on the Raspberry Pi).** The client's `line` and
+  `head` remembered how far they had looked as a place in the buffer, and `fill` moves what is held to the front when more than
+  half of it is taken. A chunked answer (Google Drive's) whose chunk size line came in a read of its own then ended the program
+  with "slice bounds out of range", or, for a second head on one connection, could miss its end. What was looked at is now
+  counted from `at`. The test drips three chunked answers over one connection at every read size.
