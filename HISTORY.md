@@ -45155,3 +45155,7 @@ SPEC forbade most of it, and the checker looked only at parameters, functions, g
 - **A returned array widened from a fixed length (T7c) was judged as copied (2026-12-22).** The return copy's rule above named places
   that a widening builds where the result goes, and `-check` then reported keeps that were none: `free.widens` leaves them out.
 - checks.olang's aarch64 C-ABI case called the compiler without `run`, the form that went away; it never ran the program.
+
+- **std/os refuses a path that holds a zero byte (2026-12-22, found while building Eldprov's folder promises).** Every path went
+  to C as `$path + "\0"`, and C stops at the first zero: `WriteFile("/srv/app\0/x", ...)` emptied and wrote `/srv/app`. Each
+  function of std/os that takes a path now fails with `Failed` first (`noZero`); `Exists` and `IsDir` answer false.
