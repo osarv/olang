@@ -1,0 +1,41 @@
+# check: run
+# X3: an address handed to a C function as a number is the pointer C's prototype has there (compiler/clib.olang). LLVM knows
+# memcpy to write only what its pointers name, so a call given a number for one went, and the array's stores with it
+extern {
+    fn malloc(n U64) U64
+    fn free(p U64)
+    fn memcpy(to U64, from Array<U8>&, n U64) U64
+    fn memset(to U64, c I32, n U64) U64
+    fn memcmp(a U64, b Array<U8>&, n U64) I32
+    fn strlen(s U64) U64
+    fn strcpy(to U64, from Array<U8>&)
+    fn memchr(s U64, c I32, n U64) I64
+    fn bcopy(from U64, to mut Array<U8>&, n U64)
+}
+
+fn state(at U64, t Array<U8>&) {
+    b := Array<U8>(8)
+    for i in range t.Len().Min(7): b[i] = t[i]
+    memcpy(at, b, 8)
+}
+
+fn read(at U64) Array<U8>& {
+    out := Array<U8>(8)
+    bcopy(at, out, 8)
+    return out
+}
+
+fn main() {
+    p := malloc(64)
+    state(p, "tabX".Bytes())
+    assert read(p) == Array<U8>[116, 97, 98, 88, 0, 0, 0, 0]
+    assert strlen(p) == 4 and memcmp(p, "tabX\0\0\0\0".Bytes(), 8) == 0
+    assert memchr(p, 98, 8) - I64(p) == 2
+    assert memset(p, 66, 2) == p
+    assert read(p) == Array<U8>[66, 66, 98, 88, 0, 0, 0, 0]
+    b := Array<U8>(4)
+    b[0] = 90
+    strcpy(p, b)
+    assert strlen(p) == 1 and read(p)[0] == 90
+    free(p)
+}

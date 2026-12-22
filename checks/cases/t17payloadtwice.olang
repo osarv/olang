@@ -1,0 +1,8 @@
+# check: fail 'x' is declared twice
+# T17: two parts of one case's payload of one name
+type Shape enum {
+    Dot(x I64, x I64)
+}
+fn main() {
+    match Shape.Dot(1, 2) { case Shape.Dot(a, b): assert a + b == 3 }
+}

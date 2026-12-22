@@ -766,8 +766,8 @@ fn (l mut Loader&) cImport(mi I64, imp Import) I64 {
         }
         deps := StringBuilder()
         for d in tr.Deps {
-            info := try os.FileInfo.Stat(d) catch os.Error { continue }
-            deps.Push($info.Size + " " + $info.ModTime + " " + $d + "\n")
+            held := try os.ReadFile(d) catch os.Error { continue }
+            deps.Push($sha256.Hex(held)[:32] + " " + $d + "\n")
         }
         stamp :~ sha256.Hex(deps.ToString())[:16]
         c :~ "" if tr.C == "" else $"/* " + $stamp + " */\n" + $tr.C
@@ -884,17 +884,16 @@ fn (l Loader&) CSymbol(mi I64, name String&) String {
     return try l.Mods[mi].CSymbols.Get(name) catch default $name
 }
 
-# a translation kept at base: its text where every file it was made from is as it was then, else ""
+# a translation kept at base: its text where every file it was made from holds what it held then, else "". What a file
+# holds is asked, never its size and time: an edit that keeps both (a copy that keeps times, an archive unpacked) would
+# leave the program built of the header as it was, unsaid
 fn cachedTranslation(base String&) String {
     deps :~ try os.ReadFile($base + ".deps") catch os.Error { return "" }
     for line in deps.Lines() {
         if line == "": continue
         a := try line.FindByte(' ') catch { return "" }
-        b := try line[a + 1:].FindByte(' ') catch { return "" }
-        size := try line[:a].ParseInt() catch { return "" }
-        time := try line[a + 1:a + 1 + b].ParseInt() catch { return "" }
-        info := try os.FileInfo.Stat(line[a + 2 + b:]) catch os.Error { return "" }
-        if info.Size != size or info.ModTime != time: return ""
+        held := try os.ReadFile(line[a + 1:]) catch os.Error { return "" }
+        if sha256.Hex(held)[:32] != line[:a]: return ""
     }
     return try os.ReadFile($base + ".olang") catch os.Error default ""
 }

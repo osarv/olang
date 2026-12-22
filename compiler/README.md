@@ -60,6 +60,7 @@ which builds the optimized one); `make fixedpoint` checks that compiler builds i
 | `mcp.olang` | `olang serve mcp` (B16): the Model Context Protocol - check, explain, doc, format, test as tools |
 | `emit.olang` | MIR written as LLVM IR text, one object per module - each module's, the root's instances', the root's with main or the harness; clones in the root's object, their sites and choice printed by `OLANG_CLONES` |
 | `cabi.olang` | the C calling conventions (X11): how a plain-data struct crosses to C by value on x86-64 (System V) and AArch64 (AAPCS64), as clang passes it |
+| `clib.olang` | the C library functions LLVM knows by name, and which of their places are pointers (X3) |
 | `bindgen.olang` | a C import translated (X17-X19: the declarations clang reads, macros, the C to compile beside), and `olang bindgen HEADER.h` (X16) writing them down |
 | `fix.olang` | `olang fix` (B17): the migration tools of `tools/`, built into the cache and run over the files in the order the changes were made |
 | `profile.olang` | `olang profile` (B20): the program built with the runtime's sampler (`std/runtime/prof.ll`) and run, its samples read and named by `llvm-symbolizer`, the report and the HTML flame graph |

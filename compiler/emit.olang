@@ -34,6 +34,7 @@ import "typed"
 import "mir"
 import "lower"
 import "eval"
+import "clib"
 import "cabi"
 import olrt "runtime"
 
@@ -7619,8 +7620,8 @@ fn (e mut Emitter&) extern(f I64, ty types.TypeId) String {
     }
     if e.has(name): return name
     b := StringBuilder()
-    b.Push($e.cHeader(ty) + " @" + $name + "(")
-    b.Push(e.cParamList(ty, name.StartsWith("__olang_")))
+    b.Push($e.cHeader(ty, name) + " @" + $name + "(")
+    b.Push(e.cParamList(ty, name))
     if e.P.FnDecl(f).S.Variadic { b.Push(", ..." if e.T.Items(e.T.Params(ty)).Len() > 0 else "...") }
     b.Push(")")
     # X8: any other C math function as C's default -fmath-errno declares it (it may write errno), and nobuiltin, so LLVM
@@ -7690,10 +7691,15 @@ fn (e mut Emitter&) externRet(ty types.TypeId) String {
     return e.ty(r)
 }
 
-# a C function's result as its declaration spells it: the extension, the type ("void" for none or through sret)
-fn (e mut Emitter&) cHeader(ty types.TypeId) String {
+# whether a value of type ty is a number as wide as an address
+fn (e mut Emitter&) addressSized(ty types.TypeId) Bool { return e.ty(ty) == "i64" }
+
+# the result of the C function called name as its declaration spells it: the extension, the type ("void" for none or
+# through sret) - and a pointer where C's own prototype has one, though the extern takes it as a number (clib.olang)
+fn (e mut Emitter&) cHeader(ty types.TypeId, name String&) String {
     r := e.T.Result(ty)
     if r == types.VoidT or r == types.NoreturnT: return "void"
+    if clib.Pointer(name, 0) and e.addressSized(r): return "ptr"
     e.P.Layout(r)
     w := cabi.Way.Result(e.T, e.abiArch(), r)
     return match w.Kind {
@@ -7703,8 +7709,9 @@ fn (e mut Emitter&) cHeader(ty types.TypeId) String {
     }
 }
 
-# a C function's parameters as its declaration spells them (X2, X3, X11)
-fn (e mut Emitter&) cParamList(ty types.TypeId, runtime Bool) String {
+# the parameters of the C function called name as its declaration spells them (X2, X3, X11), an address C's own prototype
+# has as a pointer spelled so (clib.olang)
+fn (e mut Emitter&) cParamList(ty types.TypeId, name String&) String {
     t :~ e.T
     b := StringBuilder()
     first := true
@@ -7715,10 +7722,11 @@ fn (e mut Emitter&) cParamList(ty types.TypeId, runtime Bool) String {
         first = false
         regs.Int--
     }
-    for p in t.Items(t.Params(ty)) {
+    for i, p in t.Items(t.Params(ty)) {
         if not first: b.Push(", ")
         first = false
-        b.Push(e.cParamSpelled(p, regs, runtime))
+        s := e.cParamSpelled(p, regs, name.StartsWith("__olang_"))
+        b.Push("ptr" if s == "i64" and clib.Pointer(name, i + 1) else s)
     }
     return b.ToString()
 }
@@ -7753,6 +7761,7 @@ fn (e mut Emitter&) cParamSpelled(p types.TypeId, regs mut cabi.Regs&, runtime B
 # a call of an extern (X1-X3, X11): each argument as C takes it, the result as C gives it, stored on the ok edge
 fn (fe mut fnEm&) cCall(c mir.Call, target String&, ty types.TypeId, variadic Bool) {
     t :~ fe.E.T
+    name :~ target[1:]
     res := t.Result(ty)
     args := StringBuilder()
     first := true
@@ -7797,6 +7806,10 @@ fn (fe mut fnEm&) cCall(c mir.Call, target String&, ty types.TypeId, variadic Bo
         }
         fe.E.P.Layout(p)
         w := cabi.Way.Param(t, fe.E.abiArch(), p, regs)
+        if clib.Pointer(name, i + 1) and fe.E.addressSized(p) {
+            args.Push("ptr " + $fe.let("inttoptr i64 " + $fe.val(x, p) + " to ptr"))
+            continue
+        }
         fe.cArg(args, w, p, x)
     }
     # X21: the variable arguments, each at the type the checker promoted it to
@@ -7807,11 +7820,11 @@ fn (fe mut fnEm&) cCall(c mir.Call, target String&, ty types.TypeId, variadic Bo
         p := fe.otype(x)
         args.Push(fe.externArg(fe.val(x, p), p))
     }
-    hdr := fe.E.cHeader(ty)
+    hdr := fe.E.cHeader(ty, name)
     rt := hdr
     if rw.Kind == cabi.Pass.Direct and rw.Attr != "": rt = hdr[rw.Attr.Len() + 1:]
     callTy := hdr
-    if variadic { callTy = $hdr + " (" + $fe.E.cParamList(ty, false) + $(", ..." if ps.Len() > 0 else "...") + ")" }
+    if variadic { callTy = $hdr + " (" + $fe.E.cParamList(ty, name) + $(", ..." if ps.Len() > 0 else "...") + ")" }
     r := ""
     if hdr == "void": fe.w("call " + $callTy + " " + $target + "(" + $args.ToString() + ")")
     else: r = fe.let("call " + $callTy + " " + $target + "(" + $args.ToString() + ")")
@@ -7819,6 +7832,7 @@ fn (fe mut fnEm&) cCall(c mir.Call, target String&, ty types.TypeId, variadic Bo
         fe.w("unreachable")
         return
     }
+    if hdr == "ptr" and fe.E.addressSized(res): r = fe.let("ptrtoint ptr " + $r + " to i64")
     if c.HasDest and res != types.VoidT: fe.cResult(c, rw, r, rt, res, sret)
     fe.w("br label %" + $blockName(c.Ok))
 }
@@ -7907,7 +7921,7 @@ fn (fe mut fnEm&) cEntry(code mir.FnKey, fty types.TypeId) String {
         of := fe.E.Lw.Bodies[I64(code.id)].Of
         if of == typed.BodyOf.Fn {
             name := $fe.E.text(fe.E.P.FnDecl(fe.E.P.InstanceFn(of.instance)).Name)
-            if not fe.E.has(name): fe.E.declare(name, $fe.E.cHeader(fty) + " @" + $name + "(" + $fe.E.cParamList(fty, false) + ")")
+            if not fe.E.has(name): fe.E.declare(name, $fe.E.cHeader(fty, name) + " @" + $name + "(" + $fe.E.cParamList(fty, name) + ")")
             return "@" + $name
         }
     }

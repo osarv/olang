@@ -28,7 +28,7 @@ fn BuildInputs(cfg build.Config&, tests Bool) String {
             t.Triple + "\n" + $t.Arch + "\n" + $t.Cpu + "\n" + $t.Attrs + $(" pairdot" if t.PairDot else "") + "\n" + $cfg.Consts.Fingerprint() + "\n" + $cwd + "\n" + $load.StdDir() + "\n" + $runtimeStamp())
 }
 
-# the runtime's files (std/runtime) by name, size and time: each module's IR carries what the runtime marks for
+# the runtime's files (std/runtime) by name and what they hold: each module's IR carries what the runtime marks for
 # inlining (runtime.Decls), read from them as each build runs, so a record written before one of them changed holds
 # no more
 fn runtimeStamp() String {
@@ -39,8 +39,7 @@ fn runtimeStamp() String {
     names.Sort(fn(a String&, b String&) Bool { return a < b })
     b := StringBuilder()
     for n in names {
-        info := try os.FileInfo.Stat($dir + "/" + $n) catch os.Error { continue }
-        b.Push($n + " " + $info.Size + " " + $info.ModTime + "\n")
+        b.Push($n + " " + $build.HashOfFile($dir + "/" + $n) + "\n")
     }
     return b.ToString()
 }

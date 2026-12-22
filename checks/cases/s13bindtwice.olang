@@ -1,0 +1,8 @@
+# check: fail 'q' is declared twice
+# S13: one name bound to two parts of a case, of which it could name only one
+type Shape enum {
+    Dot(x I64, y I64)
+}
+fn main() {
+    match Shape.Dot(1, 2) { case Shape.Dot(q, q): assert q == 1 }
+}

@@ -124,6 +124,7 @@ if TargetOs != "windows" and TargetOs != "macos" {
     import sock "sys/socket.h"
     import ssl "openssl/ssl.h" link "ssl"
     import ossl "openssl/x509_vfy.h" link "crypto"
+    import err "openssl/err.h" link "crypto"
 
     sslCtrlSetTlsextHostname I32 = 55
     solSocket I32 = 1
@@ -142,8 +143,14 @@ if TargetOs != "windows" and TargetOs != "macos" {
         ssl.SSL_shutdown(session)
         ssl.SSL_free(session)
         ssl.SSL_CTX_free(ctx)
+        err.ERR_clear_error() # a goodbye that failed is nobody's to read
         unistd.close(fd)
     }
+
+    # OpenSSL keeps one queue of errors for the thread, not one per session, and SSL_get_error reads it: an error another
+    # session, or other code using OpenSSL, left there makes a good session with nothing to read look failed. So the queue
+    # is emptied before each call whose answer SSL_get_error is asked about, and before a handshake
+    fn fresh() { err.ERR_clear_error() }
 
     # the text OpenSSL gives for the verification failure of "session", "" when the certificate passed
     fn verifyFailure(session ssl.SSL&) String {
@@ -195,6 +202,7 @@ if TargetOs != "windows" and TargetOs != "macos" {
         ssl.SSL_ctrl(session, sslCtrlSetTlsextHostname, 0, host.ToC())
         pinned := pin.Len() > 0
         unchecked := pinned or learn
+        fresh()
         connected := (unchecked or ssl.SSL_set1_host(session, host.ToC()) == 1) and ssl.SSL_connect(session) == 1
         why :~ "" if unchecked else verifyFailure(session)
         mismatch := connected and pinned and not sameDigest(digestOf(session), pin)
@@ -236,6 +244,7 @@ if TargetOs != "windows" and TargetOs != "macos" {
     # sent has been read, Timeout when a timeout set by SetTimeout passes first
     fn (c mut Conn&) Read(buf mut Array<U8>&) Array<U8>& ? Error {
         if buf.Len() == 0: return buf[:0]
+        fresh()
         n := ssl.SSL_read(c.session, buf, I32(buf.Len().Min(0x7FFFFFFF)))
         if n <= 0: try failure(c.session, n)
         return buf[:I64(n)]
@@ -246,6 +255,7 @@ if TargetOs != "windows" and TargetOs != "macos" {
     fn (c mut Conn&) Write(data Array<U8>&) ? Error {
         sent I64 = 0
         for sent < data.Len() {
+            fresh()
             n := ssl.SSL_write(c.session, data[sent:], I32((data.Len() - sent).Min(0x7FFFFFFF)))
             if n <= 0: try failure(c.session, n)
             sent += I64(n)
@@ -1209,6 +1219,45 @@ if TestBuild {
         assert fp == String(try os.ReadFile(dir + "/fp2"))
         assert firstLine("127.0.0.1", port, "", fp) == "HTTP/1.0 200"
         try os.RemoveAll(dir)
+    }
+
+    if TargetOs != "windows" and TargetOs != "macos" {
+        # an error in the thread's queue, as a session given up in its handshake leaves one ("shutdown while in init")
+        fn leaveError(ctx ssl.SSL_CTX&) {
+            other :~ ssl.SSL_new(ctx)!
+            ssl.SSL_set_connect_state(other)
+            ssl.SSL_shutdown(other)
+            ssl.SSL_free(other)
+            assert err.ERR_peek_error() != 0
+        }
+
+        test "an error another session left behind fails no read or write of a good one" {
+            dir :~ try os.MkTemp("build", "tls")
+            assert sh(dir, "openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost -keyout " + dir + "/k.pem -out " + dir + "/c.pem 2>/dev/null")
+            port := try freePort()
+            assert sh(dir, "exec timeout 60 openssl s_server -www -accept " + $port + " -cert " + dir + "/c.pem -key " + dir + "/k.pem", true)
+            defer: sh(dir, "pkill -f 's_server.*-accept " + $port + " ' 2>/dev/null")
+            for _ in range 100 {
+                if (try learnedPrint(port) catch default "").Len() == 64: break
+                time.Sleep(time.Duration.Millis(100))
+            }
+            c := try Conn.DialToLearn("127.0.0.1", port)
+            c.SetTimeout(time.Duration.Millis(200))
+            buf := Array<U8>(4096)
+            leaveError(c.ctx)
+            waited := false
+            try c.Read(buf) catch Error.Timeout { waited = true } catch { }
+            assert waited # nothing to read yet, which is no failure
+            c.SetTimeout(time.Duration.Seconds(10))
+            leaveError(c.ctx)
+            try c.Write("GET / HTTP/1.0\r\n\r\n")
+            leaveError(c.ctx)
+            assert String((try c.Read(buf))[:12]) == "HTTP/1.0 200"
+            leaveError(c.ctx)
+            ended := false
+            for not ended { try c.Read(buf) catch Error.Closed { ended = true } }
+            try os.RemoveAll(dir)
+        }
     }
 
     test "a session to a port nothing listens at fails with the TCP error" {

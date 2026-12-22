@@ -1,0 +1,7 @@
+# check: fail 'Area' is declared twice
+# T30: a trait's method required twice
+type Shaped trait {
+    Area() I64
+    Area() I64
+}
+fn main() { }

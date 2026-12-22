@@ -1,0 +1,4 @@
+# check: fail 'T' is declared twice
+# G1: two type variables of one name
+fn same<T, T>(a T) T { return a }
+fn main() { assert same(1) == 1 }

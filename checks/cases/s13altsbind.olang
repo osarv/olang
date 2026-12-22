@@ -1,0 +1,10 @@
+# check: run
+# S13: alternatives of one clause bind the same names, each once (s13bindtwice is one alternative binding a name twice)
+type Shape enum {
+    Dot(x I64, y I64)
+    Box(w I64, h I64)
+}
+fn sum(s Shape) I64 {
+    match s { case Shape.Dot(a, b), Shape.Box(a, b): return a * 10 + b }
+}
+fn main() { assert sum(Shape.Dot(1, 2)) == 12 and sum(Shape.Box(3, 4)) == 34 }
