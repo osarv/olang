@@ -72,11 +72,12 @@ fn parsePin(pin String&) Array<U8> ? Error.Pin {
 # (OpenSSL, Secure Transport) or Timeout (Schannel)
 HandshakeMs I64 = 10000
 
-# "timeout", where given, ends the connecting and the wait for each of the handshake's messages sooner than that
-fn Conn.Dial(host String&, port U16, ca String& = "", pin String& = "", timeout time.Duration = time.Duration(0)) Conn ? Error, net.Error {
+# "timeout", where given, ends the connecting and the wait for each of the handshake's messages sooner than that; "until"
+# (time.Now's clock, 0: never) is when the handshake must be done, however the bytes trickle in (SetDeadline)
+fn Conn.Dial(host String&, port U16, ca String& = "", pin String& = "", timeout time.Duration = time.Duration(0), until I64 = 0) Conn ? Error, net.Error {
     want := try parsePin(pin) if pin != "" else Array<U8>(0)
     tcp := try net.Conn.Dial(try net.Addr.Resolve($host + ":" + $port), timeout = timeout)
-    return try Conn.over(tcp, host, ca, want, false, handshakeWait(timeout))
+    return try Conn.over(tcp, host, ca, want, false, handshakeWait(timeout), until)
 }
 
 # a TLS session to "host" at "port" with NO verification at all - no chain, no host name, no pin - for trust on first
@@ -85,7 +86,7 @@ fn Conn.Dial(host String&, port U16, ca String& = "", pin String& = "", timeout 
 # secret over it and trust nothing it says; it is good for reading Fingerprint() and nothing else
 fn Conn.DialToLearn(host String&, port I64) Conn ? Error, net.Error {
     tcp := try net.Conn.Dial(try net.Addr.Resolve($host + ":" + $port))
-    return try Conn.over(tcp, host, "", Array<U8>(0), true, handshakeWait(time.Duration(0)))
+    return try Conn.over(tcp, host, "", Array<U8>(0), true, handshakeWait(time.Duration(0)), 0)
 }
 
 # the handshake's wait for each message: HandshakeMs, or the caller's timeout where that is shorter
@@ -101,6 +102,9 @@ fn sameDigest(got Array<U8>&, want Array<U8>&) Bool {
     for i in range 32: diff |= I64(got[i] ^ want[i])
     return diff == 0
 }
+
+# whether the moment "until" of time.Now's clock is past; 0 never is
+fn past(until I64) Bool { return until != 0 and time.Now() >= until }
 
 # the SHA-256 of the peer's certificate (over its DER form) as 64 lowercase hex digits - the form Dial's "pin" takes;
 # "" when the peer sent no certificate
@@ -125,6 +129,8 @@ if TargetOs != "windows" and TargetOs != "macos" {
     import ssl "openssl/ssl.h" link "ssl"
     import ossl "openssl/x509_vfy.h" link "crypto"
     import err "openssl/err.h" link "crypto"
+    import cpoll "poll.h"
+    import cfcntl "fcntl.h"
 
     sslCtrlSetTlsextHostname I32 = 55
     solSocket I32 = 1
@@ -139,6 +145,8 @@ if TargetOs != "windows" and TargetOs != "macos" {
     # a TLS session as a stream of bytes, to the server dialed, until it is destroyed (where its holder lets go)
     type Conn unique struct(fd I32, session ssl.SSL&, ctx ssl.SSL_CTX&) {
         fd, session, ctx
+        until I64 = 0                     # SetDeadline's, 0 for none
+        each := time.Duration(0)          # the longest single wait where there is a deadline
     } destruct {
         ssl.SSL_shutdown(session)
         ssl.SSL_free(session)
@@ -187,10 +195,39 @@ if TargetOs != "windows" and TargetOs != "macos" {
         return ctx
     }
 
+    # calls on the socket answer at once from now on (O_NONBLOCK, set over the flags it has): OpenSSL waits in the socket's
+    # own calls otherwise, for as long as single bytes keep coming, and no deadline could end it
+    fn atOnce(fd I32) { cfcntl.fcntl(fd, 4, I32(I64(cfcntl.fcntl(fd, 3)) | 0x800)) }
+
+    # after a call that returned n on a socket that answers at once: waits until what OpenSSL wants can be done, "each" at
+    # most and not past "until"; false where that did not come, or where OpenSSL wants nothing
+    fn ready(session ssl.SSL&, fd I32, n I32, each time.Duration, until I64) Bool {
+        want := ssl.SSL_get_error(session, n)
+        if want != sslErrorWantRead and want != sslErrorWantWrite: return false
+        left := until - time.Now()
+        if left <= 0: return false
+        wait := I64(each) if I64(each) > 0 and I64(each) < left else left
+        set := Array<cpoll.pollfd>(1)
+        set[0].fd = fd
+        set[0].events = I16(cpoll.POLLIN) if want == sslErrorWantRead else I16(cpoll.POLLOUT)
+        return cpoll.poll(set, 1, I32((wait / 1000000 + 1).Min(0x7FFFFFFF))) != 0 # a signal: tried again
+    }
+
+    # the handshake, done by "until" where that is given
+    fn connect(session ssl.SSL&, fd I32, each time.Duration, until I64) Bool {
+        for {
+            fresh()
+            n := ssl.SSL_connect(session)
+            if n == 1: return true
+            if until == 0 or not ready(session, fd, n, each, until): return false
+        }
+        unreachable
+    }
+
     # the handshake over the socket "fd" to "host" - the name sent for the server to choose its certificate by, and the
     # name that certificate must carry - and the session it made; "ctx" and "fd" are let go of here when the session
     # does not come
-    fn newSession(ctx ssl.SSL_CTX&, fd I32, host String&, pin Array<U8>&, learn Bool, wait time.Duration) ssl.SSL& ? Error {
+    fn newSession(ctx ssl.SSL_CTX&, fd I32, host String&, pin Array<U8>&, learn Bool, wait time.Duration, until I64) ssl.SSL& ? Error {
         session :~ ssl.SSL_new(ctx)
         if session is null {
             ssl.SSL_CTX_free(ctx)
@@ -198,12 +235,12 @@ if TargetOs != "windows" and TargetOs != "macos" {
             error Error.Failed
         }
         ssl.SSL_set_fd(session, fd)
-        waitOn(fd, wait)
+        if until != 0: atOnce(fd) else: waitOn(fd, wait)
         ssl.SSL_ctrl(session, sslCtrlSetTlsextHostname, 0, host.ToC())
         pinned := pin.Len() > 0
         unchecked := pinned or learn
         fresh()
-        connected := (unchecked or ssl.SSL_set1_host(session, host.ToC()) == 1) and ssl.SSL_connect(session) == 1
+        connected := (unchecked or ssl.SSL_set1_host(session, host.ToC()) == 1) and connect(session, fd, wait, until)
         why :~ "" if unchecked else verifyFailure(session)
         mismatch := connected and pinned and not sameDigest(digestOf(session), pin)
         waitOn(fd, time.Duration.Millis(0)) # reads wait as long as the caller says again
@@ -217,11 +254,13 @@ if TargetOs != "windows" and TargetOs != "macos" {
     }
 
     # the session over a copy of tcp's socket (tcp closes its own where its holder lets go)
-    fn Conn.over(tcp net.Conn&, host String&, ca String&, pin Array<U8>&, learn Bool, wait time.Duration) Conn ? Error {
+    fn Conn.over(tcp net.Conn&, host String&, ca String&, pin Array<U8>&, learn Bool, wait time.Duration, until I64) Conn ? Error {
         ctx :~ try newContext(ca, pin.Len() > 0 or learn)
         fd := unistd.dup(tcp.Fd())
-        session :~ try newSession(ctx, fd, host, pin, learn, wait)
-        return Conn(fd, session, ctx)
+        session :~ try newSession(ctx, fd, host, pin, learn, wait, until)
+        c := Conn(fd, session, ctx)
+        if until != 0: c.SetDeadline(until, wait)
+        return c
     }
 
     # the Error for a read or write that returned "n" <= 0: what SSL_get_error says of it. A close_notify, and a
@@ -244,10 +283,13 @@ if TargetOs != "windows" and TargetOs != "macos" {
     # sent has been read, Timeout when a timeout set by SetTimeout passes first
     fn (c mut Conn&) Read(buf mut Array<U8>&) Array<U8>& ? Error {
         if buf.Len() == 0: return buf[:0]
-        fresh()
-        n := ssl.SSL_read(c.session, buf, I32(buf.Len().Min(0x7FFFFFFF)))
-        if n <= 0: try failure(c.session, n)
-        return buf[:I64(n)]
+        for {
+            fresh()
+            n := ssl.SSL_read(c.session, buf, I32(buf.Len().Min(0x7FFFFFFF)))
+            if n > 0: return buf[:I64(n)]
+            if c.until == 0 or not ready(c.session, c.fd, n, c.each, c.until): try failure(c.session, n)
+        }
+        unreachable
     }
 
     # all of data written, however many records it takes - failing with Closed when the other side has gone, Timeout
@@ -257,13 +299,24 @@ if TargetOs != "windows" and TargetOs != "macos" {
         for sent < data.Len() {
             fresh()
             n := ssl.SSL_write(c.session, data[sent:], I32((data.Len() - sent).Min(0x7FFFFFFF)))
-            if n <= 0: try failure(c.session, n)
-            sent += I64(n)
+            if n > 0 {
+                sent += I64(n)
+                continue
+            }
+            if c.until == 0 or not ready(c.session, c.fd, n, c.each, c.until): try failure(c.session, n)
         }
     }
 
     # a Read or Write waiting longer than d fails with Timeout from now on; 0 waits for ever (the default)
     fn (c Conn&) SetTimeout(d time.Duration): waitOn(c.fd, d)
+
+    # from now on no Read or Write waits longer than "each" at a time (0: as long as is left), and both fail with Timeout once
+    # time.Now has passed "until", however the bytes trickle in; a deadline stays, SetTimeout does not lift it
+    fn (c mut Conn&) SetDeadline(until I64, each time.Duration) {
+        c.until = until
+        c.each = each
+        atOnce(c.fd)
+    }
 
     # reads and writes on the socket fd waiting longer than d fail; 0 waits for ever
     fn waitOn(fd I32, d time.Duration) {
@@ -381,6 +434,7 @@ if TargetOs == "windows" {
         sizes := Array<U32>(5)
         raw := Array<U8>(rawCap)
         rawLen I64 = 0
+        until I64 = 0                 # SetDeadline's, 0 for none
         plain := Array<U8>(rawCap)
         plainAt I64 = 0
         plainLen I64 = 0
@@ -492,24 +546,25 @@ if TargetOs == "windows" {
     }
 
     # the session over a copy of tcp's socket
-    fn Conn.over(tcp net.Conn&, host String&, ca String&, pin Array<U8>&, learn Bool, wait time.Duration) Conn ? Error {
+    fn Conn.over(tcp net.Conn&, host String&, ca String&, pin Array<U8>&, learn Bool, wait time.Duration, until I64) Conn ? Error {
         fd := try duplicate(tcp.Fd())
         cred := try credentials() catch Error e {
             closesocket(U64(fd))
             error e
         }
         c := Conn(fd, cred, host.ToC())
-        c.SetTimeout(wait) # a server that stops answering ends the handshake with Timeout
+        c.SetDeadline(until, wait) # a server that stops answering ends the handshake with Timeout
         try c.settle(try c.step(true))
         try c.check(host, ca, pin, learn)
         if QueryContextAttributesA(c.ctx, 4, c.sizes) != secOk: error Error.Failed # SECPKG_ATTR_STREAM_SIZES
-        c.SetTimeout(time.Duration.Millis(0))                                      # reads wait as long as the caller says again
+        if until == 0: c.SetTimeout(time.Duration.Millis(0))                       # reads wait as long as the caller says again
         return c
     }
 
     # more bytes from the socket after raw[:rawLen]
     fn (c mut Conn&) fill() ? Error {
         if c.rawLen == c.raw.Len(): error Error.Failed
+        if past(c.until): error Error.Timeout
         n := recv(U64(c.fd), c.raw[c.rawLen:], I32(c.raw.Len() - c.rawLen), 0)
         if n == 0: error Error.Closed
         if n > 0 {
@@ -776,6 +831,13 @@ if TargetOs == "windows" {
         setsockopt(U64(c.fd), 0xFFFF, 0x1006, v, 4)
         setsockopt(U64(c.fd), 0xFFFF, 0x1005, v, 4)
     }
+
+    # from now on no Read or Write waits longer than "each" at a time (0: as long as is left), and both fail with Timeout once
+    # time.Now has passed "until", however the bytes trickle in (a wait begun before it may end after); a deadline stays, SetTimeout does not lift it
+    fn (c mut Conn&) SetDeadline(until I64, each time.Duration) {
+        c.until = until
+        c.SetTimeout(each)
+    }
 }
 
 if TargetOs == "macos" {
@@ -876,14 +938,23 @@ if TargetOs == "macos" {
         }
     }
 
-    # Secure Transport's read callback: the *len bytes it asks for read from the socket "conn" into data, *len set to
+    # what the callbacks are given: the socket, and above its 32 bits the deadline in units of 2^24 ns (0: none), rounded up
+    fn connection(fd I32, until I64) U64 { return U64(fd) | (U64((until >> 24) + 1) << 32 if until != 0 else U64(0)) }
+
+    fn late(conn U64) Bool { return conn >> 32 != 0 and time.Now() >> 24 >= I64(conn >> 32) }
+
+    # Secure Transport's read callback: the *len bytes it asks for read from the socket of "conn" into data, *len set to
     # how many came - all of them, or fewer with the reason why not
     export fn olangTlsMacosRead(conn U64, data CVoid?&, len CVoid?&) I32 {
         buf := Array<U8>(sizeAt(len))
         got I64 = 0
         st I32 = 0
         for got < buf.Len() and st == 0 {
-            n := sock.recv(I32(conn), buf[got:], U64(buf.Len() - got), 0)
+            if late(conn) {
+                st = errSslWouldBlock
+                break
+            }
+            n := sock.recv(I32(conn & 0x7FFFFFFF), buf[got:], U64(buf.Len() - got), 0)
             if n > 0 {
                 got += I64(n)
                 continue
@@ -902,7 +973,11 @@ if TargetOs == "macos" {
         sent I64 = 0
         st I32 = 0
         for sent < buf.Len() and st == 0 {
-            n := sock.send(I32(conn), buf[sent:], U64(buf.Len() - sent), 0)
+            if late(conn) {
+                st = errSslWouldBlock
+                break
+            }
+            n := sock.send(I32(conn & 0x7FFFFFFF), buf[sent:], U64(buf.Len() - sent), 0)
             if n > 0 {
                 sent += I64(n)
                 continue
@@ -916,7 +991,7 @@ if TargetOs == "macos" {
 
     # the session over a copy of tcp's socket: the handshake, stopped where the server's certificate has come to check
     # it as Dial says, then finished
-    fn Conn.over(tcp net.Conn&, host String&, ca String&, pin Array<U8>&, learn Bool, wait time.Duration) Conn ? Error {
+    fn Conn.over(tcp net.Conn&, host String&, ca String&, pin Array<U8>&, learn Bool, wait time.Duration, until I64) Conn ? Error {
         fd := unistd.dup(tcp.Fd())
         if fd < 0: error Error.Failed
         session :~ SSLCreateContext(null, 1, 0) # kSSLClientSide, kSSLStreamType
@@ -932,7 +1007,7 @@ if TargetOs == "macos" {
         ok = ok and SSLSetProtocolVersionMin(session, tls12) == 0
         ok = ok and SSLSetSessionOption(session, 0, 1) == 0 # kSSLSessionOptionBreakOnServerAuth
         if not ok: error Error.Failed
-        c.SetTimeout(wait) # a server that stops answering ends the handshake
+        c.SetDeadline(until, wait) # a server that stops answering ends the handshake
         checked := false
         for {
             st := SSLHandshake(session)
@@ -945,7 +1020,7 @@ if TargetOs == "macos" {
             error Error.Handshake
         }
         if not checked and not learn: try noCertificate(pin)
-        c.SetTimeout(time.Duration.Millis(0)) # reads wait as long as the caller says again
+        if until == 0: c.SetTimeout(time.Duration.Millis(0)) # reads wait as long as the caller says again
         return c
     }
 
@@ -1115,6 +1190,13 @@ if TargetOs == "macos" {
         for i in range 4: tv[8 + i] = U8((usec >> (8 * i)) & 0xFF)
         sock.setsockopt(c.fd, solSocket, soRcvtimeo, tv, 16)
         sock.setsockopt(c.fd, solSocket, soSndtimeo, tv, 16)
+    }
+
+    # from now on no Read or Write waits longer than "each" at a time (0: as long as is left), and both fail with Timeout once
+    # time.Now has passed "until", however the bytes trickle in (a wait begun before it may end after); a deadline stays, SetTimeout does not lift it
+    fn (c mut Conn&) SetDeadline(until I64, each time.Duration) {
+        SSLSetConnection(c.session, connection(c.fd, until))
+        c.SetTimeout(each)
     }
 }
 
