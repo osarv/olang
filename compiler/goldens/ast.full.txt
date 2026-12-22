@@ -371,6 +371,16 @@
 === checks/cases/nomainhidden.olang
 | -- diagnostics
 | error R1a 3:12
+=== checks/cases/o8dvaluegeneric.olang
+| ASSIGN 9:13-9:92
+| EXPR 10:18-10:24
+| FIELD 6:5-6:21
+| FN 10:1-10:26
+| FN 9:1-9:94
+| TYPE 5:1-7:2
+| VAR 8:1-8:18
+| -- diagnostics
+| error  12:4
 === checks/cases/parsedropcomp.olang
 | -- diagnostics
 | error  4:22
