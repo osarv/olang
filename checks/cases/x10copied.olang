@@ -1,0 +1,11 @@
+# check: fail error[X10]: 'd' is a Db&: the value of Db, an extern type, cannot be copied out of it
+# X10: ':=' copies the value a reference names, and an extern type has none - it got to the emitter, which stopped on
+# "a type with no layout"
+extern type Db
+
+fn use(d Db&) {
+    x := d
+    assert x == d
+}
+
+fn main() ? { }

@@ -1,0 +1,7 @@
+import "fvhook"
+import "fvsend"
+
+fn main() {
+    fvhook.Send = fvsend.Send
+    Print("fv " + $fvhook.Use())
+}

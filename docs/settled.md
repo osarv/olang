@@ -1055,7 +1055,9 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   held in a field (the self-build's ten), a payload, an `any`, a capture. A closure's capture scopes are the plan's (`caps`) in the evaluator as in
   the native code, never the environment's for a capture held by value. The compiler's helpers: `lowering` holds the scope pass's plan by reference
   (`Lowerer.planFor`), `explain Lowerer.LowerKey` says "lw outlives return" alone, and the cold self-build's lower+emit
-  peak fell 3814 -> 2990 MB.
+  peak fell 3814 -> 2990 MB. What a call, a match or a temporary argument builds for a place in such a scope is built there (`buildable`,
+  2026-12-22), and a value local lent to a constructor keeping it is lifted to where its references live where something
+  can be stored through the parameter.
 - **Scopes belong to one thread (P2, decision 48).** A task's scope arguments are private stand-ins folded at the join. A stand-in is made in the join block's own scope (P2b, 2026-11-17, mine), so a loop of joins keeps nothing; what
   may outlive the join - a closure, a generator, a scope handle - holds its keeper, a forwarder made in the stand-in's
   storage (handed to the parent at the fold), and regions made in a stand-in become the parent's at the fold.
@@ -1809,3 +1811,4 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   CLAUDE.md, Claude, or the design process. A language change is made spec-first: write the rule in `SPEC.md`,
   implement so the code conforms, then record the *why* here (and in HISTORY.md).
 - **std/http keeps secrets out of curl's arguments (2026-12-12):** the header fields reach curl as a configuration on its standard input (`--config -`, values quoted for it) and a request body in a file made with `os.File.CreateNew` (owner-only 0600, O_EXCL so nothing at the path is followed or reused), removed when the request ends; arguments show in every user's process list. `File.CreateNew(path)` fails with `Error.Exists` when anything is at `path`.
+- **std/p256, aes, ccm, kdf, spake2p (2026-12-22):** constant time on secrets without tables: AES's S-box computed on a block at once in a U128, P-256 in four-word Montgomery form with one complete addition formula and a masked add at every bit; points from outside checked to be on the curve, only the 65-byte form taken; ECDSA nonces are RFC 6979's; `p256.Key` renders as `Key(secret)`; SPAKE2+ has both RFC 9383's and draft-bar-cfrg-spake2plus-02's key schedule. The vectors are `tests/crypto_vectors.olang`, written apart from the modules. How the timing was checked: HISTORY "std/p256, std/aes".

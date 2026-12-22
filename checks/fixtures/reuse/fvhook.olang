@@ -1,0 +1,11 @@
+import "fvtype"
+
+Send mut fn?&(p fvtype.Pass&) fvtype.Answer = null
+
+fn Use() I64 {
+    f := Send
+    if f is null: return 0
+    p := fvtype.Pass(3)
+    a := f(p)
+    return a.Status
+}

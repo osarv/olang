@@ -1,0 +1,118 @@
+# aes - one block of AES-128 encryption (FIPS 197), the building block of std/ccm: encrypting a message with Block alone
+# is not safe. Constant time: the S-box is computed (the inverse in GF(2^8), then the affine map) on all sixteen bytes
+# side by side in a U128, so no table is read at an address, and no branch taken, that depends on the key or the block.
+# Imported with `import "std/aes"`.
+
+type Bad error {
+    Size                                           # the key or the block is not 16 bytes
+}
+
+# the byte b in each of the sixteen bytes
+fn every(b U64) U128 {
+    half := U128(b * 0x0101010101010101)
+    return half | (half << 64)
+}
+
+Ones U128 = every(0x01)
+Row0 U128 = U128(0xff000000ff) | (U128(0xff000000ff) << 64)     # the state's first row: byte 0 of every column
+
+# each byte times x in GF(2^8), modulo x^8 + x^4 + x^3 + x + 1
+fn double(a U128) U128 {
+    high := (a >> 7) & Ones
+    return ((a & every(0x7f)) << 1) ^ high ^ (high << 1) ^ (high << 3) ^ (high << 4)
+}
+
+# the bytes multiplied in pairs in GF(2^8)
+fn times(a U128, b U128) U128 {
+    p U128 = a
+    r U128 = 0
+    for i in range 8 {
+        bit := (b >> U128(i)) & Ones
+        r ^= p & ((bit << 8) - bit)                # 0xff in the bytes whose bit is set
+        p = double(p)
+    }
+    return r
+}
+
+# each byte turned left by n bits
+fn turned(a U128, n U64) U128 {
+    return ((a & every(0xff >> n)) << U128(n)) | ((a >> U128(8 - n)) & every(0xff >> (8 - n)))
+}
+
+# the S-box of each byte: its inverse a^254 (zero stays zero), then the affine map
+fn sub(a U128) U128 {
+    a2 := times(a, a)
+    a3 := times(a2, a)
+    a6 := times(a3, a3)
+    a12 := times(a6, a6)
+    r := times(a12, a3)                            # a^15
+    for _ in range 4: r = times(r, r)              # a^240
+    r = times(times(r, a12), a2)
+    return r ^ turned(r, 1) ^ turned(r, 2) ^ turned(r, 3) ^ turned(r, 4) ^ every(0x63)
+}
+
+# row r of the state turned left by r columns
+fn shiftRows(s U128) U128 {
+    r1 := s & (Row0 << 8)
+    r2 := s & (Row0 << 16)
+    r3 := s & (Row0 << 24)
+    return (s & Row0) | (r1 >> 32) | (r1 << 96) | (r2 >> 64) | (r2 << 64) | (r3 >> 96) | (r3 << 32)
+}
+
+# every column with its rows turned up by one
+fn up(s U128) U128 { return ((s >> 8) & ~(Row0 << 24)) | ((s & Row0) << 24) }
+
+fn mixColumns(s U128) U128 {
+    s1 := up(s)
+    s2 := up(s1)
+    return double(s ^ s1) ^ s1 ^ s2 ^ up(s2)
+}
+
+# the next round's key
+fn nextKey(k U128, rcon U128) U128 {
+    last := U128(U64(k >> 96))
+    t := sub((last >> 8) | ((last & 0xff) << 24)) & 0xffffffff
+    t ^= rcon
+    t |= t << 32
+    r := k ^ (k << 32)
+    return r ^ (r << 64) ^ t ^ (t << 64)
+}
+
+fn load(b Array<U8>&) U128 {
+    v U128 = 0
+    for i in range 16: v |= U128(b[i]) << U128(8 * i)
+    return v
+}
+
+# the 16 bytes of block encrypted with the 16 bytes of key
+fn Block(key Array<U8>&, block Array<U8>&) Array<U8> ? Bad {
+    if key.Len() != 16 or block.Len() != 16: error Bad.Size
+    k := load(key)
+    s := load(block) ^ k
+    rcon U128 = 1
+    for round in range 10 {
+        s = shiftRows(sub(s))
+        if round < 9: s = mixColumns(s)
+        k = nextKey(k, rcon)
+        rcon = double(rcon)
+        s ^= k
+    }
+    out := Array<U8>(16)
+    for i in range 16: out[i] = U8(U64(s >> U128(8 * i)) & 0xff)
+    return out
+}
+
+if TestBuild {
+
+test "the S-box and FIPS 197's example" {
+    assert sub(0) == every(0x63) and sub(every(0x53)) == every(0xed)
+    key := Array<U8>(16)
+    block := Array<U8>(16)
+    for i in range 16 {
+        key[i] = U8(i)
+        block[i] = U8(17 * i)
+    }
+    assert Block(key, block)! == Array<U8>[0x69, 0xc4, 0xe0, 0xd8, 0x6a, 0x7b, 0x04, 0x30, 0xd8, 0xcd, 0xb7, 0x80, 0x70, 0xb4, 0xc5, 0x5a]
+}
+
+}
