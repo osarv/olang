@@ -173,6 +173,25 @@
 | ok - parallel: copies each value of a parallel declaration and assignment
 | ok - captured: copies what a captured value owns, by its Copy
 | ok - a declared Copy copying its own type copies part by part
+=== test tests/crypto_vectors.olang
+| status 0
+| ok - AES-128: FIPS 197 C.1 and B
+| ok - AES-128 refuses other sizes
+| ok - AES-128-CCM: NIST CAVP and Wycheproof
+| ok - CCM: every changed byte, a cut, another nonce or key fails; sizes at the limits
+| ok - HKDF-SHA256: RFC 5869 and Wycheproof
+| ok - PBKDF2-HMAC-SHA256: RFC 7914 and Wycheproof
+| ok - P-256 public keys: NIST CAVP
+| ok - P-256 points: NIST CAVP
+| ok - P-256 ECDH: NIST CAVP and Wycheproof, off-curve and compressed points refused
+| ok - P-256 ECDSA verify: NIST CAVP and Wycheproof
+| ok - P-256 ECDSA sign: RFC 6979 A.2.5, and what it signs verifies
+| ok - P-256 keys: the range's edges, negation, sums
+| ok - P-256 Reduce
+| ok - SPAKE2+: RFC 9383 appendix C and draft-bar-cfrg-spake2plus-02 appendix B, both ends
+| ok - SPAKE2+ registration: the Matter test device's published verifier
+| ok - SPAKE2+ gives nothing before the other side's proof: wrong password, changed share, proof or context
+| ok - secrets do not show when a value is written as text
 === test tests/cshare.olang
 | status 0
 | ok - a struct two C modules translate alike is one type
@@ -636,6 +655,12 @@
 | status 0
 | ok - the null test is '== null' and '!= null', never Eq, at run time and while compiling
 | ok - a test that holds narrows: after an assert, a leaving if, inside and/or, through a loop
+=== test tests/osdisk.olang
+| status 0
+| ok - a lock is one File's until it is let go of, in this program and in others
+| ok - a program started while a lock is held does not keep it
+| ok - Sync and SyncDir answer for a file and a folder, and say what is wrong
+| ok - FreeSpace is the disk's, for a file and a folder alike
 === test tests/packed.olang
 | status 0
 | ok - Header: fields read and written by their bits alone, computed while compiling as at run time
@@ -1673,6 +1698,9 @@
 | ok - D8a: another module's default reads its own global, never a caller's type variable of that name
 | ok - D8a/D16: a lambda default from another module
 | ok - G12: sh.PickSecond<I64> names an instance, called or as a value
+=== test std/aes.olang
+| status 0
+| ok - the S-box and FIPS 197's example
 === test std/arith.olang
 | status 0
 | ok - integers: what fits is the plain result, what does not fails
@@ -1722,6 +1750,9 @@
 | ok - Token.After: a deadline fires on the virtual clock
 | ok - a busy task stops when the token is cancelled
 | ok - a deferred Cancel lets a join block's tasks stop, on an error too
+=== test std/ccm.olang
+| status 0
+| ok - what is sealed opens, and not once changed
 === test std/chacha.olang
 | status 0
 | ok - Block: RFC 8439 2.3.2's block
@@ -1841,6 +1872,7 @@
 | ok - a request read from bytes, and written back
 | ok - a response read from bytes: by length, chunked, to the close, and none
 | ok - chunked coding: encoded, decoded, and its edge cases
+| ok - a chunked response and the ones after it on one connection, however the bytes arrive
 | ok - malformed heads are refused, long ones too
 | ok - redirects make the next request
 | ok - the server on loopback answers the client
@@ -1912,6 +1944,9 @@
 | ok - a value of any type read through its constructor
 | ok - error values are written as their words, and read back
 | ok - whole numbers are read and written exactly, through I64's and U64's ranges
+=== test std/kdf.olang
+| status 0
+| ok - RFC 5869's first example, RFC 7914's PBKDF2 example
 === test std/list.olang
 | status 0
 | ok - an empty list
@@ -1998,6 +2033,7 @@
 | ok - MkDir and MkDirAll make directories
 | ok - ReadDir, Rename and Remove
 | ok - Link gives a file a second name, and fails where the name is taken
+| ok - RealPath: a real path is written with / and never with a backslash
 | ok - ReadLink, RealPath and Cwd
 | ok - ReadFile names why it failed
 | ok - what os gives back lives where it is put
@@ -2020,6 +2056,10 @@
 | ok - the test before ended with f's scopes closed
 | ok - Process.WaitUntil: blocks until the program ends, the token is cancelled or the deadline passes
 | ok - RunOnStack from tasks builds into the program's scope through each task's own part of it
+=== test std/p256.olang
+| status 0
+| ok - field numbers: the constants, an inverse, the ends of the range
+| ok - both sides share one secret; a signature holds for its message alone
 === test std/pair.olang
 | status 0
 | ok - a pair holds its two values, its types inferred
@@ -2091,6 +2131,9 @@
 | ok - the FIPS 180-4 test vectors
 | ok - a Hasher fed in pieces gives the digest of the whole
 | ok - Hmac: RFC 4231's test vectors, the data whole or in pieces
+=== test std/spake2p.olang
+| status 0
+| ok - both sides end with one key, and a wrong password with none
 === test std/stats.olang
 | status 0
 | ok - Sum, Mean, Variance and StdDev
@@ -2126,6 +2169,7 @@
 === test std/tls.olang
 | status 0
 | ok - a session to a server whose certificate is trusted and names the host carries bytes both ways
+| ok - an error another session left behind fails no read or write of a good one
 | ok - a session to a port nothing listens at fails with the TCP error
 | ok - a handshake with a server that never answers ends after HandshakeMs
 === test std/url.olang
@@ -3653,6 +3697,8 @@
 | status 0
 === run s12bstmtline.olang
 | status 0
+=== run s13altsbind.olang
+| status 0
 === run s13caltscope.olang
 | status 0
 === run s13fexhaustive.olang
@@ -4300,6 +4346,10 @@
 === run x13qsort.olang
 | status 0
 === run x17header.olang
+| status 0
+=== run x3address.olang
+| status 0
+=== run x3addressquick.olang
 | status 0
 === run x9linkmath.olang
 | status 0

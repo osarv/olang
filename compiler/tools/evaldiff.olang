@@ -64,6 +64,7 @@ Skipped Array<String&> = Array<String&>[
     "std/https.olang - its server's Accept blocks in C for a task the client's join runs only after it (B3e)"
     "tests/atomics_litmus.olang - each litmus test's tasks spin on atomics another task stores, and the interpreter runs a join's tasks one after another (B3e)"
     "tests/sync_ordering.olang - its spinlock and flag-publish tasks spin until another task runs beside them (B3e)"
+    "tests/crypto_vectors.olang - fifteen hundred vectors, most a multiplication on a curve: over ten minutes interpreted"
     "checks/cases/gemmflat.olang - matrix products over ten minutes interpreted (the memory it holds flat is the build's)"
     # O8e: a million nodes churned, minutes interpreted, and the peak each asserts is the interpreting compiler's
     "checks/cases/o8earrays.olang - a million nodes churned, minutes interpreted; its peak is the compiler's under interpret"
