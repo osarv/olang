@@ -1,0 +1,75 @@
+# What a program that must not lose data asks of the system (std/os): a file locked, written through to the disk, and the
+# space left. Here and not in std/os, whose tests need POSIX: these run on Windows too
+import "std/os"
+
+test "a lock is one File's until it is let go of, in this program and in others" {
+    try os.MkDirAll("build/os_disk")
+    try os.WriteFile("build/os_disk/lock", "kept")
+    path := "build/os_disk/lock"
+    refused := false
+    {
+        f := try os.File.Lock(path)
+        try os.File.Lock(path) catch os.Error.Locked e { refused = e.path == path } catch { }
+        assert refused
+        assert (try os.ReadFile(path)) == "kept" # taking it empties nothing, and it keeps no reader out
+        try f.Sync()
+        if TargetOs == "linux": assert os.Run("flock -n build/os_disk/lock true") != 0 # another program is refused
+    }
+    try os.File.Lock(path)                     # let go of with its File
+    try os.File.Lock("build/os_disk/lock_new") # made where it was not there
+    assert os.Exists("build/os_disk/lock_new")
+    missing := false
+    try os.File.Lock("build/os_disk/none/lock") catch os.Error.NotFound { missing = true } catch { }
+    assert missing
+}
+
+# a program started while the lock at "path" is held, the lock let go of
+fn startedUnderLock(path String&) os.Process ? os.Error {
+    f := try os.File.Lock(path)
+    return try os.Process.Start("sleep", "20")
+}
+
+test "a program started while a lock is held does not keep it" {
+    if TargetOs == "windows": return
+    path := "build/os_disk/lock_child"
+    try os.MkDirAll("build/os_disk")
+    p := try startedUnderLock(path)
+    free := true
+    try os.File.Lock(path) catch { free = false }
+    assert free
+    p.Kill()
+    try p.Wait()
+}
+
+test "Sync and SyncDir answer for a file and a folder, and say what is wrong" {
+    try os.MkDirAll("build/os_disk/synced")
+    f := try os.File.Create("build/os_disk/synced/a")
+    try f.Write("data")
+    try f.Sync()
+    try os.SyncDir("build/os_disk/synced")
+    try os.SyncDir(".")
+    bad := false
+    try os.File(-1).Sync() catch { bad = true }
+    assert bad
+    notDir := false
+    try os.SyncDir("build/os_disk/synced/a") catch os.Error.NotDir { notDir = true } catch { }
+    assert notDir
+    missing := false
+    try os.SyncDir("build/os_disk/nowhere") catch os.Error.NotFound { missing = true } catch { }
+    assert missing
+}
+
+test "FreeSpace is the disk's, for a file and a folder alike" {
+    try os.MkDirAll("build/os_disk")
+    try os.WriteFile("build/os_disk/space", "x")
+    n := try os.FreeSpace("build/os_disk")
+    assert n > 0
+    assert (n - try os.FreeSpace("build/os_disk/space")).Abs() < 1 << 30
+    if TargetOs == "linux" {
+        said := (try os.Output.Exec("df", "-B1", "--output=avail", "build/os_disk")).Stdout.Trim().Split("\n")
+        assert (n - try said[1].Trim().ParseInt()).Abs() < 1 << 30
+    }
+    missing := false
+    try os.FreeSpace("build/os_disk/nowhere") catch os.Error.NotFound { missing = true } catch { }
+    assert missing
+}

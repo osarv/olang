@@ -45,7 +45,7 @@ Scenarios := Array<String&>["fix", "strheld", "reuseall", "fuzz", "testfuzz", "b
                      "preludestale", "bits", "remote", "tcrash", "ttolerant", "vecalias", "output", "remotestale"
                      "format", "lazytype", "manymods", "k2", "listloop", "typereview", "osexit", "retslot", "readfirst", "protopriv"
                      "s18c", "regions", "manyifs", "enumwords", "twolists", "opvis", "static", "remotebad", "nestdeep"
-                     "nestparse", "catchcontinue", "words", "diag", "sidebyside", "cinterop", "embed", "earlyfree", "freeing", "widealign", "definit"
+                     "nestparse", "catchcontinue", "words", "diag", "sidebyside", "cinterop", "embed", "cinputs", "earlyfree", "freeing", "widealign", "definit"
                      "profile", "apicaps", "listing", "memoryplaced", "scopefind", "twins", "weakmods", "clones", "fieldset"
                      "agentdiag", "prompt", "promptkeys", "spinner", "jupyter", "notebook", "checkedbuild", "linkinline", "racetests", "dwarf"
                      "nodump", "cdiffer"]
@@ -351,7 +351,8 @@ fn runCase(name String&) String& {
     if status != 0: return failure($name + " did not build", dir)
     bin :~ base
     san := false
-    for f in flags.Split(" ") {                 # -debug, -race and -sanitize name their binary for what it was built as
+    for f in flags.Split(" ") {                 # -quick, -debug, -race and -sanitize name their binary for what it was built as
+        if f == "-quick": bin ~ $base + ".quick"
         if f == "-debug": bin ~ $base + ".debug"
         if f == "-race": bin ~ $base + ".race"
         if f == "-sanitize": san = true
@@ -461,6 +462,7 @@ fn scenario(r mut report&, name String&) ? Failed {
         case "reuseall" { }
         case "records" { try records(r) }
         case "embed" { try embedded(r) }
+        case "cinputs" { try cinputs(r) }
         case "interp" { try interp(r) }
         case "interpbuilt" { try interpbuilt(r) }
         case "prompt" { try prompt(r) }
@@ -1754,6 +1756,38 @@ fn embedded(r mut report&) ? Failed {
     try r.expect(sh(dir, $env + "\"$OLANG\" build peek.olang > out.txt 2>&1") != 0, "a remote module embedding a link out of it built", dir)
     try r.expect(outOf(dir).Contains("error[E38]: embed 'data.txt' reads no file: it leaves example.com/me/tools, through a link")
                  "the remote link's error", dir)
+}
+
+# X17, X9: what C gives a program is part of what it was built from - a header an imported header includes, an imported C
+# file, a static library: each changed, its size kept and its time put back, the next build's program has the new one
+test "a changed C header, C file or library is never left out of the next build" { assert passed("cinputs") }
+
+fn cinputs(r mut report&) ? Failed {
+    dir :~ fresh("cinputs")
+    zed := "printf 'int zed(void) { return %s; }\\n' "
+    lib := " > zed.c && clang -c zed.c -o zed.o && rm -f libzed.a && ar rcs libzed.a zed.o && touch -d @1700000000 libzed.a"
+    kept := "touch -d @1700000000 deep.h own.c"
+    build := " && LIBRARY_PATH=$PWD \"$OLANG\" build app.olang > out.txt 2>&1 && ./build/app > run.txt"
+    try r.expect(sh(dir, "printf '#define DEEP 5\\n' > deep.h && printf '#include \"deep.h\"\\nstatic inline int hv(void) { return DEEP; }\\n' > a.h && " + $
+                    "printf 'int own(void) { return 100; }\\n' > own.c && printf 'int zed(void);\\n' > zed.h && " + $
+                    "printf 'import \"std/io\"\\nimport a \"a.h\"\\nimport own \"own.c\"\\nimport z \"zed.h\" link \"zed\"\\n" + $
+                    "fn main() ? { try io.PutLn($a.hv() + \" \" + $own.own() + \" \" + $z.zed()) }\\n' > app.olang") == 0, "writing the program", dir)
+    try r.expect(sh(dir, $zed + "1" + $lib + " && " + $kept + $build) == 0, "the first build", dir)
+    try r.expect(sh(dir, "grep -qx '5 100 1' run.txt") == 0, "the first build's output: expected '5 100 1'", dir)
+    try r.expect(sh(dir, "sed -i 's/5/7/' deep.h && " + $kept + $build) == 0, "the build after the header's edit", dir)
+    try r.expect(sh(dir, "grep -qx '7 100 1' run.txt") == 0, "the output after the header's edit: expected '7 100 1'", dir)
+    try r.expect(sh(dir, "sed -i 's/100/200/' own.c && " + $kept + $build) == 0, "the build after the C file's edit", dir)
+    try r.expect(sh(dir, "grep -qx '7 200 1' run.txt") == 0, "the output after the C file's edit: expected '7 200 1'", dir)
+    # a library found by its name: told apart by its size and time, as the linker's list of what it read has them
+    try r.expect(sh(dir, $zed + "2" + $lib + " && touch libzed.a" + $build) == 0, "the build after the library's change", dir)
+    try r.expect(sh(dir, "grep -qx '7 200 2' run.txt") == 0, "the output after the library's change: expected '7 200 2'", dir)
+    # ...and named by its path, by what it holds
+    try r.expect(sh(dir, "sed -i 's/link \"zed\"/link \"libzed.a\"/' app.olang && touch -d @1700000000 libzed.a" + $build) == 0, "the build by path", dir)
+    try r.expect(sh(dir, $zed + "3" + $lib + $build) == 0, "the build after the library at a path changed", dir)
+    try r.expect(sh(dir, "grep -qx '7 200 3' run.txt") == 0, "the output after the library at a path changed: expected '7 200 3'", dir)
+    # nothing changed: nothing linked again
+    try r.expect(sh(dir, "stat -c %Y.%y build/app > one && LIBRARY_PATH=$PWD \"$OLANG\" build app.olang > out.txt 2>&1 && " + $
+                    "stat -c %Y.%y build/app > two && cmp -s one two") == 0, "a build with nothing changed links nothing", dir)
 }
 
 # B3e: the evaluator (OLANG_EVALUATE=1) runs a program as the built program runs - the same output, exit status and report of an

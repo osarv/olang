@@ -981,12 +981,63 @@ fn (r mut Resolver&) paramStart(p ast.Param&) {
     if r.locals[i].Name == p.Name: r.paramStarts.Put(i, I64(p.Sp.Start))
 }
 
+# D3, C2a, T17, T30, G1: a name of a declaration's own list - its fields, cases, parameters, methods - that the list has
+# already is an error, naming the first: every use of the name would mean that one
+fn (r mut Resolver&) once(seen mut Map<source.NameId, source.Span>&, n source.NameId, sp source.Span) {
+    if n == source.NameId(0) or r.text(n) == "_": return
+    if n not in seen {
+        seen.Put(n, sp)
+        return
+    }
+    rec := r.L.Diags.Error(r.at(r.mi, sp), msgs.DeclaredTwice(r.tok(n)))
+    r.L.Diags.Note(rec, r.at(r.mi, seen.Get(n)!), msgs.NoteDeclaredHere(r.tok(n)))
+}
+
+# C2a: a constructor's fields, each a name of its own. One named as a parameter with a value of its own is the checker's
+# to say; a pun is the parameter's field
+fn (r mut Resolver&) fieldsOnce(s ast.StructBody&) {
+    seen Map<source.NameId, source.Span>
+    for st in s.Body {
+        match st {
+            case ast.Stmt.Var(_, v) if v.Field {
+                for i, n in v.Names: r.once(seen, n, v.NameSps[i])
+            }
+            case _ { }
+        }
+    }
+}
+
+# T17: an enum's cases, and each one's payload, by names of their own
+fn (r mut Resolver&) casesOnce(cases Array<ast.CaseDecl&>&) {
+    seen Map<source.NameId, source.Span>
+    for c in cases {
+        r.once(seen, c.Name, c.Sp)
+        parts Map<source.NameId, source.Span>
+        for p in c.Payload: r.once(parts, p.Name, r.nameSpan(r.mi, p.Sp.Start, p.Name))
+    }
+}
+
+# S13: what one alternative of a case binds (of the clause's names, bound), each name once - one bound twice would name only one of the two values
+fn (r mut Resolver&) bindsOnce(p ast.Pattern&, bound Vec<source.NameId>&, seen mut Map<source.NameId, source.Span>&) {
+    match p {
+        case ast.Pattern.Bind(sp, n), ast.Pattern.Rest(sp, n) if n in bound { r.once(seen, n, sp) }
+        case ast.Pattern.Type(_, _, n, sp) if n in bound { r.once(seen, n, sp) }
+        case ast.Pattern.Case(_, _, subs), ast.Pattern.Elems(_, _, subs) {
+            for s in subs: r.bindsOnce(s, bound, seen)
+        }
+        case ast.Pattern.Field(_, _, sub) { r.bindsOnce(sub, bound, seen) }
+        case _ { }
+    }
+}
+
 # a function's or a constructor's type-parameter list (G3, G10d, QW): every item declared for the rest of its item,
 # then the constraints read, so an item's may name a later one
 fn (r mut Resolver&) typeParams(tps Array<ast.TypeParam&>&) {
     if tps.Len() == 0: return
+    seen Map<source.NameId, source.Span>
     for p in tps {
         nsp := r.nameSpan(r.mi, p.Sp.Start, p.Name)
+        r.once(seen, p.Name, nsp)
         r.bind(p.Name, nsp, What.TypeVar)
         r.record(nsp, Ref(What.TypeVar, r.mi, r.locals.Len() - 1))
     }
@@ -1047,7 +1098,9 @@ fn (r mut Resolver&) param(p ast.Param&, body Bool) {
 
 fn (r mut Resolver&) typeDecl(t ast.TypeDecl&) {
     if t.Params.Len() > 0 {
+        seen Map<source.NameId, source.Span>
         for p in t.Params {
+            r.once(seen, p.Name, p.Sp)
             r.typeRef(p.Ty)
             for a in p.Also: r.typeRef(a)
             r.typeRef(p.Dflt)
@@ -1057,6 +1110,7 @@ fn (r mut Resolver&) typeDecl(t ast.TypeDecl&) {
     if t.Body is null: return
     match t.Body {
         case ast.TypeBody.Struct(s) {
+            r.fieldsOnce(s)
             m0 := r.mark()
             r.typeParams(s.TypeParams)
             for p in s.TypeParams: r.typeRef(p.Dflt)
@@ -1082,6 +1136,7 @@ fn (r mut Resolver&) typeDecl(t ast.TypeDecl&) {
         }
         case ast.TypeBody.Enum(cases, raw) {
             if raw is not null { r.typeRef(raw) }   # T17e
+            r.casesOnce(cases)
             for c in cases {
                 for p in c.Payload: r.typeRef(p.Ty)
             }
@@ -1089,7 +1144,9 @@ fn (r mut Resolver&) typeDecl(t ast.TypeDecl&) {
         case ast.TypeBody.Trait(methods, exts, members) {
             for e in exts: r.typeRef(e)
             for e in members: r.typeRef(e)
+            seen Map<source.NameId, source.Span>
             for f in methods {
+                r.once(seen, f.Name, r.nameSpan(r.mi, f.Sp.Start, f.Name))
                 m := r.mark()
                 r.sig(f, false)
                 r.popTo(m)
@@ -1388,7 +1445,11 @@ fn (r mut Resolver&) caseOf(c ast.Case&) {
     m := r.mark()
     if c.Alts.Len() > 0 {
         bound Vec<source.NameId>
-        for p in c.Alts: r.pattern(p, bound)
+        for p in c.Alts {
+            r.pattern(p, bound)
+            seen Map<source.NameId, source.Span>
+            r.bindsOnce(p, bound, seen)
+        }
     }
     if c.Types.Len() > 0 {
         for t in c.Types: r.typeRef(t)
