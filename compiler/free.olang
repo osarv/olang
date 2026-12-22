@@ -3140,6 +3140,7 @@ fn (w mut walker&) stmt(st typed.Stmt&) {
                 }
                 if not w.Final: w.result(o)
                 if w.Final and w.F.olIn[w.Id]: w.returnedOwnLocals(o, st.Span())
+                if w.Final and w.quiet == 0: w.returnCopy(x, st.Span())
             }
             # between a yield and the next Next the consumer runs what it likes: a let-go of any place, for every view
             # the body holds across it
@@ -11095,6 +11096,75 @@ fn (f mut Free&) copiedValue(b I64, x typed.Expr&) Bool {
         case typed.Expr.Read(_, _, q, _): q != typed.Lvalue.Local or not f.storedInResult(b, I64(q.id))
         case typed.Expr.Cond(_, _, c): readChoice(c.A) or readChoice(c.B)
         case typed.Expr.Match(_, _, m): readArms(m)
+        case _: false
+    }
+}
+
+# O8f: what a return copies where the result goes (lowering's retArrays) - existing storage handed back, a local that was
+# not built there - holds owners made with no store into their places: those places keep. Not a PartsOnly value alone,
+# whose parts are each built for their own places (lowering's partsCopied); each value of several is copied for itself
+fn (w mut walker&) returnCopy(x typed.Expr&, sp source.Span) {
+    t :~ w.T()
+    ty := x.Type()
+    if w.F.viewsOf(w.Id) > 0 or t.IsRef(ty) or not w.ownsStorage(ty): return
+    how :~ "the copy its return makes"
+    if t.KindOf(t.Repr(ty)) != types.Kind.Tuple {
+        if w.F.PartsOnly(ty) and not t.RunsCopy(ty): return
+        if w.F.returnedCopied(w.Id, x): w.untracked(ty, sp, how, true)
+        return
+    }
+    items := match x {
+        case typed.Expr.Make(_, _, m): m.Items if m.Kind == typed.MakeKind.Tuple else Array<typed.Expr&>(0)
+        case _: Array<typed.Expr&>(0)
+    }
+    if items.Len() == 0: w.untracked(ty, sp, how, true)
+    for it in items {
+        if w.ownsStorage(it.Type()) and w.F.returnedCopied(w.Id, it): w.untracked(it.Type(), sp, how, true)
+    }
+}
+
+# whether body b's return of x may copy it (lowering's retCopies): a place read - but a local living where the result
+# goes, with nothing left to run that may write it, or one holding only a value moved out of a place (movedRets) - or a
+# choice of values one of which is one
+fn (f mut Free&) returnedCopied(b I64, x typed.Expr&) Bool {
+    if typed.FreshTemp(x): return false
+    return match x {
+        case typed.Expr.Away(_, _, y): f.returnedCopied(b, y)
+        case typed.Expr.Read(_, _, q, _): f.returnedPlace(b, q)
+        case _: mayRead(x)
+    }
+}
+
+fn (f mut Free&) returnedPlace(b I64, q typed.Lvalue&) Bool {
+    if q != typed.Lvalue.Local: return true
+    l := I64(q.id)
+    if f.storedInResult(b, l): return f.leavesCode(b)
+    if not f.movedLocal(b, l): return true
+    u := typed.LocalUses.Uses(f.T(), f.Bodies[b])
+    return u.Esc[l] or u.WrOther[l] or u.WrScalar[l] or u.Whole[l] or l in u.LendAt or l in u.AliasOf
+}
+
+LeavesCode Array<typed.BlockKind> = Array<typed.BlockKind>[typed.BlockKind.Join, typed.BlockKind.Defer, typed.BlockKind.ErrDefer, typed.BlockKind.Drop]
+
+# whether body b has deferred code or a join, which may still write a local as a return leaves
+fn (f mut Free&) leavesCode(b I64) Bool {
+    for bl in f.Bodies[b].Blocks {
+        if bl.Kind in LeavesCode: return true
+    }
+    return false
+}
+
+# whether x may give a place read (lowering's copiesValue)
+fn mayRead(x typed.Expr?&) Bool {
+    if x is null: return false
+    return match x {
+        case typed.Expr.Read(_, _, _, _): true
+        case typed.Expr.Prim(_, _, op, _, _): op == typed.PrimOp.Convert
+        case typed.Expr.Away(_, _, y): mayRead(y)
+        case typed.Expr.Seq(_, _, q): mayRead(q.X)
+        case typed.Expr.Cond(_, _, c): mayRead(c.A) or mayRead(c.B)
+        case typed.Expr.Match(_, _, m): m.Arms.Some(fn(a): return mayRead(a.Value)) or (m.NoMatch is not null and mayRead(m.NoMatch!.Value))
+        case typed.Expr.Try(_, _, y): mayRead(y.X) or y.Clauses.Some(fn(c): return c.Defaults.Some(fn(d): return mayRead(d)))
         case _: false
     }
 }

@@ -45077,3 +45077,15 @@ MACOS_SKIP; their tests on the Mac start the test server under perl's alarm (mac
   half of it is taken. A chunked answer (Google Drive's) whose chunk size line came in a read of its own then ended the program
   with "slice bounds out of range", or, for a second head on one connection, could miss its end. What was looked at is now
   counted from `at`. The test drips three chunked answers over one connection at every read size.
+
+- **O8f: a value its return copies was let go as if made for its places (2026-12-22, found by oagent's core/devices tests).**
+  A function handing back a local by value copies it where the result goes when the local was not built there, or when
+  something is still to run on the way out - deferred code, a join, or a by-value holder's drop, which any local holding an
+  `os.File` has (lowering's `retArrays`). The copy is made through the type's Copy helper: an owner place in it (a Map entry's
+  value, `Map<String, Kept>` with text in `Kept`) is copied into the result's scope, in no region. Early freeing did not know of
+  that copy: `copiedRet` only named it in the -memory report, so the place was decided sole, and a let-go of the value read the
+  word before the entry's text as the region it is in. In memory used for the first time that word is 0 and nothing happened;
+  in memory used before it was whatever lay there, and the program ended by a signal. The walk now judges the copy as it does
+  every other value made with no store into its places (`walker.returnCopy`, `untracked`): the owners it holds keep. Several
+  results are judged each for itself; a PartsOnly value alone is not, its parts being built for their places (gap 19).
+  `tests/o8freturncopy.olang` ends by a signal without the fix.

@@ -1572,3 +1572,7 @@ is no slot (building every copy's text in slots would lift it, at a slot allocat
   of its 1056 places at once (master's compiler on the same source: 560 of 1022 - 34 more owner text locals counted, 25
   of them keeping, now named); warm peak 2608 MB both (child maximum resident set, second run); fix.olang:181's turn
   row gone (explain.olang:821, fix.olang:334 and lower.olang:393 remain, waste).
+- 2026-12-22: the copy a return makes of a value that is not PartsOnly (lower's `retArrays`, through the Copy helper) is a value
+  made with no store into its places: the owners it holds keep (`walker.returnCopy`, RCopied). Before, they were decided sole
+  and a let-go read the word before their text as a region's (HISTORY, "a value its return copies"). To free them too, the
+  copy would build each owner in a region of its own, as `partsCopied` does for a PartsOnly value's parts.
