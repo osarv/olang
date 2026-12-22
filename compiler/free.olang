@@ -3140,7 +3140,7 @@ fn (w mut walker&) stmt(st typed.Stmt&) {
                 }
                 if not w.Final: w.result(o)
                 if w.Final and w.F.olIn[w.Id]: w.returnedOwnLocals(o, st.Span())
-                if w.Final and w.quiet == 0: w.returnCopy(x, st.Span())
+                if w.Final and w.quiet == 0 and not (st == typed.Stmt.Return and w.F.widens(x)): w.returnCopy(x, st.Span())
             }
             # between a yield and the next Next the consumer runs what it likes: a let-go of any place, for every view
             # the body holds across it
@@ -6781,14 +6781,24 @@ fn (f mut Free&) widened(x typed.Expr&) typed.Expr?& {
                 case typed.Expr.Make(_, _, mk): mk.Kind == typed.MakeKind.Fill or mk.Kind == typed.MakeKind.Array
                 case _: false
             }
-            if not m: return null
-            from := t.Repr(a.Type())
-            to := t.Repr(pt)
-            if t.KindOf(from) != types.Kind.Array or t.KindOf(to) != types.Kind.Array: return null
-            if t.Length(from) == types.TypeId(0) or t.Length(to) != types.TypeId(0) or not t.Same(t.Elem(from), t.Elem(to)): return null
-            return a
+            return a if m and widenTypes(t, a.Type(), pt) else null
         }
         case _: return null
+    }
+}
+
+# whether converting "a" to "b" widens a fixed array to one of a run-time length (T7c)
+fn widenTypes(t types.Table&, a types.TypeId, b types.TypeId) Bool {
+    from, to := t.Repr(a), t.Repr(b)
+    if t.KindOf(from) != types.Kind.Array or t.KindOf(to) != types.Kind.Array: return false
+    return t.Length(from) != types.TypeId(0) and t.Length(to) == types.TypeId(0) and t.Same(t.Elem(from), t.Elem(to))
+}
+
+# whether x is such a conversion: a return makes the array it gives where the result goes and copies nothing after
+fn (f mut Free&) widens(x typed.Expr&) Bool {
+    return match x {
+        case typed.Expr.Prim(_, pt, op, _, args): isConversion(op, args) and widenTypes(f.T(), args[0].Type(), pt)
+        case _: false
     }
 }
 

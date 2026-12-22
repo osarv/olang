@@ -1576,3 +1576,5 @@ is no slot (building every copy's text in slots would lift it, at a slot allocat
   made with no store into its places: the owners it holds keep (`walker.returnCopy`, RCopied). Before, they were decided sole
   and a let-go read the word before their text as a region's (HISTORY, "a value its return copies"). To free them too, the
   copy would build each owner in a region of its own, as `partsCopied` does for a PartsOnly value's parts.
+- 2026-12-22: a local's first value is dead only where the store after it surely happens: under a `try` with catch clauses it stays
+  (`Checker.caughtStores`, HISTORY "A store under a `try` with a `catch`").

@@ -45089,3 +45089,12 @@ MACOS_SKIP; their tests on the Mac start the test server under perl's alarm (mac
   every other value made with no store into its places (`walker.returnCopy`, `untracked`): the owners it holds keep. Several
   results are judged each for itself; a PartsOnly value alone is not, its parts being built for their places (gap 19).
   `tests/o8freturncopy.olang` ends by a signal without the fix.
+
+- **A store under a `try` with a `catch` made the first value dead (O8f's dead first value, 2026-12-22, found by oagent's core/door
+  tests).** `f := Frame(0)` and then `try f = read(x) catch { }`: the value a `:=` made from a call and a later store replaces, with
+  nothing reading it in between, is not made at all (`check.deadLet`, the store becomes the declaration). Under a try with catch clauses
+  the store may not happen, and the first value is what the local then holds; it was dropped, so the local was read unset and the program
+  ended by a signal. Inside such a store (`Checker.caughtStores`) nothing is dead. `tests/o8fcaughtstore.olang` fails without it.
+- **A returned array widened from a fixed length (T7c) was judged as copied (2026-12-22).** The return copy's rule above named places
+  that a widening builds where the result goes, and `-check` then reported keeps that were none: `free.widens` leaves them out.
+- checks.olang's aarch64 C-ABI case called the compiler without `run`, the form that went away; it never ran the program.
