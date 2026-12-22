@@ -1,6 +1,7 @@
 /* B12f: pthread.h as olang's runtime gives it on Windows (std/runtime/windows.ll): read in place of mingw-w64's
-   winpthreads header by a C import of "pthread.h" in a build for x86_64-windows. Each lock, condition and read-write
-   lock is one pointer-sized word, zero when ready (as glibc's initializers are zero); a thread is its handle. */
+   winpthreads header by a C import of "pthread.h" in a build for x86_64-windows. Each lock and condition is one
+   pointer-sized word, a read-write lock one and the thread that writes, all zero when ready (as glibc's initializers
+   are zero); a thread is its handle. */
 #ifndef OLANG_WINDOWS_PTHREAD_H
 #define OLANG_WINDOWS_PTHREAD_H
 
@@ -8,7 +9,7 @@
 
 typedef struct { void *word; } pthread_mutex_t;
 typedef struct { void *word; } pthread_cond_t;
-typedef struct { void *word; } pthread_rwlock_t;
+typedef struct { void *word; unsigned long long writer; } pthread_rwlock_t;
 typedef struct { unsigned long long stack; } pthread_attr_t;
 typedef struct { int unused; } pthread_mutexattr_t;
 typedef struct { int unused; } pthread_condattr_t;

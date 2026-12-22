@@ -1581,6 +1581,9 @@
 === test tests/structpat.olang
 | status 0
 | ok - Point: S13i: struct patterns take a struct apart by its fields, at run time and while compiling
+=== test tests/synchold.olang
+| status 0
+| ok - an RWLock asked for inside its own Write ends the program with a message; readers share it
 === test tests/sync_ordering.olang
 | status 0
 | ok - mutex counter, 4 tasks

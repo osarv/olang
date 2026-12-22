@@ -45172,3 +45172,22 @@ And a thread the runtime did not start, in here through an export fn, ended with
 
 ## 2026-12-22: a crash's stack read on Windows (B12f)
 A crash dump of an olang program on Windows showed the innermost frame and then nonsense. Windows walks a stack by each function's unwind table (.pdata), and LLVM writes none for a function that is `nounwind` unless asked. Every function of a Windows build now carries `uwtable` (`Target.FromProbe`), the runtime's among them; a test's `_setjmp` has no frame, so a jump still restores registers alone. tests/winunwind crashes for real, a store into a page reserved and not there, and walks from the handler with RtlVirtualUnwind: to the thread's first frame now, three frames of nothing before.
+
+## 2026-12-22: an RWLock read inside its own Write let go of the writer's lock (std/sync, B12f)
+
+`l.Write(fn(v mut T&) { l.Get() })` neither waited nor failed. glibc's `pthread_rwlock_rdlock` answers EDEADLK to the
+thread that writes; `std/sync` ignored every answer of a lock's call, so `Get` read without the lock and then unlocked,
+and what it let go of was the outer `Write`'s lock: another task's `Write` came in while the outer one still wrote. Found
+by the Eldprov work, whose promises about locks rest on this.
+
+- **Every answer is checked.** `std/sync`'s calls on a mutex and on a read-write lock go through `ok`, and one that is
+  not 0 writes what happened to standard error and aborts. Not an error (`?`): the program is wrong, no caller could do
+  better, and every `With` and `Get` would carry it. The check is a compare beside a call that already costs an atomic
+  exchange. A `Mutex` inside its own `With`, and a `Write` inside a `Read`, still wait for ever, as the header says: a
+  program that stops there, but never two tasks at one value.
+- **Windows** has no such answer: its read-write lock was an SRW lock held exclusively by readers too, so a nested `Get`,
+  and two nested `Read`s, waited for ever. `pthread_rwlock_t` is now two words, the SRW lock and the id of the thread that
+  writes: that thread asking again is answered EDEADLK, and unlocking knows from it which way the lock is held, so readers
+  share it as on Linux.
+- Tests: tests/synchold.olang runs itself again for `Get`, `Read`, `Write` and `Update` inside a `Write` (each ends with
+  the message and goes no further), and has two readers wait for each other inside `Read`, which hung on Windows.

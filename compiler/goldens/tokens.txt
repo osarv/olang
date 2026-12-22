@@ -2744,7 +2744,7 @@ d9427be296b440ea 169f8f1bef2cafb5 compiler/tools/consistency.olang
 f8f003fca3efebb2 76df305882c8ff29 compiler/tools/diaggold_capture.olang
 f7120d51fcb91c74 50e0f8d32a4d0677 compiler/tools/drvdiff.olang
 5ae1355bcb93f45f db44332853492896 compiler/tools/dump.olang
-7499321a642545b4 ddd02d13ec74765f compiler/tools/evaldiff.olang
+350951175d2d7345 27a0ac9c9bfc5c59 compiler/tools/evaldiff.olang
 f346cce1f71db7d9 7315e5669bde713a compiler/tools/fmt.olang
 2bf531e33ecf0b04 49d84ed4ba1dc63d compiler/tools/layoutdiff.olang
 e5d9bb146e4b1569 da4533027b407e71 compiler/tools/layoutgold.olang
@@ -2962,7 +2962,7 @@ ac5bc791fca142dc ac6f449016838138 std/sha256.olang
 5bf04ef19b30cc77 c60666b17e956af7 std/spake2p.olang
 a81faf81143e4029 4013c4fb0394df9f std/stats.olang
 855dd0f93c2bf3d9 0f9aeb2b5814aead std/subtle.olang
-19ece18762025aa5 debcafb04ce1c79b std/sync.olang
+9a9b0b87a488f9d0 a434a362d6ccb53d std/sync.olang
 cec14acad2356597 f724159fa1f8b372 std/tile.olang
 247528c956f1fb9b 8847cfd6bdeaff49 std/time.olang
 a95ccbc867504ed9 b044d8dfeb9d2a48 std/tls.olang
@@ -3085,6 +3085,7 @@ fedf29f537a70133 7decc0080c26af9c tests/slicehoist.olang
 2a85cf6c6aa50975 4c72444790bdeebd tests/slotfacts.olang
 c452c9cb509c23e1 dca352c6c89a7600 tests/structpat.olang
 dab2cf94aae12611 1b97a30e07fb0bc3 tests/sync_ordering.olang
+4478eadb43f9ae11 5dcafec0e774a07a tests/synchold.olang
 b043808fc75ce994 65143d47c35f3f5a tests/textfields.olang
 0d4b3ba0fcda27dc f54bfde8d599baa6 tests/textplus.olang
 efa9158973628919 076d42fc92d9a0b8 tests/textslot.olang

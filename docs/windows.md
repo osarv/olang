@@ -83,9 +83,9 @@ what it asked of glibc:
 - memory is reserved and committed with VirtualAlloc (Windows has no lazily committed mapping, so the slot range is
   reserved and each slot committed as it is carved);
 - threads are CreateThread's, and pthread's mutexes, condition variables and read-write locks are SRW locks and
-  condition variables - each one word, zero when ready. A C import of `pthread.h` in a Windows build reads the runtime's
-  own header (std/runtime/windows/pthread.h), which declares exactly these; a read-write lock is held exclusively by
-  readers too;
+  condition variables - each one word, a read-write lock one more for the thread that writes, zero when ready. A C import of `pthread.h` in a Windows build reads the runtime's
+  own header (std/runtime/windows/pthread.h), which declares exactly these. Readers share a read-write lock, and a
+  thread that asks for one it is writing to is answered EDEADLK, as on Linux, where an SRW lock would wait for ever;
 - the clocks are the system time (precise) and the performance counter; `nanosleep` sleeps whole milliseconds;
 - the standard streams are in binary mode from the start (no `\r` added, no end at a 0x1A byte), and files `os` opens
   are opened in binary mode;
