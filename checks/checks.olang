@@ -765,6 +765,13 @@ fn freeing(r mut report&) ? Failed {
     try r.expect(sh(dir, "(ulimit -v 8192 && ./build/retplace) > out.txt 2>&1") == 0 and outOf(dir) == "10000 100000000\n", "retplace under 8 MB", dir)
     try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=200 retplace.olang > out.txt 2>&1") == 0 and outOf(dir) == "20 200000\n", "retplace interpreted", dir)
     try late(r, dir, "retplace", "200", "20 200000\n")
+    # (callparts: a part read of what a call gives, `find(t.Ms, "x").Names`, t the caller's - the result is a temporary of
+    # its statement, 1 kB a call where each was kept where the argument lives; built under 8 MB, -free late, -sanitize and
+    # the evaluator agree)
+    try r.expect(sh(dir, "\"$OLANG\" build callparts.olang > out.txt 2>&1") == 0, "callparts builds", dir)
+    try r.expect(sh(dir, "(ulimit -v 8192 && ./build/callparts) > out.txt 2>&1") == 0 and outOf(dir) == "60000000\n", "callparts under 8 MB", dir)
+    try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=200 callparts.olang > out.txt 2>&1") == 0 and outOf(dir) == "60000\n", "callparts interpreted", dir)
+    try late(r, dir, "callparts", "200", "60000\n")
     # (writebackview: `ns[i].Name = name(t)`, a call handing back a view of t stored into an element's field through
     # the held local the write-back makes - copied, never kept naming t's text let go with its turn; built, -free late,
     # -sanitize and the evaluator agree, where the old compiler read 3 of 200 names back right and -sanitize stopped)

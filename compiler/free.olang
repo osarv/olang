@@ -261,7 +261,6 @@ type Free struct(P mut generic.Program&, Bodies Vec<mut typed.Body&>, Sc mut sco
     safeAsked Map<types.TypeId, I64>             # contents asked: 1 being asked, 2 no, 3 yes
     leafAsked Map<types.TypeId, Vec<leaf>>
     ownersAsked Map<types.TypeId, Vec<I64>>    # heldPlaces, by type
-    refsAsked Map<types.TypeId, Bool>           # refsBeyondParts, by type
     # D9h: whether a body keeps its parameter k's referent's parts as they are (lowering's preserves) - null where the
     # driver gives none; and by body, the locals lowering surely copies a view call's value into (copiedLocals)
     Keeps fn?&(b I64, k I64) Bool = null
@@ -9923,39 +9922,8 @@ fn (f Free&) IsOwner(k I64) Bool { return k >= 0 and k < f.owner.Len() and f.own
 # refsBeyondParts, for lowering (lower.unviewedArg)
 fn (f mut Free&) RefsBeyond(ty types.TypeId) Bool { return f.refsBeyondParts(ty) }
 
-# whether a value of type ty holds a reference beside the arrays it holds by value (HoldsRefs counts those: a part's
-# storage lives where its container's references do) - a reference, a function value, an any, a type variable, through
-# fields, elements and payloads. A type met again while asked holds nothing new
-fn (f mut Free&) refsBeyondParts(ty types.TypeId) Bool {
-    t :~ f.T()
-    r := t.Plain(t.Repr(ty))
-    k := t.KindOf(r)
-    if t.ForeignRef(r): return false
-    if k == types.Kind.Ref or k == types.Kind.Func or k == types.Kind.Var or k == types.Kind.Any or k == types.Kind.Unknown { return true }
-    if k == types.Kind.Array: return f.refsBeyondParts(t.Elem(r))
-    if k == types.Kind.Tuple or k == types.Kind.Record: return f.anyRefs(t.Items(t.Parts(r)))
-    if k == types.Kind.AnonEnum: return f.anyRefs(t.Items(t.ShapeCases(r)), true)
-    if k != types.Kind.Named: return false
-    if not t.HasBody(r): return true
-    if f.refsAsked.Has(r) { return try f.refsAsked.Get(r) catch default true }
-    f.refsAsked.Put(r, false)
-    dk := t.DeclKindOf(t.DeclOf(r))
-    out := true
-    if dk == types.DeclKind.Struct { out = f.anyRefs(t.Items(t.Fields(r))) }
-    else if dk == types.DeclKind.Enum { out = f.anyRefs(t.Items(t.Cases(r)), true) }
-    else if dk == types.DeclKind.Over { out = f.refsBeyondParts(t.Base(r)) }
-    f.refsAsked.Put(r, out)
-    return out
-}
-
-# (a case with no payload is type 0; anything else typed 0 is not typed yet - taken as holding one)
-fn (f mut Free&) anyRefs(tys Array<types.TypeId>&, cases Bool = false) Bool {
-    for x in tys {
-        if x == types.TypeId(0) and not cases: return true
-        if x != types.TypeId(0) and f.refsBeyondParts(x): return true
-    }
-    return false
-}
+# whether a value of type ty holds a reference beside the arrays it holds by value (types.RefsBeyondParts)
+fn (f mut Free&) refsBeyondParts(ty types.TypeId) Bool { return f.T().RefsBeyondParts(ty) }
 
 # whether place k is a text field of a prelude struct (a Map entry's key or value): its values - small, never grown in
 # place - are built in slots of the scope their region would have been a kid of (mir.Rvalue.Slots) and put back on their

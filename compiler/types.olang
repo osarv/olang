@@ -211,6 +211,7 @@ type Table struct(Names mut source.Names&) {
     sharesWalk Vec<TypeId>              # the named types SharesRefs is walking, outermost first
     ints Vec<TypeId>                   # T4a: the integer type of each width, I1 .. I128 at 1 .. 128, U1 .. U128 above
     copyDecls Map<I64, Bool>           # E31d: the declared types (by DeclId) that declare their own Copy
+    refsAsked Map<TypeId, Bool>                 # RefsBeyondParts, by type
     uniqueDecls Map<I64, Bool>         # T13b: the declared types (by DeclId) declared unique
     packedDecls Map<I64, Bool>         # T13c: the struct declarations (by DeclId) declared packed
     rawTys Map<I64, TypeId>            # T13c: an enum's integer raw type (by DeclId), where a packed field holds one
@@ -1093,6 +1094,39 @@ fn (t mut Table&) listHolds(l ListId, cases Bool = false, owned Bool = true) Boo
 fn (t Table&) OwnedPart(x TypeId) Bool {
     r := t.Repr(x)
     return t.KindOf(r) == Kind.Array and t.Length(r) == TypeId(0)
+}
+
+# whether a value of type ty holds a reference beside the arrays it holds by value (HoldsRefs counts those: a part's
+# storage lives where its container's references do) - a reference, a function value, an any, a type variable, through
+# fields, elements and payloads. A type met again while asked holds nothing new
+fn (t mut Table&) RefsBeyondParts(ty TypeId) Bool {
+    r := t.Plain(t.Repr(ty))
+    k := t.KindOf(r)
+    if t.ForeignRef(r): return false
+    if k == Kind.Ref or k == Kind.Func or k == Kind.Var or k == Kind.Any or k == Kind.Unknown { return true }
+    if k == Kind.Array: return t.RefsBeyondParts(t.Elem(r))
+    if k == Kind.Tuple or k == Kind.Record: return t.anyRefs(t.Items(t.Parts(r)))
+    if k == Kind.AnonEnum: return t.anyRefs(t.Items(t.ShapeCases(r)), true)
+    if k != Kind.Named: return false
+    if not t.HasBody(r): return true
+    if t.refsAsked.Has(r) { return try t.refsAsked.Get(r) catch default true }
+    t.refsAsked.Put(r, false)
+    dk := t.DeclKindOf(t.DeclOf(r))
+    out := true
+    if dk == DeclKind.Struct { out = t.anyRefs(t.Items(t.Fields(r))) }
+    else if dk == DeclKind.Enum { out = t.anyRefs(t.Items(t.Cases(r)), true) }
+    else if dk == DeclKind.Over { out = t.RefsBeyondParts(t.Base(r)) }
+    t.refsAsked.Put(r, out)
+    return out
+}
+
+# (a case with no payload is type 0; anything else typed 0 is not typed yet - taken as holding one)
+fn (t mut Table&) anyRefs(tys Array<TypeId>&, cases Bool = false) Bool {
+    for x in tys {
+        if x == TypeId(0) and not cases: return true
+        if x != TypeId(0) and t.RefsBeyondParts(x): return true
+    }
+    return false
 }
 
 # whether a value of a type holds, by value, a part that is an array of a run-time length (OwnedPart) - in a field, an
