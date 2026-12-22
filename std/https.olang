@@ -48,13 +48,13 @@ fn (s mut secure&) Write(data Array<U8>&) ? http1.Error {
 fn Once(u url.Url&, req http1.Request&, timeout time.Duration, maxBody I64, ca String&) http1.Response ? http1.Error, url.Error, net.Error, tls.Error {
     if u.Scheme == "http": return try http1.Response.Once(u, req, timeout, maxBody)
     if u.Scheme != "https": error http1.Error.Scheme(u.Scheme)
-    s := secure(try tls.Conn.Dial(u.Host, try u.PortNumber(), ca = ca))
+    s := secure(try tls.Conn.Dial(u.Host, try u.PortNumber(), ca = ca, timeout = timeout))
     s.conn.SetTimeout(timeout)
     return try http1.Response.Exchange(s, req, maxBody = maxBody)
 }
 
 # the response to a request of "method" to the http or https URL "target", with the fields and body given; redirects
-# followed up to "redirects" times (http1.Error.Redirects past it), each read and write waiting at most "timeout"; the
+# followed up to "redirects" times (http1.Error.Redirects past it), connecting and each read and write waiting at most "timeout"; the
 # server's certificate checked against the system's trusted ones, or the PEM file "ca" where one is named
 fn Send(method String&, target String&, headers Array<http1.Header>&, body Array<U8>&, timeout time.Duration = time.Duration.Seconds(30), redirects I64 = 10, maxBody I64 = http1.MaxBody, ca String& = "") http1.Response ? http1.Error, url.Error, net.Error, tls.Error {
     u := try url.Url.Parse(target)

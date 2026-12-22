@@ -72,10 +72,11 @@ fn parsePin(pin String&) Array<U8> ? Error.Pin {
 # (OpenSSL, Secure Transport) or Timeout (Schannel)
 HandshakeMs I64 = 10000
 
-fn Conn.Dial(host String&, port U16, ca String& = "", pin String& = "") Conn ? Error, net.Error {
+# "timeout", where given, ends the connecting and the wait for each of the handshake's messages sooner than that
+fn Conn.Dial(host String&, port U16, ca String& = "", pin String& = "", timeout time.Duration = time.Duration(0)) Conn ? Error, net.Error {
     want := try parsePin(pin) if pin != "" else Array<U8>(0)
-    tcp := try net.Conn.Dial(try net.Addr.Resolve($host + ":" + $port))
-    return try Conn.over(tcp, host, ca, want, false)
+    tcp := try net.Conn.Dial(try net.Addr.Resolve($host + ":" + $port), timeout = timeout)
+    return try Conn.over(tcp, host, ca, want, false, handshakeWait(timeout))
 }
 
 # a TLS session to "host" at "port" with NO verification at all - no chain, no host name, no pin - for trust on first
@@ -84,7 +85,13 @@ fn Conn.Dial(host String&, port U16, ca String& = "", pin String& = "") Conn ? E
 # secret over it and trust nothing it says; it is good for reading Fingerprint() and nothing else
 fn Conn.DialToLearn(host String&, port I64) Conn ? Error, net.Error {
     tcp := try net.Conn.Dial(try net.Addr.Resolve($host + ":" + $port))
-    return try Conn.over(tcp, host, "", Array<U8>(0), true)
+    return try Conn.over(tcp, host, "", Array<U8>(0), true, handshakeWait(time.Duration(0)))
+}
+
+# the handshake's wait for each message: HandshakeMs, or the caller's timeout where that is shorter
+fn handshakeWait(timeout time.Duration) time.Duration {
+    most := time.Duration.Millis(HandshakeMs)
+    return timeout if I64(timeout) > 0 and I64(timeout) < I64(most) else most
 }
 
 # whether "got", a certificate's SHA-256, is "want" - compared in time that does not depend on where they differ
@@ -183,7 +190,7 @@ if TargetOs != "windows" and TargetOs != "macos" {
     # the handshake over the socket "fd" to "host" - the name sent for the server to choose its certificate by, and the
     # name that certificate must carry - and the session it made; "ctx" and "fd" are let go of here when the session
     # does not come
-    fn newSession(ctx ssl.SSL_CTX&, fd I32, host String&, pin Array<U8>&, learn Bool) ssl.SSL& ? Error {
+    fn newSession(ctx ssl.SSL_CTX&, fd I32, host String&, pin Array<U8>&, learn Bool, wait time.Duration) ssl.SSL& ? Error {
         session :~ ssl.SSL_new(ctx)
         if session is null {
             ssl.SSL_CTX_free(ctx)
@@ -191,7 +198,7 @@ if TargetOs != "windows" and TargetOs != "macos" {
             error Error.Failed
         }
         ssl.SSL_set_fd(session, fd)
-        waitOn(fd, time.Duration.Millis(HandshakeMs))
+        waitOn(fd, wait)
         ssl.SSL_ctrl(session, sslCtrlSetTlsextHostname, 0, host.ToC())
         pinned := pin.Len() > 0
         unchecked := pinned or learn
@@ -210,10 +217,10 @@ if TargetOs != "windows" and TargetOs != "macos" {
     }
 
     # the session over a copy of tcp's socket (tcp closes its own where its holder lets go)
-    fn Conn.over(tcp net.Conn&, host String&, ca String&, pin Array<U8>&, learn Bool) Conn ? Error {
+    fn Conn.over(tcp net.Conn&, host String&, ca String&, pin Array<U8>&, learn Bool, wait time.Duration) Conn ? Error {
         ctx :~ try newContext(ca, pin.Len() > 0 or learn)
         fd := unistd.dup(tcp.Fd())
-        session :~ try newSession(ctx, fd, host, pin, learn)
+        session :~ try newSession(ctx, fd, host, pin, learn, wait)
         return Conn(fd, session, ctx)
     }
 
@@ -485,14 +492,14 @@ if TargetOs == "windows" {
     }
 
     # the session over a copy of tcp's socket
-    fn Conn.over(tcp net.Conn&, host String&, ca String&, pin Array<U8>&, learn Bool) Conn ? Error {
+    fn Conn.over(tcp net.Conn&, host String&, ca String&, pin Array<U8>&, learn Bool, wait time.Duration) Conn ? Error {
         fd := try duplicate(tcp.Fd())
         cred := try credentials() catch Error e {
             closesocket(U64(fd))
             error e
         }
         c := Conn(fd, cred, host.ToC())
-        c.SetTimeout(time.Duration.Millis(HandshakeMs)) # a server that stops answering ends the handshake with Timeout
+        c.SetTimeout(wait) # a server that stops answering ends the handshake with Timeout
         try c.settle(try c.step(true))
         try c.check(host, ca, pin, learn)
         if QueryContextAttributesA(c.ctx, 4, c.sizes) != secOk: error Error.Failed # SECPKG_ATTR_STREAM_SIZES
@@ -909,7 +916,7 @@ if TargetOs == "macos" {
 
     # the session over a copy of tcp's socket: the handshake, stopped where the server's certificate has come to check
     # it as Dial says, then finished
-    fn Conn.over(tcp net.Conn&, host String&, ca String&, pin Array<U8>&, learn Bool) Conn ? Error {
+    fn Conn.over(tcp net.Conn&, host String&, ca String&, pin Array<U8>&, learn Bool, wait time.Duration) Conn ? Error {
         fd := unistd.dup(tcp.Fd())
         if fd < 0: error Error.Failed
         session :~ SSLCreateContext(null, 1, 0) # kSSLClientSide, kSSLStreamType
@@ -925,7 +932,7 @@ if TargetOs == "macos" {
         ok = ok and SSLSetProtocolVersionMin(session, tls12) == 0
         ok = ok and SSLSetSessionOption(session, 0, 1) == 0 # kSSLSessionOptionBreakOnServerAuth
         if not ok: error Error.Failed
-        c.SetTimeout(time.Duration.Millis(HandshakeMs)) # a server that stops answering ends the handshake
+        c.SetTimeout(wait) # a server that stops answering ends the handshake
         checked := false
         for {
             st := SSLHandshake(session)
