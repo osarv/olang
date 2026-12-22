@@ -2873,8 +2873,8 @@ b8a767e48672cdbb 0d0d54f644a3fdbc std/frame.olang
 fe9443941c38a22c 681a1f1802c71248 std/heap.olang
 b93a943edf2e8c97 381931e954cbfbd5 std/hex.olang
 8dcfb3c1bfcd34dc dd904429a066e2d9 std/http.olang
-70cebcaf6cd5c20e bd6c9c2ae5796918 std/http1.olang
-cd8058b8f5c98fbf d609d8a88c7243d7 std/https.olang
+08520984acee6e4a b53091e4490f1d45 std/http1.olang
+061499ba88eb9677 3936b5d04a576bc8 std/https.olang
 8e1176684117f6e2 b172ee7a1c641cbb std/image.olang
 f51e8cda1aaea954 19612834b43cfeba std/imgdecode.olang
 b43238e3aa861233 d83f07ee1182e0ca std/io.olang
@@ -2883,7 +2883,7 @@ cbc547361227202a de61763046966f09 std/jpeg.olang
 d657a0c4f9d614ad a21f1ee234acf672 std/json.olang
 6460a930fd574a0c 2fab7a843832394e std/kdf.olang
 221b8519dc86705d 75a97cd9f2afbb71 std/list.olang
-cd22406ed67f637d f7be25423110f6d3 std/net.olang
+f00b85d2f31619d4 67ce81937c2ec84a std/net.olang
 e9aa94e405345e7a f136bf23c1f483ab std/order.olang
 41b6367181406c09 ec3dae039cb2b248 std/os.olang
 24e9518eef1badeb 55cd3bdc36d33700 std/p256.olang
@@ -2933,7 +2933,7 @@ a81faf81143e4029 4459d73325ec9b06 std/stats.olang
 19ece18762025aa5 2bb02ed4d46b936f std/sync.olang
 cec14acad2356597 54d51ead4dd8d2db std/tile.olang
 247528c956f1fb9b 92c1d6e20fc2e149 std/time.olang
-816bea5d9154ba80 845d464f213c208f std/tls.olang
+36b83f8d2285dc7d 1a1ecfc0fee49526 std/tls.olang
 548d0171079f20d6 a99ce247838dd0a0 std/url.olang
 8e99022da399d590 04e163ebae4a8df8 std/utf8.olang
 2f729ef1413a6d25 12106025f1c5b89c std/uuid.olang

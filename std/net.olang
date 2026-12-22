@@ -36,6 +36,7 @@ if TargetOs == "windows" {
         fn getpeername(s U64, sa mut Array<U8>&, len mut Array<I32>&) I32
         fn setsockopt(s U64, level I32, name I32, value Array<U8>&, len I32) I32
         fn shutdown(s U64, how I32) I32
+        fn ioctlsocket(s U64, cmd I32, value mut Array<U32>&) I32
         fn WSAPoll(fds mut Array<wsaPollFd>&, count U32, ms I32) I32
         fn getaddrinfo(node Array<U8>&, service Array<U8>&, hints winAddrinfo&, out mut Array<CVoid?&>&) I32
         fn freeaddrinfo(list CVoid?&)
@@ -132,6 +133,20 @@ if TargetOs == "windows" {
         return Array<Bool>[set[i].revents != 0 for i in range fds.Len()]
     }
 
+    # whether calls on the socket wait (FIONBIO 0) or answer at once
+    fn sysBlocking(fd I32, yes Bool) {
+        value := Array<U32>[U32(0) if yes else U32(1)]
+        ioctlsocket(U64(fd), I32(-2147195266), value)           # 0x8004667E, FIONBIO
+    }
+
+    # waits until the socket can be written, or its connection failed, at most ms; POLLWRNORM
+    fn sysWritable(fd I32, ms I64) Bool {
+        set := Array<wsaPollFd>(1)
+        set[0].fd = U64(fd)
+        set[0].events = I16(0x0010)
+        return WSAPoll(set, 1, I32(ms)) > 0
+    }
+
     # getaddrinfo's list for host walked into its addresses, each once - or getaddrinfo's failure
     fn sysLookup(host String&) Array<IP> ? Error.UnknownHost, Error.Unreachable, Error.Failed {
         wsaStart()
@@ -157,6 +172,7 @@ if TargetOs == "windows" {
     import netdb "netdb.h"
     import cpoll "poll.h"
     import cstat "sys/stat.h"
+    import cfcntl "fcntl.h"
 
     fn sockErr() I32 { return __olang_err() }
 
@@ -247,6 +263,23 @@ if TargetOs == "windows" {
         return Array<Bool>[set[i].revents != 0 for i in range fds.Len()]
     }
 
+    # whether calls on the socket wait or answer at once (O_NONBLOCK, set over the flags it has)
+    fn sysBlocking(fd I32, yes Bool) {
+        bit := 0x4 if TargetOs == "macos" else 0x800
+        flags := cfcntl.fcntl(fd, 3)                              # F_GETFL
+        cfcntl.fcntl(fd, 4, I32(I64(flags) & ~bit) if yes else I32(I64(flags) | bit))          # F_SETFL
+    }
+
+    # waits until the socket can be written, or its connection failed, at most ms
+    fn sysWritable(fd I32, ms I64) Bool {
+        set := Array<cpoll.pollfd>(1)
+        set[0].fd = fd
+        set[0].events = I16(cpoll.POLLOUT)
+        got := cpoll.poll(set, 1, I32(ms))
+        for got < 0 and interrupted(): got = cpoll.poll(set, 1, I32(ms))
+        return got > 0
+    }
+
     fn sysLookup(host String&) Array<IP> ? Error.UnknownHost, Error.Unreachable, Error.Failed {
         hints := netdb.addrinfo()
         hints.ai_socktype = sockStream
@@ -270,8 +303,6 @@ if TargetOs == "windows" {
 }
 
 if TargetOs == "macos" {
-    import cfcntl "fcntl.h"
-
     # B12g: a socket of macOS's made as Linux's are (SOCK_CLOEXEC, MSG_NOSIGNAL), which it has no flags for: closed in
     # any program Exec starts, and a peer gone never a signal (SO_NOSIGPIPE)
     fn macSocket(fd I32) I32 {
@@ -734,10 +765,29 @@ fn (l mut Listener&) Accept() Conn ? Error {
     unreachable
 }
 
-# a connection to a - failing with REFUSED when nothing listens there, UNREACHABLE, Timeout when the system gives up
-fn Conn.Dial(a Addr&) Conn ? Error {
+# connect, waiting at most ms: the class (sockErr's) of the failure, 0 where there is none, 9 (Timeout) when the time passed
+fn connectWithin(fd I32, sa Array<U8>&, ms I64) I32 {
+    sysBlocking(fd, false)
+    why := sockErr() if sysConnect(fd, sa) < 0 else I32(0)     # 0 too for "on its way", which is no class of its own
+    if why == 0 and not sysWritable(fd, ms): why = 9
+    # a connection that failed on its way has no peer, and a read says what it failed with
+    none := Array<U8>(1)
+    if why == 0 and sysName(fd, Array<U8>(28), true) < 0 and sysRecv(fd, none) < 0: why = sockErr()
+    sysBlocking(fd, true)
+    return why
+}
+
+# a connection to a - failing with REFUSED when nothing listens there, UNREACHABLE, Timeout when the system gives up, or
+# when "timeout" passes first (0 for as long as the system waits)
+fn Conn.Dial(a Addr&, timeout time.Duration = time.Duration(0)) Conn ? Error {
     fd := try open(a, sockStream)
     sa := sockaddr(a)
+    if I64(timeout) > 0 {
+        why := connectWithin(fd, sa, (I64(timeout) + 999999) / 1000000)
+        if why == 0: return Conn(fd)
+        closeSock(fd)
+        try raise(why, $a)
+    }
     if sysConnect(fd, sa) < 0 {
         why := sockErr()
         closeSock(fd)
@@ -1036,6 +1086,21 @@ test "a TCP connection over loopback carries bytes both ways" {
     }
 }
 
+test Conn.Dial "a timeout: a connection made in time reads and writes as any, and the calls after it wait again" {
+    l :~ Listener.Listen(Addr(IP.IPv4(127, 0, 0, 1), 0))!
+    at := l.Addr()!
+    c := Conn.Dial(at, timeout = time.Duration.Seconds(5))!
+    s := l.Accept()!
+    c.Write("hello")!
+    buf := Array<U8>(16)
+    assert String(s.Read(buf)!) == "hello"
+    # the call after the dial waits again: nothing is there until the other side writes
+    c.SetTimeout(time.Duration.Millis(50))
+    waited := false
+    try c.Read(buf) catch Error.Timeout { waited = true }
+    assert waited
+}
+
 test "dialing where nothing listens is refused, and a taken address is in use" {
     at := Addr(IP.Loopback4(), 0)
     {
@@ -1043,8 +1108,10 @@ test "dialing where nothing listens is refused, and a taken address is in use" {
         at = l.Addr()!
         try Listener.Listen(at) catch Error.InUse { } catch Error { unreachable }
     }
-    try Conn.Dial(at) catch Error.Refused { return }
-    unreachable
+    turned := 0
+    try Conn.Dial(at) catch Error.Refused { turned += 1 }
+    try Conn.Dial(at, timeout = time.Duration.Seconds(5)) catch Error.Refused { turned += 1 }
+    assert turned == 2
 }
 
 test "a read times out" {
