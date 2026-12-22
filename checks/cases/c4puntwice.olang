@@ -1,0 +1,10 @@
+# check: fail 'x' is declared twice
+# C4: a parameter's field written twice
+type P struct(x I64) {
+    x
+    x
+}
+fn main() {
+    p := P(1)
+    assert p.x == 1
+}

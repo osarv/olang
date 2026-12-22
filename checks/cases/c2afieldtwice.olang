@@ -1,0 +1,11 @@
+# check: fail 'y' is declared twice
+# C2a: two fields of one name - every use of it read and wrote the first
+type P struct(x I64) {
+    x
+    y I64 = 2
+    y I64 = 3
+}
+fn main() {
+    p := P(1)
+    assert p.y == 2
+}
