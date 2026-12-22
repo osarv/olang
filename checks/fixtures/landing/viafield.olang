@@ -1,0 +1,106 @@
+# A value built for a place reached through a field of a parameter whose instance a caller made of a longer-lived one
+# ("n.L.Gaps.Push(Gap($what))", n a view the caller made of its list): built where the list lives, whatever it is built
+# with - a constructor, a function, a choice, a match - and however it is put there, through one view or a view of a
+# view, never in the block of the function putting it there. Every text is read back after the views are gone.
+N I64 = 2000
+
+type Gap struct(What String&) { What }
+
+type Slot enum {
+    Free
+    Held(G Gap)
+}
+
+type Low struct() {
+    Gaps Vec<Gap>
+    Refs Vec<Gap&>
+    Texts Vec<String&>
+    Slots Vec<Slot>
+    By Map<String, Gap>
+    Last Gap = Gap("")
+    LastRef Gap& = Gap("")
+}
+
+type View struct(L mut Low&) { L }
+# (a type of its own: one a view of a view is read through is bound where its referent lives, program-wide, O23b)
+type Inner struct(L mut Low&) { L }
+type Outer struct(V mut Inner&) { V }
+
+fn Gap.Of(s String&) Gap { return Gap($s) }
+fn same(s String&) String& { return s }
+fn put(gs mut Vec<Gap>&, g Gap) { gs.Push(g) }
+
+fn one(n mut View&, what String&) {
+    n.L.Gaps.Push(Gap($what))
+    n.L.Gaps.Push(Gap.Of(what))
+    n.L.Gaps.Push(Gap(same($what)))
+    n.L.Gaps.Push(Gap($what) if what.Len() > 3 else Gap("short " + what))
+    n.L.Gaps.Push(match what.Len() {
+        case 0: Gap("none")
+        case _: Gap($what)
+    })
+    put(n.L.Gaps, Gap($what))
+    n.L.Refs.Push(Gap($what))
+    n.L.Texts.Push(same($what))
+    n.L.Slots.Push(Slot.Held(Gap($what)))
+    n.L.By.Put($what, Gap($what))
+    n.L.Last = Gap($what)
+    n.L.LastRef ~ Gap($what)
+}
+
+fn two(n mut Outer&, what String&) {
+    n.V.L.Gaps.Push(Gap($what))
+    n.V.L.Gaps.Push(Gap.Of(what))
+    n.V.L.Gaps.Push(match what.Len() {
+        case 0: Gap("none")
+        case _: Gap($what)
+    })
+    n.V.L.Refs.Push(Gap($what))
+    n.V.L.Texts.Push($what)
+    n.V.L.Slots.Push(Slot.Held(Gap($what)))
+    n.V.L.By.Put($what, Gap($what))
+}
+
+# plain assignments alone: their place's scope is found while the program runs, where a call's above is passed
+fn lastOf(n mut Outer&, what String&) {
+    n.V.L.Last = Gap($what)
+    n.V.L.LastRef ~ Gap($what)
+}
+
+fn fill(l mut Low&, i I64) {
+    one(View(l), "one level, turn " + $i)
+    v := Inner(l)
+    two(Outer(v), "two levels, turn " + $i)
+}
+
+fn fillLast(l mut Low&, i I64) {
+    v := Inner(l)
+    lastOf(Outer(v), "the last, turn " + $i)
+}
+
+fn wrong(s String&, k I64, per I64) I64 {
+    i := k / per
+    return 0 if s == "one level, turn " + $i or s == "two levels, turn " + $i else 1
+}
+
+fn main() {
+    l := Low()
+    for i in range N: fill(l, i)
+    bad I64 = 0
+    for k in range l.Gaps.Len(): bad += wrong(l.Gaps[k].What, k, 9)
+    for k in range l.Refs.Len(): bad += wrong(l.Refs[k].What, k, 2)
+    for k in range l.Texts.Len(): bad += wrong(l.Texts[k], k, 2)
+    for k in range l.Slots.Len() {
+        match l.Slots[k] {
+            case Slot.Held(g): bad += wrong(g.What, k, 2)
+            case _: bad++
+        }
+    }
+    for i in range N {
+        s := "two levels, turn " + $i
+        if (try l.By.Get(s) catch default Gap("")).What != s: bad++
+    }
+    Print($l.Gaps.Len() + " " + $bad + " " + $l.Last.What + ", " + $l.LastRef.What + "\n")
+    for i in range N: fillLast(l, i)
+    Print(l.Last.What + ", " + $l.LastRef.What + "\n")
+}

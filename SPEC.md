@@ -10063,7 +10063,8 @@ type is held **only by reference**: `Db&`, or `Db?&` where it may be null (T2c),
 - a local, a parameter, a result, a field, an array's element, a type argument - and also crossing the C boundary
 (X2): passed back to C, returned by C (`extern fn sqlite3_open(...) Db?&`), and written by C into an array of one
 element given as an out-parameter (`out Array<Db?&>&`, read back as `out[0]`). Written as a value anywhere (`d Db`,
-`List<Db>`) it is a compile-time error naming `Db&`, and so is constructing one (`Db()`): only C makes one. Such a
+`List<Db>`) it is a compile-time error naming `Db&`, and so is constructing one (`Db()`): only C makes one. So is
+copying one out of its reference, where `:=` or `=` would copy the value (`x := db`): `x :~ db` holds the reference. Such a
 reference is never read through and nothing is written through it: it has no fields, no methods unless the program
 declares them (M19), and its permission says nothing - `Db&` and `mut Db&` fit each other. `==` and `!=` compare two
 by identity (E10), and `is null`/`is not null` test one for null; `$` renders one as its type's name, or `null`.

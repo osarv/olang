@@ -1055,7 +1055,9 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   held in a field (the self-build's ten), a payload, an `any`, a capture. A closure's capture scopes are the plan's (`caps`) in the evaluator as in
   the native code, never the environment's for a capture held by value. The compiler's helpers: `lowering` holds the scope pass's plan by reference
   (`Lowerer.planFor`), `explain Lowerer.LowerKey` says "lw outlives return" alone, and the cold self-build's lower+emit
-  peak fell 3814 -> 2990 MB.
+  peak fell 3814 -> 2990 MB. What a call, a match or a temporary argument builds for a place in such a scope is built there (`buildable`,
+  2026-12-22), and a value local lent to a constructor keeping it is lifted to where its references live where something
+  can be stored through the parameter.
 - **Scopes belong to one thread (P2, decision 48).** A task's scope arguments are private stand-ins folded at the join. A stand-in is made in the join block's own scope (P2b, 2026-11-17, mine), so a loop of joins keeps nothing; what
   may outlive the join - a closure, a generator, a scope handle - holds its keeper, a forwarder made in the stand-in's
   storage (handed to the parent at the fold), and regions made in a stand-in become the parent's at the fold.

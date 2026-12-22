@@ -1,0 +1,7 @@
+import "fvtype"
+
+fn Send(p fvtype.Pass&) fvtype.Answer {
+    out := fvtype.Answer()
+    out.Status = p.N
+    return out
+}

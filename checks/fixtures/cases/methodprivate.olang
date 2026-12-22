@@ -1,0 +1,6 @@
+# M19: a private one alike - "does not lower" once, with no error said
+import "lib"
+fn main() ? {
+  r := lib.Rec(1)
+  assert lib.peek(r) == 1
+}

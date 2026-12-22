@@ -272,6 +272,7 @@ type Diag enum {
     UnknownFunctionSelf
     UnknownFunctionMeant
     UnknownFunctionMethod
+    MethodNotInModule
     UnknownTypeStd
     UnknownConstraint
     UnknownErrorType
@@ -370,6 +371,7 @@ type Diag enum {
     ExternResult
     ForeignBuilt
     ForeignByValue
+    ForeignCopied
     LinkName
     InterpLink
     VarArgType
@@ -1311,6 +1313,7 @@ fn TypeNotAValue(name String&) r.Msg { return r.Msg(Diag.TypeNotAValue, "G38", "
 fn UnknownFunction(tok String&) r.Msg { return r.Msg(Diag.UnknownFunction, "M22", "unknown function or type " + $tok) }
 fn UnknownFunctionSelf(tok String&) r.Msg { return r.Msg(Diag.UnknownFunctionSelf, "M22", $tok + " names the local being declared", "a lambda's body cannot see the local it initializes", "a lambda cannot call itself by its own name; declare a top-level fn, or call it through a holder reference (see lambdaselfholder)") }
 fn UnknownFunctionMethod(tok String&, meant String&) r.Msg { return r.Msg(Diag.UnknownFunctionMethod, "M22", "unknown function " + $tok + " - it is a method of its first argument", "a method is called on its receiver, never as a function (M19)", "write '" + $meant + "'") }
+fn MethodNotInModule(text String&, tok String&, call String&) r.Msg { return r.Msg(Diag.MethodNotInModule, "M9", $text + " declares no function " + $tok + " - it is a method", "a method is called on its receiver, never as a function (M19)", "write '" + $call + "' on a value of its type") }
 fn UnknownFunctionMeant(tok String&, text String&) r.Msg { return r.Msg(Diag.UnknownFunctionMeant, "M22", "unknown function or type " + $tok + " - did you mean '" + $text + "'?") }
 fn UnknownErrorType(tok String&, hint String&) r.Msg { return r.Msg(Diag.UnknownErrorType, "R1", "unknown error type " + $tok + $hint) }
 
@@ -1443,6 +1446,7 @@ fn ExternType(ty String&) r.Msg { return r.Msg(Diag.ExternType, "X2", $ty + " ca
 fn ExternResult(ty String&) r.Msg { return r.Msg(Diag.ExternResult, "X2", $ty + " cannot come back from C", "an extern's result is one number of the twelve primitives, Bool, extern type's reference or plain-data struct") }
 fn ForeignBuilt(ty String&) r.Msg { return r.Msg(Diag.ForeignBuilt, "X10", $ty + " is an extern type: only C makes one", "", "declare the C function that does, as 'extern fn open() " + $ty + "&'") }
 fn ForeignByValue(ty String&) r.Msg { return r.Msg(Diag.ForeignByValue, "X10", $ty + " is an extern type, held only by reference", "", "write '" + $ty + "&', or '" + $ty + "?&' where it may be null") }
+fn ForeignCopied(text String&, ty String&, ref String&) r.Msg { return r.Msg(Diag.ForeignCopied, "X10", "'" + $text + "' is a " + $ref + ": the value of " + $ty + ", an extern type, cannot be copied out of it", "an extern type is held only by reference; ':=' and '=' copy the value", "hold the reference: ':~' in place of ':=' for a new local, '~' in place of '=' for one there is") }
 fn ExportMethod() r.Msg { return r.Msg(Diag.ExportMethod, "X12", "an export fn cannot be a method", "an export fn is one C calls by its name, and a method has no C name", "declare a function taking the receiver") }
 fn ExportGeneric() r.Msg { return r.Msg(Diag.ExportGeneric, "X12", "an export fn cannot be generic", "an export fn is one C function, and a generic one stands for many", "declare it for the types C passes") }
 fn ExportName(tok String&) r.Msg { return r.Msg(Diag.ExportName, "X12", $tok + " is the program's own name in C - name the export fn otherwise") }

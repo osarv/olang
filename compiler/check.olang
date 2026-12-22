@@ -7661,6 +7661,11 @@ fn (c mut Checker&) fit(x typed.Expr&, want types.TypeId, sp source.Span) typed.
         if v is not null and c.needsDrop(want) and c.P.T.Same(typeOf(v), want): return v
         r := c.P.T.Referent(have)
         if c.P.T.Same(r, want) or c.flowsInto(r, want) {
+            if c.foreignRef(have) {
+                # X10: an extern type has no value to copy - no layout is known for it
+                c.err(x.Span(), msgs.ForeignCopied(c.src(x.Span()), c.ty(r), c.ty(have)))
+                return c.unknown(sp)
+            }
             if c.P.T.IsNullable(have) { c.err(x.Span(), msgs.ReadMaybeNull(c.src(x.Span()), c.ty(have), bangOf(c.src(x.Span())), c.endedWhy(c.src(x.Span())))) }
             return c.fit(c.read(sp, typed.Lvalue.Deref(sp, r, x)), want, sp)
         }
@@ -12853,6 +12858,12 @@ fn (c mut Checker&) callMember(sp source.Span, f ast.Expr&, msp source.Span, x a
             case ast.Expr.Member(xsp, _, _): c.P.R.Member(c.fr().File, xsp.End).Module
             case _: -1
         }
+        if at >= 0 and c.declaresMethod(at, n) {
+            meant := c.methodMeant(n, args)
+            if meant != "": c.err(nsp, msgs.UnknownFunctionMethod(c.tok(n), meant))
+            else: c.methodNotInModule(at, n, nsp)
+            return c.unknown(sp)
+        }
         if at >= 0 and not c.declaresName(at, n): c.notInModule(at, n, nsp)
         c.dropArgs(args)
         return c.unknown(sp)
@@ -15468,6 +15479,20 @@ fn (c mut Checker&) declaresName(mi I64, n source.NameId) Bool {
     return false
 }
 
+# whether what module mi declares by that name is a method, which no path through the module reaches (M20)
+fn (c mut Checker&) declaresMethod(mi I64, n source.NameId) Bool {
+    if c.P.FnNamed(mi, n) >= 0: return false
+    for e in c.P.R.Tables[mi].Entries {
+        if e.Name == n: return e.Kind == names.What.Func
+    }
+    return false
+}
+
+# M19: module at's method n named through the module, as a function of it would be
+fn (c mut Checker&) methodNotInModule(at I64, n source.NameId, nsp source.Span) {
+    c.err(nsp, msgs.MethodNotInModule($"module " + $c.P.L.Mods[at].Identity, c.tok(n), "x." + $c.text(n) + "(...)"))
+}
+
 # whether the prelude declares a public function, type or global of exactly this name
 fn (c mut Checker&) preludeDeclares(name String&) Bool {
     if not load.Public(name): return false
@@ -15856,7 +15881,8 @@ fn (c mut Checker&) member(sp source.Span, x ast.Expr&, n source.NameId, want ty
             case ast.Expr.Member(xsp, _, _): c.P.R.Member(c.fr().File, xsp.End).Module
             case _: -1
         }
-        if at >= 0 and not c.declaresName(at, n): c.notInModule(at, n, nsp)
+        if at >= 0 and c.declaresMethod(at, n) { c.methodNotInModule(at, n, nsp) }
+        else if at >= 0 and not c.declaresName(at, n) { c.notInModule(at, n, nsp) }
         return c.unknown(sp)
     }
     # E40: Place.Here, the one member Place gives through its name - before reflection, which reads every type's
@@ -20909,7 +20935,10 @@ fn (c mut Checker&) declName(v ast.VarDecl&, i I64, declared types.TypeId, mark 
     # generational value is a reference to it again, T13b, T13d); ":~" declares the reference
     if not v.Link and not v.Field and v.Ty is null and i < v.Values.Len() and v.Names.Len() == 1 and c.isRef(t) and c.isRef(typeOf(x)) and not c.argRef(t) and not freshValue(x!) and not c.freshWritten(v.Values[i]) {
         vsp := v.Values[i].Span()
-        if c.P.T.IsNullable(typeOf(x)) {
+        if c.foreignRef(typeOf(x)) {
+            # X10: an extern type has no value to copy; the local keeps the reference, so nothing after it is said again
+            c.err(vsp, msgs.ForeignCopied(c.src(vsp), c.ty(c.deref(typeOf(x))), c.ty(typeOf(x))))
+        } else if c.P.T.IsNullable(typeOf(x)) {
             c.err(vsp, msgs.ReadMaybeNull(c.src(vsp), c.ty(typeOf(x)), bangOf(c.src(vsp))))
         } else {
             x ~ c.read(nsp, typed.Lvalue.Deref(nsp, c.P.T.Referent(typeOf(x)), x!))

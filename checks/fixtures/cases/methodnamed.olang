@@ -1,0 +1,6 @@
+# M19: the same as a value - no first argument says whose it is
+import "lib"
+fn main() ? {
+  f := lib.Look
+  assert f(lib.Rec(1), 2) == 3
+}

@@ -168,6 +168,18 @@ fn readRows(g mut goldenRun&, c golden&) Vec<goldRow>, String& {
     return out, summary
 }
 
+# text with what the memory report (B18, for `assert not f.Keeps`) prints before the errors left out, its notes with it:
+# it is no diagnostic
+fn withoutMemory(text String&) String {
+    kept Vec<String&>
+    inReport := false
+    for line in text.Split("\n") {
+        if line.Contains(": memory: ") { inReport = true } else if not line.Contains(": note: "): inReport = false
+        if not inReport: kept.Push(line)
+    }
+    return kept.Join("\n")
+}
+
 # renders a case's rows through diag; "" when it renders as stage 0 did, else what differs. A note or help with no
 # source under it is the error's own (its message's Note and Help), the rest are notes reported on it
 fn check(c golden&) String {
@@ -206,8 +218,9 @@ test "diag renders stage 0's diagnostics on every checks/cases program byte for 
     assert all.Len() > 0, "no compiler/goldens/diag.txt - run make diaggold"
     bad := 0
     count := 0
-    for c in cases(all) {
+    for read in cases(all) {
         count++
+        c := golden(read.name, withoutMemory(read.text))
         why := check(c)
         if why.Len() > 0 {
             try io.PutErrLn($c.name + ": " + $why) catch io.Error { }
