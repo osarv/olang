@@ -663,6 +663,12 @@
 | ok - a value handed back by a copy is let go whole: what its Map holds is not taken for storage of its own
 | ok - as is a parameter grown and handed back
 | ok - and one in an enum
+=== test tests/osdisk.olang
+| status 0
+| ok - a lock is one File's until it is let go of, in this program and in others
+| ok - a program started while a lock is held does not keep it
+| ok - Sync and SyncDir answer for a file and a folder, and say what is wrong
+| ok - FreeSpace is the disk's, for a file and a folder alike
 === test tests/packed.olang
 | status 0
 | ok - Header: fields read and written by their bits alone, computed while compiling as at run time
@@ -1874,6 +1880,7 @@
 | ok - a request read from bytes, and written back
 | ok - a response read from bytes: by length, chunked, to the close, and none
 | ok - chunked coding: encoded, decoded, and its edge cases
+| ok - a chunked response and the ones after it on one connection, however the bytes arrive
 | ok - malformed heads are refused, long ones too
 | ok - redirects make the next request
 | ok - the server on loopback answers the client
@@ -2034,6 +2041,7 @@
 | ok - MkDir and MkDirAll make directories
 | ok - ReadDir, Rename and Remove
 | ok - Link gives a file a second name, and fails where the name is taken
+| ok - RealPath: a real path is written with / and never with a backslash
 | ok - ReadLink, RealPath and Cwd
 | ok - ReadFile names why it failed
 | ok - what os gives back lives where it is put
@@ -2169,6 +2177,7 @@
 === test std/tls.olang
 | status 0
 | ok - a session to a server whose certificate is trusted and names the host carries bytes both ways
+| ok - an error another session left behind fails no read or write of a good one
 | ok - a session to a port nothing listens at fails with the TCP error
 | ok - a handshake with a server that never answers ends after HandshakeMs
 === test std/url.olang
@@ -3696,6 +3705,8 @@
 | status 0
 === run s12bstmtline.olang
 | status 0
+=== run s13altsbind.olang
+| status 0
 === run s13caltscope.olang
 | status 0
 === run s13fexhaustive.olang
@@ -4343,6 +4354,10 @@
 === run x13qsort.olang
 | status 0
 === run x17header.olang
+| status 0
+=== run x3address.olang
+| status 0
+=== run x3addressquick.olang
 | status 0
 === run x9linkmath.olang
 | status 0

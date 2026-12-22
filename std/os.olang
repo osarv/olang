@@ -19,6 +19,8 @@ if TargetOs != "windows" {
     import syswait "sys/wait.h"
     import csignal "signal.h"
     import cpoll "poll.h"
+    import cfile "sys/file.h"
+    import cstatvfs "sys/statvfs.h"
 }
 # memfd_create's header: read only where memfd() calls it (Android makes the system call itself, macOS has none)
 if TargetOs != "windows" and TargetOs != "android" and TargetOs != "macos" {
@@ -58,6 +60,12 @@ if TargetOs == "windows" {
     extern {
         fn GetModuleFileNameA(module I64, buf Array<U8>, size U32) U32
         fn _putenv_s(name Array<U8>, value Array<U8>) I32
+        # a File's Sync and Lock, and FreeSpace
+        fn _commit(fd I32) I32
+        fn _get_osfhandle(fd I32) I64
+        fn LockFileEx(file I64, flags U32, reserved U32, low U32, high U32, at mut Array<U32>&) I32
+        fn GetLastError() U32
+        fn GetDiskFreeSpaceExA(dir Array<U8>, mine mut Array<U64>&, total mut Array<U64>&, free mut Array<U64>&) I32
     }
 }
 
@@ -77,6 +85,7 @@ type Error error {
     NotDir(path String)
     IsDir(path String)
     NotEmpty(path String)
+    Locked(path String)
     Failed(path String)
 }
 
@@ -90,6 +99,7 @@ fn raise(code I32, path String&) ? Error {
         case 4 { error Error.NotDir(path) }
         case 5 { error Error.IsDir(path) }
         case 6 { error Error.NotEmpty(path) }
+        case 9 { error Error.Locked(path) } # EAGAIN: of the calls here, a lock's alone
         case _ { error Error.Failed(path) }
     }
 }
@@ -751,6 +761,76 @@ fn File.Open(path String&) File ? Error {
     fd := fcntl.open($path + "\0", 0x8000 if TargetOs == "windows" else 0)
     try check(fd, path)
     return File(fd)
+}
+
+# O_RDWR | O_CREAT | O_CLOEXEC: Linux's; Windows' (and O_BINARY | O_NOINHERIT); macOS's
+lockFlags I32 = 0x8182 if TargetOs == "windows" else 0x1000202 if TargetOs == "macos" else 0x80042
+
+# the file at "path", to read and write, locked: created when it is not there, kept as it is when it is, and held by this
+# File alone - Error.Locked, at once and without waiting, while another File.Lock of it is held, in this program or
+# another. The lock goes with the File, or with the program however it ends, and a program started meanwhile does not
+# inherit it. It keeps out only who asks for it the same way: Open, WriteFile and the rest do not look. A lock of its own
+# file ("store.lock") is what to take where the data's file is replaced by Rename - the lock is the file's, not the name's
+fn File.Lock(path String&) File ? Error {
+    fd := fcntl.open($path + "\0", lockFlags, 0x1B6 if TargetOs != "windows" else 0x180)
+    try check(fd, path)
+    f := File(fd)
+    if TargetOs == "windows" {
+        # one byte far past any data (a lock on Windows keeps others from reading what it covers): LOCKFILE_EXCLUSIVE_LOCK |
+        # LOCKFILE_FAIL_IMMEDIATELY, the place in the OVERLAPPED's Offset and OffsetHigh
+        at := Array<U32>(8)
+        at[5] = 0x40000000
+        if LockFileEx(_get_osfhandle(fd), 3, 0, 1, 0, at) == 0 {
+            if GetLastError() == 33: error Error.Locked(path) # ERROR_LOCK_VIOLATION
+            error Error.Failed(path)
+        }
+    } else {
+        try check(cfile.flock(fd, 6), path) # LOCK_EX | LOCK_NB
+    }
+    return f
+}
+
+# everything written to the file so far is on the disk when this returns, its size included, and outlives a power cut -
+# as far as the disk keeps its word. A file just created also needs its folder's (SyncDir). After a failure nothing is
+# known of what was written since the last success, and asking again can answer well without it: write it anew. Windows
+# takes only a File open to write
+fn (f File&) Sync() ? Error {
+    if TargetOs == "windows" {
+        try check(_commit(f.fd))
+    } else if TargetOs == "macos" {
+        if fcntl.fcntl(f.fd, 51) >= 0: return # F_FULLFSYNC: fsync alone leaves it in the disk's own memory
+        try check(unistd.fsync(f.fd))
+    } else {
+        try check(unistd.fsync(f.fd))
+    }
+}
+
+# what was created, renamed and removed in the folder "path" so far is on the disk when this returns: the names, not what
+# the files hold (Sync). Windows has no such call for a folder - NTFS writes its names in order through a log of its own -
+# so there it only says whether the folder is there
+fn SyncDir(path String&) ? Error {
+    if (try FileInfo.Stat(path)).Kind != FileKind.DIR: error Error.NotDir(path)
+    if TargetOs != "windows" {
+        f := try File.Open(path)
+        try check(unistd.fsync(f.fd), path)
+    }
+}
+
+# how many bytes this user can still write on the disk that holds "path", a file or a folder that is there: less than what
+# is free where the system keeps some for itself
+fn FreeSpace(path String&) I64 ? Error {
+    if TargetOs == "windows" {
+        full := try RealPath(path)
+        isDir := (try FileInfo.Stat(path)).Kind == FileKind.DIR
+        end := full.Len() if isDir else (try full.FindLast("/") catch default full.Len() - 1) + 1
+        mine := Array<U64>(1)
+        if GetDiskFreeSpaceExA($full[:end] + "\0", mine, Array<U64>(1), Array<U64>(1)) == 0: error Error.Failed(path)
+        return I64(mine[0])
+    } else {
+        v := cstatvfs.statvfs_t()
+        try check(cstatvfs.statvfs($path + "\0", v), path)
+        return I64(v.f_bavail) * I64(v.f_frsize)
+    }
 }
 
 # the descriptor's number, for a C function taking one; the File still closes it

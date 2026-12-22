@@ -130,7 +130,6 @@ type Parser struct(src source.Source&, ts scan.Tokens&, names mut source.Names&,
     BareFuncs Vec<I32>
     # the tokens the formatter spaces as the grammar places them, by token index: each "(" grouping a function type in a
     # list (L18c)
-    TypeGroups Vec<I64>
     variadicOk Bool = false            # an extern's parameters being read: "..." may end them (X21)
     sawVariadic Bool = false
     spreadOk Bool = false     # D8g: the parameter list being read may hold a variadic parameter - a signature's

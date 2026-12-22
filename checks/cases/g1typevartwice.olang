@@ -1,0 +1,7 @@
+# check: fail 'T' is declared twice
+# G1: two type variables of a type, of one name
+type Pair<T, T> struct(a T) { a }
+fn main() {
+    p := Pair<I64, I64>(1)
+    assert p.a == 1
+}

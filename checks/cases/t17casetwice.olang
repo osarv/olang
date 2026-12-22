@@ -1,0 +1,8 @@
+# check: fail 'Red' is declared twice
+# T17: two cases of one name
+type Color enum {
+    Red
+    Green
+    Red
+}
+fn main() { Println($Color.Green) }

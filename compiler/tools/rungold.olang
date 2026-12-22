@@ -81,13 +81,14 @@ fn headerLine(text String&, prefix String&) String {
     return ""
 }
 
-# the program a case's flags name its binary as: -debug, -race, -sanitize and -free late each add a word
+# the program a case's flags name its binary as: -debug, -race, -quick, -sanitize and -free late each add a word
 # (checks/checks.olang)
 fn binaryOf(base String&, flags String&) String {
     bin := $base
     for f in toolkit.Fields(flags) {
         if f == "-debug": bin = $bin + ".debug"
         if f == "-race": bin = $bin + ".race"
+        if f == "-quick": bin = $bin + ".quick"
     }
     for f in toolkit.Fields(flags) {
         if f == "-sanitize": bin = $bin + ".san"

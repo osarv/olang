@@ -1,0 +1,77 @@
+# The C library's functions LLVM knows by name, and where their C prototypes have pointers. LLVM reads what such a function
+# does - "memcpy writes only what its first argument points at" - off its declaration, whichever module of the program
+# wrote it, and takes a call to do no more: a call handing the address over as a number (extern fn memcpy(to U64, ...))
+# names nothing it could write, so the call went, and the stores it was to copy with it. The emitter writes each such
+# argument and result as the pointer it is (X3), whatever the extern declares.
+#
+# The names are those of LLVM's TargetLibraryInfo.def (18) with a pointer in their prototype, and four families later
+# versions add; a name LLVM does not know needs no entry.
+
+# each prototype: the result, then the parameters - 'p' a pointer, '.' anything else - and the functions having it
+prototypes := Array<String&>[
+    "...p remquo remquof remquol"
+    "..p _IO_putc fputc fputc_unlocked frexp frexpf frexpl fstat fstat64 fstatvfs fstatvfs64 getitimer modf modff"
+    "..p modfl putc putc_unlocked ungetc"
+    "..p. read write"
+    "..p.. pread pwrite"
+    "..pp setitimer sincos sincosf sincosl"
+    "..pp. __atomic_load __atomic_store"
+    ".p _IO_getc __cxa_guard_abort __cxa_guard_acquire __cxa_guard_release __isoc99_scanf __nvvm_reflect"
+    ".p __small_printf atof atoi atol atoll clearerr closedir fclose feof ferror fflush fgetc fgetc_unlocked"
+    ".p fileno flockfile free ftell ftello ftello64 ftrylockfile funlockfile getc getc_unlocked iprintf mktime"
+    ".p pclose perror printf puts remove rewind rmdir scanf strlen system times uname unlink unsetenv vec_free"
+    ".p wcslen"
+    ".p. __strlen_chk access bzero chmod getlogin_r mkdir open open64 strnlen"
+    ".p.. chown fseek fseeko fseeko64 lchown posix_memalign"
+    ".p...p __snprintf_chk"
+    ".p...pp __vsnprintf_chk"
+    ".p..p __sprintf_chk fread fread_unlocked fwrite fwrite_unlocked qsort"
+    ".p..pp __vsprintf_chk"
+    ".p.p snprintf"
+    ".p.pp vsnprintf"
+    ".pp __isoc99_sscanf __small_fprintf __small_sprintf execl execle execlp execv execvp fgetpos fiprintf fprintf"
+    ".pp fputs fputs_unlocked fscanf fsetpos gettimeofday lstat lstat64 rename setbuf siprintf sprintf sscanf stat"
+    ".pp stat64 statvfs statvfs64 strcasecmp strcmp strcoll strcspn strspn strtod strtof strtold utime utimes"
+    ".pp vprintf vscanf"
+    ".pp. bcmp bcopy memcmp memset_pattern16 memset_pattern4 memset_pattern8 readlink strlcat strlcpy strncasecmp"
+    ".pp. strncmp strtol strtoll strtoul strtoull strxfrm"
+    ".pp.. __strlcat_chk __strlcpy_chk setvbuf"
+    ".ppp __cxa_atexit execvP execve execvpe vfprintf vfscanf vsprintf vsscanf"
+    "p tmpfile tmpfile64"
+    "p. malloc valloc vec_malloc"
+    "p.. aligned_alloc calloc memalign vec_calloc"
+    "p.p fdopen"
+    "pp __strdup ctermid getenv getpwnam gets opendir strdup"
+    "pp. __strndup realloc reallocf strchr strndup strrchr vec_realloc"
+    "pp.. memchr memrchr memset reallocarray"
+    "pp... __memset_chk"
+    "pp.p fgets fgets_unlocked"
+    "ppp fopen fopen64 popen realpath stpcpy strcat strcpy strpbrk strstr strtok"
+    "ppp. __stpcpy_chk __strcat_chk __strcpy_chk memcpy memmove mempcpy stpncpy strncat strncpy"
+    "ppp.. __memcpy_chk __memmove_chk __mempcpy_chk __stpncpy_chk __strncat_chk __strncpy_chk memccpy"
+    "ppp... __memccpy_chk"
+    "pppp __strtok_r strtok_r"]
+
+pointers Map<String&, String&> = table()
+
+fn table() Map<String&, String&> {
+    out Map<String&, String&>
+    for line in prototypes {
+        words :~ line.Split(" ")
+        for name in words[1:]: out.Put(name, words[0])
+    }
+    return out
+}
+
+# whether C's own prototype of the function called name has a pointer at i: 0 its result, 1 its first parameter
+fn Pointer(name String&, i I64) Bool {
+    p :~ try pointers.Get(name) catch { return false }
+    return i < p.Len() and p[i] == 'p'
+}
+
+test "where C's prototypes have pointers" {
+    assert Pointer("memcpy", 0) and Pointer("memcpy", 1) and Pointer("memcpy", 2) and not Pointer("memcpy", 3)
+    assert not Pointer("strlen", 0) and Pointer("strlen", 1) and not Pointer("strlen", 2)
+    assert not Pointer("read", 1) and Pointer("read", 2) and Pointer("malloc", 0) and not Pointer("malloc", 1)
+    assert not Pointer("my_own", 0) and not Pointer("my_own", 1)
+}

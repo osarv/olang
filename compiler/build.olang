@@ -932,6 +932,10 @@ fn (c mut Config&) Link(objs Vec<String&>&, bin String&, dyncall Bool, links Vec
     parts Vec<String&>
     for a in args: parts.Push(a)
     parts.Push(c.clangVersion())
+    # X9: a library named by its path is what it holds, whatever its size and time say
+    for x in links {
+        if not x.StartsWith("-"): parts.Push(HashOfFile(x))
+    }
     h := HashOf(parts)
     stamp := $bin + ".link"
     if linkCurrent(bin, stamp, h): return
@@ -940,14 +944,55 @@ fn (c mut Config&) Link(objs Vec<String&>&, bin String&, dyncall Bool, links Vec
     # B3m: ThinLTO's back ends side by side as many as compiles run at once, not one per core - left out of the hash,
     # which says what is linked, not how fast
     if c.Thin: args.Push($"-flto-jobs=" + $c.width())
+    # the ELF linkers write down every file they read - which libz.a or libz.so a -lz found - and the stamp keeps them
+    deps := $bin + ".link.d"
+    if c.Target.Os == "linux" or c.Target.Os == "android": args.Push($"-Wl,--dependency-file=" + $deps)
     if c.mergesBeforeLink(): try c.linkMerged(args, objs, bin)
     else {
         out := try os.Output.Exec(...args.ToArray(), capture = false) catch os.Error { error Failed.Reported }
         if out.Status != 0: error Failed.Reported
     }
     c.Linked++
+    libs := c.librariesRead(deps)
+    try os.Remove(deps) catch os.Error { }
     info := try os.FileInfo.Stat(bin) catch os.Error { return }
-    try os.WriteFile(stamp, $h + " " + $info.Size + " " + $info.ModTime + "\n") catch os.Error { }
+    try os.WriteFile(stamp, $h + " " + $info.Size + " " + $info.ModTime + "\n" + $libs) catch os.Error { }
+}
+
+# the libraries a link read, from the dependency file its linker wrote (a make rule: "bin: \\", then a file a line, a
+# space in a name as "\\ "), as the link's stamp keeps them: a line each, "SIZE TIME PATH". The program's own objects are
+# left out - the link's hash has them, named by what they hold - and so is what the linker made for itself and removed
+fn (c Config&) librariesRead(deps String&) String {
+    text :~ try os.ReadFile(deps) catch os.Error { return "" }
+    seen Map<String&, Bool>
+    b := StringBuilder()
+    for line in text.Lines() {
+        if not line.StartsWith(" "): continue
+        t :~ line.Trim()
+        path := (t[:t.Len() - 2] if t.EndsWith(" \\") else t).Replace("\\ ", " ").Replace("$$", "$")
+        if path in seen or path.StartsWith($c.Dir + "/"): continue
+        seen.Put($path, true)
+        info := try os.FileInfo.Stat(path) catch os.Error { continue }
+        b.Push($info.Size + " " + $info.ModTime + " " + $path + "\n")
+    }
+    return b.ToString()
+}
+
+# whether a library is as a link's stamp says it was ("SIZE TIME PATH")
+fn libraryKept(line String&) Bool {
+    words :~ line.Split(" ")
+    if words.Len() < 3: return false
+    path :~ line[words[0].Len() + words[1].Len() + 2:]
+    info := try os.FileInfo.Stat(path) catch os.Error { return false }
+    return words[0] == $info.Size and words[1] == $info.ModTime
+}
+
+# the hash of what the file at path holds, "" where it cannot be read
+fn HashOfFile(path String&) String {
+    held :~ try os.ReadFile(path) catch os.Error { return "" }
+    s := Sha256()
+    s.Write(held)
+    return s.Sum()
 }
 
 # B12f: whether the link is done in three steps (linkMerged): an optimized, full-LTO build for Windows. lld's COFF
@@ -1016,11 +1061,16 @@ fn (c Config&) SystemLibs() Array<String&> {
     return Array<String&>["-lm", "-lpthread", "-ldl"]
 }
 
-# whether bin is the binary a link hashed h made, and nothing has changed it since
+# whether bin is the binary a link hashed h made, and nothing has changed it, or a library linked into it, since
 fn linkCurrent(bin String&, stamp String&, h String&) Bool {
     text :~ try os.ReadFile(stamp) catch os.Error { return false }
     info := try os.FileInfo.Stat(bin) catch os.Error { return false }
-    return text == $h + " " + $info.Size + " " + $info.ModTime + "\n"
+    lines := text.Split("\n")
+    if lines.Len() == 0 or lines[0] != $h + " " + $info.Size + " " + $info.ModTime: return false
+    for line in lines[1:] {
+        if line != "" and not libraryKept(line): return false
+    }
+    return true
 }
 
 # ---- the modes ----
@@ -1640,9 +1690,10 @@ fn restamp(bin String&) {
     stamp := $bin + ".link"
     text :~ try os.ReadFile(stamp) catch os.Error { return }
     info := try os.FileInfo.Stat(bin) catch os.Error { return }
-    words :~ text.Trim().Split(" ")
+    end := try text.FindByte('\n') catch { return }
+    words :~ text[:end].Split(" ")
     if words.Len() != 3: return
-    try os.WriteFile(stamp, $words[0] + " " + $info.Size + " " + $info.ModTime + "\n") catch os.Error { }
+    try os.WriteFile(stamp, $words[0] + " " + $info.Size + " " + $info.ModTime + $text[end:]) catch os.Error { }
 }
 
 # where olang keeps what it builds for itself from one run to the next - interpret's programs ("run"), the prompt's
