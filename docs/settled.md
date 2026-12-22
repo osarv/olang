@@ -1492,7 +1492,7 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   for Windows (2026-11-29): target, interp, build and measure keep their POSIX calls behind `TargetOs` (Host names
   windows/x86_64; interpret loads no libraries; -bench measures nothing there); the dynamic call is
   std/runtime/windows/dyncall.ll, which finds no function (std/ffi's Call fails NotFound), so no libffi is linked.
-  std/os gained `SetEnv` and `Executable` on every target.
+  std/os gained `SetEnv` and `Executable` on every target. A path holding a zero byte is refused (`Failed`), never cut short.
 - **Conditional compilation is a top-level `if` (B9-B10c, the user's design).** `-define Name=value` build constants;
   an immutable top-level global is a default `-define` replaces (B10c); a local `if` the build decides is conditional
   compilation too (S8b); a constant condition not depending on the build is a dead-branch error (S8a). **A comparison

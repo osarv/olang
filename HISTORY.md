@@ -45134,3 +45134,6 @@ SPEC forbade most of it, and the checker looked only at parameters, functions, g
   half of it is taken. A chunked answer (Google Drive's) whose chunk size line came in a read of its own then ended the program
   with "slice bounds out of range", or, for a second head on one connection, could miss its end. What was looked at is now
   counted from `at`. The test drips three chunked answers over one connection at every read size.
+- **std/os refuses a path that holds a zero byte (2026-12-22, found while building Eldprov's folder promises).** Every path went
+  to C as `$path + "\0"`, and C stops at the first zero: `WriteFile("/srv/app\0/x", ...)` emptied and wrote `/srv/app`. Each
+  function of std/os that takes a path now fails with `Failed` first (`noZero`); `Exists` and `IsDir` answer false.
