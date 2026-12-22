@@ -1454,6 +1454,12 @@ fn reuse(r mut report&) ? Failed {
     for f in Array<String&>["cyca", "cycb", "cyca", "cycb", "cyca"] {
         try r.expect(sh(dir, $"\"$OLANG\" test " + $f + ".olang > out.txt 2>&1") == 0, $"the test of " + $f + " in the cycle's sequence", dir)
     }
+    # a function value's thunk in the root's object returns a struct nothing else written there names, every module
+    # naming it reused: the struct is defined there all the same (clang refused "use of undefined type")
+    try r.expect(sh(dir, "\"$OLANG\" build fvapp.olang > out.txt 2>&1 && ./build/fvapp > run.txt") == 0, "fvapp's first build", dir)
+    try r.expect(sh(dir, "echo 'fn unused() I64 { return 1 }' >> fvapp.olang && OLANG_CHECKREUSE=1 \"$OLANG\" build " + $
+                    "fvapp.olang > out.txt 2>&1 && ./build/fvapp > run.txt") == 0, "fvapp's build after the root's edit", dir)
+    try r.expect(outOf(dir).Contains(same) and sh(dir, "grep -qx 'fv 3' run.txt") == 0, "fvapp's run after the root's edit", dir)
 }
 
 # T2d, T13d over the whole program: a weak reference in one module makes another module's type generational; an owning

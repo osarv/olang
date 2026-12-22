@@ -2642,12 +2642,17 @@ fn (fe mut fnEm&) gap(what String&) { fe.E.gap(what) }
 
 # function type ty's result and parameters laid out: whether each goes through memory (types.ViaMemory) is its size's
 # question, and a size is known only once laid out - asked before, a struct over 128 bytes read as small, so a
-# function's header returned it as a value where its body (whose locals lay it out) returned it through %out
+# function's header returned it as a value where its body (whose locals lay it out) returned it through %out. A result
+# returned as a value is spelled by its struct's name in the header, so the struct is recorded to be defined: a function
+# value's thunk may be all that names it, every module holding it reused (B3i)
 fn (e mut Emitter&) signature(ty types.TypeId) {
     t :~ e.T
     if t.KindOf(t.Repr(ty)) != types.Kind.Func: return
     res := t.Result(ty)
-    if res != types.VoidT and res != types.NoreturnT: e.P.Layout(res)
+    if res != types.VoidT and res != types.NoreturnT {
+        e.P.Layout(res)
+        if not t.ViaMemory(res): e.need(res)
+    }
     for x in t.Items(t.Params(ty)): e.P.Layout(x)
 }
 
