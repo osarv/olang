@@ -2800,6 +2800,12 @@ fn (s mut Scoper&) ctorCall(x typed.Expr&) Bool {
     return c is not null and s.isCtorCall(c)
 }
 
+# whether something can be stored through what constructor call c is given as argument i, its parameter's type asked
+fn (s mut Scoper&) ctorAdmits(c typed.Call&, i I64) Bool {
+    ps :~ s.P.T.Items(s.P.T.Params(s.calleeType(c)))
+    return i >= ps.Len() or s.isRef(ps[i]) and s.admitsStores(ps[i])
+}
+
 # whether call c is of a constructor: its instance, its result, is the one place it keeps what it is given
 fn (s mut Scoper&) isCtorCall(c typed.Call&) Bool {
     b := s.bodyOf(c.Target)
@@ -3790,6 +3796,10 @@ fn (s Scoper&) derivedBuilt(t Term) Bool {
         case _: false
     }
 }
+
+# whether a value can be built in term t: a scope that runs, one found at run time (O29), or a derived one this body is
+# passed or finds (O23a, T22c)
+fn (s mut Scoper&) buildable(t Term) Bool { return t.Runs() or s.finds(t) or s.capPassed(t) or s.derivedBuilt(t) }
 
 # ...the same where a root's scope is to be found at run time: Found(i) as derivedScope gives it, else as it is
 fn (s mut Scoper&) foundOr(t Term, found typed.Scope) typed.Scope {
@@ -10639,7 +10649,7 @@ fn (s mut Scoper&) calleeType(c typed.Call&) types.TypeId {
 # run-time term, else where the expression stands (O18a's last row)
 fn (s mut Scoper&) val(x typed.Expr?&, dest Term) Val {
     if x is null: return Val.plain()
-    d := dest if dest.Runs() or s.finds(dest) or s.capPassed(dest) or s.derivedBuilt(dest) else s.here()
+    d := dest if s.buildable(dest) else s.here()
     # (the local a value is declared as, for the outermost expression of its initializer only - C2)
     whole, wholeStor, wholePart := s.caseLocal, s.caseStor, s.casePart
     s.caseLocal, s.caseStor, s.casePart = -1, false, false
@@ -11250,9 +11260,9 @@ fn (s mut Scoper&) match(m typed.Match&, dest Term) Val {
         dest = s.choiceDest(xs, dest)
         # a value an arm gives is the match's, built where the match stands - never in the arm's own block, which
         # closes as the arm ends (S12b, O18a)
-        if not dest.Runs(): dest = s.here()
+        if not s.buildable(dest): dest = s.here()
     }
-    d := dest if dest.Runs() else s.here()
+    d := dest if s.buildable(dest) else s.here()
     v := Val.plain()
     first := true
     for a in m.Arms {
@@ -11370,7 +11380,7 @@ fn (s mut Scoper&) fnVal(f typed.FnVal&, d Term, sp source.Span) Val {
             if s.noBuildTerm(home) { home = d if spawned and d.Runs() else s.here() }
             # (built where its captures live - a derived scope too, passed or found at run time (O23a, O29); where no
             # build there is possible, in this block, which it then lives no longer than)
-            at := home if home.Runs() or s.finds(home) or s.capPassed(home) or s.derivedBuilt(home) else s.here()
+            at := home if s.buildable(home) else s.here()
             # (P4a: a task clause's handler is called on the task's thread only, before the join's wait - built at the join,
             # d, where what it captured outlives that, or where the targets keep the result where its default hands back
             # storage of what it captured (clauseGives): its copies of captured values go with it, a new one each turn of a
@@ -11528,7 +11538,7 @@ fn (s mut Scoper&) callAs(sp source.Span, ty types.TypeId, c typed.Call&, dest T
     }
     if fty == types.UnknownT {
         for a in c.Args: s.val(a, Term.None)
-        return Val.plain() if not s.holds(ty) else Val.fresh(dest if dest.Runs() else s.here())
+        return Val.plain() if not s.holds(ty) else Val.fresh(dest if s.buildable(dest) else s.here())
     }
     vars := s.P.T.ScopeVarsOf(fty)
     n := c.Args.Len()
@@ -11647,7 +11657,8 @@ fn (s mut Scoper&) bindArgs(sp source.Span, c typed.Call&, fty types.TypeId, ps 
 # obligations need it (O18c)
 fn (s mut Scoper&) bindResult(sp source.Span, ty types.TypeId, c typed.Call&, fty types.TypeId, rv I64, dest Term, here Term
                               land Bool, partD Bool, beta mut Array<Term>&) {
-    beta[rv] = dest if dest.Runs() or s.finds(dest) else here
+    # (a derived scope too, passed or found at run time - a value built for a place reached through a field of a parameter)
+    beta[rv] = dest if s.buildable(dest) else here
     # S21: a value with a destructor landing in a block a become closes is built in the tail scope instead
     if isBlockTerm(beta[rv]) and s.resultVar >= 0 and s.mayHoldDtor(ty) and s.tailCloses(beta[rv]) {
         beta[rv] = Term.Var(s.resultVar)
@@ -11726,7 +11737,7 @@ fn (s mut Scoper&) bindRest(c typed.Call&, callee I64, vars Array<I64>&, recs fn
             u := s.requiredIn(rrels[i], v, s.recBeta(recs.Recs[i], rmaps[i], beta))
             if u != Term.None { t = u if t == Term.None else s.joinTerm(t, u) }
         }
-        if t == Term.None { t = beta[rv] if rv >= 0 else (dest if v == ev and dest.Runs() else here) }
+        if t == Term.None { t = beta[rv] if rv >= 0 else (dest if v == ev and s.buildable(dest) else here) }
         # (O8f, oann's tempref: a temporary nothing asks to outlive the call, which the callee builds nothing into and
         # its result views nothing of, is this block's - not built where the result lands, an outer scope each call)
         if v != rv and v != ev and rv >= 0 and s.onlyForCall(callee, vars, v): t = here
@@ -12178,8 +12189,10 @@ fn (s mut Scoper&) argExisting(c typed.Call&, i I64, owner Array<I64>&, beta Arr
         # that storage, its references outliving it, and a keep of the instance past it is a relation failing at the
         # call, which lifts the storage there (liftAtCall). Lent where its references live, its storage went there with
         # them: a value with a destructor ran it only as that scope closed. A function keeping it elsewhere - stored into
-        # another argument, captured - is judged as before)
-        if s.isCtorCall(c) and not s.calleeStoresArg(c, i) and not s.calleePutsArg(c, i): return v
+        # another argument, captured - is judged as before. Nor one something can be stored through what it is given: the
+        # instance hands that reference on to a callee that builds and stores where it says its references live, which a
+        # storage gone first is not (a writable view of a view))
+        if s.isCtorCall(c) and not s.calleeStoresArg(c, i) and not s.calleePutsArg(c, i) and not s.ctorAdmits(c, i): return v
         if rf.Runs() and s.liftSplit(a, rf): return Val.existing(rf)
         s.wantPromotion(a)
         if s.report: s.splitRefused(a)
@@ -12232,7 +12245,7 @@ fn (s mut Scoper&) taskArgsLast(c typed.Call&, vals Array<Val>&, landed Array<Bo
 # scope) - a task's, what it holds lasting until its join j (P2)
 fn (s mut Scoper&) argTemp(a typed.Expr&, beta mut Array<Term>&, k I64, here Term, spawned Bool, j Term) Val {
     b := beta[k]
-    t := b if b.Runs() or s.derivedBuilt(b) else here
+    t := b if s.buildable(b) else here
     savedTemp, savedAt, savedSlot, savedFunc := s.taskTemp, s.taskAt, s.taskSlot, s.taskFunc
     if spawned: s.taskTemp, s.taskAt, s.taskSlot, s.taskFunc = true, s.opTok(a), t, false
     v := s.val(a, t)
@@ -15446,7 +15459,7 @@ fn (s mut Scoper&) passedScope(c typed.Call&, owner Array<I64>&, v I64, t Term) 
         root :~ s.argRoot(c.Args[i])
         if root is not null: return s.foundOr(t, s.plan.Find(root))
     }
-    return s.scopeOf(t)
+    return s.foundOr(t, s.scopeOf(t))
 }
 
 # O29: an argument as the root a scope is found from - a reference whose evaluating has no effect; null for none

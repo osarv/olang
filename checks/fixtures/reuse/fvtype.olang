@@ -1,0 +1,7 @@
+# a struct the root never names, which a function value's result is
+type Pass struct(n I64) { N I64 = n }
+
+type Answer struct() {
+    Status I64 = 0
+    Body String = ""
+}

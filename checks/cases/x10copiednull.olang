@@ -1,0 +1,10 @@
+# check: fail error[X10]: 'open()' is a Db?&: the value of Db, an extern type, cannot be copied out of it
+# X10: a reference that may be null is told the same, not to read through it
+extern type Db
+
+fn open() Db?& { return null }
+
+fn main() ? {
+    x := open()
+    assert x is null
+}

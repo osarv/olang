@@ -8734,6 +8734,20 @@ x10byvalue.olang:5:10: error[X10]: Db is an extern type, held only by reference
       |          ^~
 x10byvalue.olang:5:10: help: write 'Db&', or 'Db?&' where it may be null
 compilation failed with 1 error
+=== x10copied.olang
+x10copied.olang:7:10: error[X10]: 'd' is a Db&: the value of Db, an extern type, cannot be copied out of it
+    7 |     x := d
+      |          ^
+x10copied.olang:7:10: note: an extern type is held only by reference; ':=' and '=' copy the value
+x10copied.olang:7:10: help: hold the reference: ':~' in place of ':=' for a new local, '~' in place of '=' for one there is
+compilation failed with 1 error
+=== x10copiednull.olang
+x10copiednull.olang:8:10: error[X10]: 'open()' is a Db?&: the value of Db, an extern type, cannot be copied out of it
+    8 |     x := open()
+      |          ^~~~~~
+x10copiednull.olang:8:10: note: an extern type is held only by reference; ':=' and '=' copy the value
+x10copiednull.olang:8:10: help: hold the reference: ':~' in place of ':=' for a new local, '~' in place of '=' for one there is
+compilation failed with 1 error
 === x10typearg.olang
 x10typearg.olang:6:14: error[X10]: Db is an extern type, held only by reference
     6 |     l := Vec<Db>()
