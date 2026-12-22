@@ -45100,3 +45100,9 @@ modules; thirty-nine planted mistakes, from a point off the curve accepted to a 
   nothing usable (its public key is no point and is refused by every peer).
 
 evaldiff does not interpret `tests/crypto_vectors.olang` (too slow); the modules' own tests are interpreted.
+
+- **http1: a place in the read buffer kept across a fill (2026-12-22, found on the Raspberry Pi).** The client's `line` and
+  `head` remembered how far they had looked as a place in the buffer, and `fill` moves what is held to the front when more than
+  half of it is taken. A chunked answer (Google Drive's) whose chunk size line came in a read of its own then ended the program
+  with "slice bounds out of range", or, for a second head on one connection, could miss its end. What was looked at is now
+  counted from `at`. The test drips three chunked answers over one connection at every read size.
