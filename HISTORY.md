@@ -45071,3 +45071,9 @@ MACOS_SKIP; their tests on the Mac start the test server under perl's alarm (mac
 ## 2026-12-21: regression cases for two earlier fixes
 
 - `std/prelude/array.olang` (`test sortMerge`) merges two sorted runs at every depth down to the insertion fallback of the depth bound (PR 29); `std/os.olang` (`test RealPath`) holds every target to `/` in a real path (B12f, c3a948c94; only a Windows run exercises the conversion itself, and CI builds Windows without running it). Each was shown to fail with the fix reverted, except the Windows one, which cannot fail on Linux.
+
+- **http1: a place in the read buffer kept across a fill (2026-12-22, found on the Raspberry Pi).** The client's `line` and
+  `head` remembered how far they had looked as a place in the buffer, and `fill` moves what is held to the front when more than
+  half of it is taken. A chunked answer (Google Drive's) whose chunk size line came in a read of its own then ended the program
+  with "slice bounds out of range", or, for a second head on one connection, could miss its end. What was looked at is now
+  counted from `at`. The test drips three chunked answers over one connection at every read size.

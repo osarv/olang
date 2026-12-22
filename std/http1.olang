@@ -273,7 +273,8 @@ fn headEnd(v Array<U8>&, from I64) I64 ? more {
     error more.Bytes
 }
 
-# what c gives next appended
+# what c gives next appended. It may move what is held to the front (at becomes 0), so no place in buf is kept across it:
+# what was looked at already is counted from at
 fn (b mut inbox&) fill<C>(c mut C&) ? Error {
     if b.at > 0 and b.at * 2 >= b.buf.Len() {
         rest := b.buf.View()[b.at:].Copy()
@@ -287,13 +288,12 @@ fn (b mut inbox&) fill<C>(c mut C&) ? Error {
 
 # a message's head, as text - the empty lines before it skipped (RFC 9112 2.2) - read up to its empty line
 fn (b mut inbox&) head<C>(c mut C&, max I64) String ? Error {
-    from := b.at
+    seen := 0
     for {
-        for b.at < b.buf.Len() and (b.buf.At(b.at) == '\r' or b.buf.At(b.at) == '\n'): b.at++
-        from = from.Max(b.at)
-        end := try headEnd(b.buf.View(), from) catch more {
+        if seen == 0 { for b.at < b.buf.Len() and (b.buf.At(b.at) == '\r' or b.buf.At(b.at) == '\n'): b.at++ }
+        end := try headEnd(b.buf.View(), b.at + seen) catch more {
             if b.buf.Len() - b.at > max: error Error.TooLarge
-            from = (b.buf.Len() - 2).Max(b.at)
+            seen = (b.buf.Len() - b.at - 2).Max(0)
             try b.fill(c)
             continue
         }
@@ -315,16 +315,16 @@ fn (b mut inbox&) take<C>(c mut C&, n I64) Array<U8> ? Error {
 
 # the next line, without its "\r\n" - at most max bytes
 fn (b mut inbox&) line<C>(c mut C&, max I64) String ? Error {
-    from := b.at
+    seen := 0
     for {
         v :~ b.buf.View()
-        nl := try String(v[from:]).FindByte('\n') catch {
+        nl := try String(v[b.at + seen:]).FindByte('\n') catch {
             if v.Len() - b.at > max: error Error.TooLarge
-            from = v.Len()
+            seen = v.Len() - b.at
             try b.fill(c)
             continue
         }
-        end := from + nl
+        end := b.at + seen + nl
         t := String(v[b.at:end - 1 if end > b.at and v[end - 1] == '\r' else end])
         b.at = end + 1
         return t
@@ -741,6 +741,35 @@ test "chunked coding: encoded, decoded, and its edge cases" {
         unreachable $cut
     }
     try Dechunk("10\r\n0123456789abcdef\r\n0\r\n\r\n".Bytes(), maxBody = 8) catch Error.TooLarge { } catch { unreachable }
+}
+
+# a connection that gives data at most "most" bytes a read
+type dripping struct(data Array<U8>, most I64) {
+    data
+    most
+    at I64 = 0
+}
+
+fn (d mut dripping&) Read(buf mut Array<U8>&) Array<U8>& ? Error {
+    n := d.most.Min(buf.Len()).Min(d.data.Len() - d.at)
+    if n == 0: error Error.Closed
+    for i in range n: buf[i] = d.data[d.at + i]
+    d.at += n
+    return buf[:n]
+}
+fn (d mut dripping&) Write(data Array<U8>&) ? Error { error Error.Closed }
+
+test "a chunked response and the ones after it on one connection, however the bytes arrive" {
+    body := "hello, ".Repeat(9)
+    one := "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n" + String(Chunked(body.Bytes(), 11))
+    for most in range 1, one.Len() + 40 {
+        c := dripping((one + one + one).Bytes().Copy(), most)
+        b := inbox()
+        for _ in range 3 {
+            r := b.response(c, "GET", MaxHead, MaxBody)!
+            assert r.Status == 200 and r.Body == body, $most
+        }
+    }
 }
 
 test "malformed heads are refused, long ones too" {
