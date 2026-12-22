@@ -2886,7 +2886,7 @@ fe9443941c38a22c 681a1f1802c71248 std/heap.olang
 b93a943edf2e8c97 381931e954cbfbd5 std/hex.olang
 8dcfb3c1bfcd34dc dd904429a066e2d9 std/http.olang
 08520984acee6e4a b53091e4490f1d45 std/http1.olang
-061499ba88eb9677 3936b5d04a576bc8 std/https.olang
+006548eb954e9d4f 816523547e13b94b std/https.olang
 8e1176684117f6e2 b172ee7a1c641cbb std/image.olang
 f51e8cda1aaea954 19612834b43cfeba std/imgdecode.olang
 b43238e3aa861233 d83f07ee1182e0ca std/io.olang
