@@ -3200,7 +3200,7 @@ fn cinterop(r mut report&) ? Failed {
                os.Quote($dir + "/arm"))
         try r.expect(sh($dir + "/arm", "aarch64-linux-gnu-gcc -c -O2 abi.c -o abi.o > out.txt 2>&1") == 0, "abi.c for aarch64", dir)
         if sh($dir + "/arm", "\"$OLANG\" build -target aarch64-linux-gnu abi.olang > out.txt 2>&1") == 0 {
-            ran := sh($dir + "/arm", "\"$OLANG\" -target aarch64-linux-gnu abi.olang > abi.txt 2>&1 && cmp -s abi.txt ../abi.out")
+            ran := sh($dir + "/arm", "\"$OLANG\" run -target aarch64-linux-gnu abi.olang > abi.txt 2>&1 && cmp -s abi.txt ../abi.out")
             try r.expect(ran == 0, "abi on aarch64 printed otherwise than abi.out says", dir)
         } else {
             try r.expect(outOf($dir + "/arm").Contains("error[B12a]"), "abi.olang for aarch64", dir)

@@ -2204,7 +2204,7 @@ ac7bbc48aabae008 cc1c267b1a99519f checks/cases/x3address.olang
 be8ad4d232250c0f 27a643a2486a0b88 checks/cases/zeroeffect.olang
 ac0cb24df228eac5 f61d05370fb77327 checks/cases/zerofails.olang
 94ae6b408242df2d edd6508fd3a5c47c checks/cases/zeroshared.olang
-0e47e9950e43d625 8eae0f5e3dd652e1 checks/checks.olang
+75625df6f938c8b6 9fe48d7516e30e25 checks/checks.olang
 3636f5eb375a6811 bcb9314b919c0940 checks/fixtures/agree/agree.olang
 403c0d2e6952d5d4 75dbd629a7691d6a checks/fixtures/agree/bfrand.olang
 7a26040b03756cbb fa82568af3784ac0 checks/fixtures/agree/math.olang
@@ -2657,7 +2657,7 @@ a01f823c95dae855 04ccf1729c365bf2 compiler/agentcard.olang
 9b11788624541be9 4dedb138fbd2249f compiler/build.olang
 86b0f621e0dc4ecd 18563bad732426e1 compiler/cabi.olang
 7058f80ed1bd6dff 008b9215f8d67d49 compiler/cells.olang
-debcf37cdc90dfe3 e6cb4d86c72a3cd5 compiler/check.olang
+2a8d9b5977e19a02 6ad07d86238b4dde compiler/check.olang
 872fb31fc94deea3 412bea286ffb4a33 compiler/clib.olang
 adff471e17dc2601 3bffd2e1416d97c2 compiler/cond.olang
 153c4e2daca74910 01734d643f38feea compiler/definit.olang
@@ -2672,7 +2672,7 @@ c7e9b395076b458f b9a0df438823704f compiler/effects.olang
 eefaed92769b2b0a e712b1628a5b4f17 compiler/fetch.olang
 809b03e4153a5407 b79d21443ee8bea3 compiler/fix.olang
 b867c3eb9161cf25 bd548ea420a44ba9 compiler/fmt.olang
-5065ac7529bc94cf 896832aee374fd34 compiler/free.olang
+35553d8c73319818 27915dd1f4010921 compiler/free.olang
 0de9e326b61ba481 ee9099918c3ebfd4 compiler/generic.olang
 8f57c76290935ba0 a554549408ca05d0 compiler/interp.olang
 bc528e9270375437 3da1e8a6821848a9 compiler/jupyter.olang
@@ -2897,7 +2897,7 @@ d657a0c4f9d614ad a21f1ee234acf672 std/json.olang
 221b8519dc86705d 75a97cd9f2afbb71 std/list.olang
 f00b85d2f31619d4 67ce81937c2ec84a std/net.olang
 e9aa94e405345e7a f136bf23c1f483ab std/order.olang
-0bfc32ae77ff1eb2 56e790fc20001199 std/os.olang
+79aff66f27b69d62 f09b65c3a316474d std/os.olang
 24e9518eef1badeb 55cd3bdc36d33700 std/p256.olang
 17c08f79ab55afc4 b4a22233d00c7e49 std/pair.olang
 9d995dd756c4cc2e 27472a692fbe2416 std/plot.olang
@@ -3039,6 +3039,8 @@ bd604793a79e1dd0 03c02f86e953d049 tests/membermod.olang
 af5affca68c4be03 07f59572dd940313 tests/nestref.olang
 fd8299c96209066c accb11e9f4c99369 tests/nll.olang
 e723f730631121f0 ff7bf115abcb7156 tests/nulltest.olang
+5d34e9e35f277228 0b73358f8f062f97 tests/o8fcaughtstore.olang
+0bdecb2557d961fc 00dde0b31b755af0 tests/o8freturncopy.olang
 d8e129bc75662952 64a7d55500d89d2d tests/osdisk.olang
 dc88d344844b98d7 77c0e3136b3a48e7 tests/packed.olang
 8ec38eb7d7533e92 24df662ca8e12693 tests/paramdefaults.olang

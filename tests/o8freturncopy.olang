@@ -1,0 +1,96 @@
+# O8f: a value a return copies where the result goes - a local of a function with something left to run on its way out -
+# is no value a store made for its places: a let-go of it must not read what it holds as storage in a region of its own.
+# Before the fix this ended by a signal once the memory the copy was built in had been used before.
+import "std/os"
+
+type Kept struct() {
+    N I64 = 0
+    Sum String = ""
+}
+
+type Book struct(Name String) {
+    Name
+    recs Map<String, Kept> = Map<String, Kept>()
+    log Vec<os.File> = Vec<os.File>()
+}
+
+fn (b mut Book&) add(key String&, sum String&) {
+    k := Kept()
+    k.N = sum.Len()
+    k.Sum = String(sum)
+    b.recs.Put(String(key), k)
+}
+
+fn Book.Make(n I64) Book ? os.Error {
+    b := Book("a" + $n)
+    b.log.Push(try os.File.Append("/dev/null"))
+    for i in range 40: b.add("key" + $i, "sum" + $(i * n) + "abcdefghijklmnopqrstuvwxyz0123456789")
+    return b
+}
+
+fn churn(n I64) I64 {
+    t := 0
+    for i in range n {
+        v := Vec<String>()
+        for j in range 50: v.Push("churn" + $(i * j) + "zzzzzzzzzzzzzzzzzzzzzzzzzzzz")
+        t += v[7].Len()
+    }
+    return t
+}
+
+fn (b Book) grown(n I64) Book ? os.Error {
+    b.log.Push(try os.File.Append("/dev/null"))
+    b.add("more", "sum" + $n + "abcdefghijklmnopqrstuvwxyz0123456789")
+    return b
+}
+
+type Choice enum {
+    None
+    One(B Book)
+}
+
+fn Choice.Of(n I64) Choice ? os.Error {
+    c := Choice.One(try Book.Make(n))
+    return c
+}
+
+fn check(b Book&) { assert b.recs.Get("key39")!.Sum.Len() > 36 and b.log[0].Fd() >= 0 }
+
+fn once(n I64) {
+    churn(50)
+    x := Book.Make(n)!
+    churn(5)
+    x = Book.Make(n + 1)!
+    check(x)
+}
+
+fn grown(n I64) {
+    churn(50)
+    x := Book.Make(n)!.grown(n)!
+    churn(5)
+    x = Book.Make(n + 1)!.grown(n)!
+    check(x)
+}
+
+fn held(n I64) {
+    churn(50)
+    c := Choice.Of(n)!
+    churn(5)
+    c = Choice.Of(n + 1)!
+    match c {
+        case Choice.One(b): check(b)
+        case Choice.None: assert false
+    }
+}
+
+test "a value handed back by a copy is let go whole: what its Map holds is not taken for storage of its own" {
+    for i in range 20: once(i)
+}
+
+test "as is a parameter grown and handed back" {
+    for i in range 20: grown(i)
+}
+
+test "and one in an enum" {
+    for i in range 20: held(i)
+}
