@@ -1020,7 +1020,7 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   frame. compiler/'s and bench's IR are unchanged. The caller building a fresh argument there directly (the copy
   left out) is not built: an optimization. A by-value parameter the body hands back whole, holding storage, lives
   where the result goes as a returned local does (O26a, `Scoper.paramsReturned`), so what the body grows it by outlives
-  the frame (2026-12-13, found by Votum): handed back only whole with its slot named nowhere past the body, its slot
+  the frame (2026-12-13, found by Eldprov): handed back only whole with its slot named nowhere past the body, its slot
   stays in the frame (RetFrame); else its copy is made there at entry (R3).
 - **Tasks' storage at the join's level (O28, P2, P4a, D16e, E31b; R4 of docs/refusals.md, 2026-11-09, mine within the
   user's decisions).** Storage declared inside a join that a task is handed, calls through or captured (an argument, a
@@ -1139,7 +1139,7 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   owner: its keys are built in the owner's region, which the slot release leaves them to. O23b is per instance for
   instances held in elements (2.4, wt-o23bi); through a reference held in a field, per declaration. The pin and per-value views rooted at a parameter, field or global:
   not built, kept so (the user, 2026-11-26).
-  From the let-go's side too (2026-12-06, Votum's arithmetic engine): a call writing through its receiver alone,
+  From the let-go's side too (2026-12-06, Eldprov's arithmetic engine): a call writing through its receiver alone,
   reaching nothing else, whose receiver is such a contained root, lets go only of the root's own storage - a viewer, or
   a read in the statement, through a local that is not one of the root's names is not in use across it, whatever that
   local views (a parameter's element included): `t :~ s.rows[r]` across `m.Push(t.C[k])` of a fresh `m` no longer keeps
@@ -1478,7 +1478,7 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   (`--Xlink=-lldemit:llvm`), clang compiles the merged module at -O3, and the link runs again with that object - lld's
   COFF linker (LLVM 18 to 20) optimizes without the SLP vectorizer and no option turns it on. ThinLTO links for Windows
   and `explain -ir` there still show lld's own.
-  A program that reads programs with olang's own front end (compiler/ imported, as Votum's analyzer does) builds
+  A program that reads programs with olang's own front end (compiler/ imported, as Eldprov's analyzer does) builds
   for Windows (2026-11-29): target, interp, build and measure keep their POSIX calls behind `TargetOs` (Host names
   windows/x86_64; interpret loads no libraries; -bench measures nothing there); the dynamic call is
   std/runtime/windows/dyncall.ll, which finds no function (std/ffi's Call fails NotFound), so no libffi is linked.

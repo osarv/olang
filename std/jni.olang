@@ -7,7 +7,7 @@
 # reads whole. Java objects are U64 handles (local references unless made global). A call that throws leaves Java's
 # exception pending: Threw tells and clears it.
 #
-# A checker reads each call by its name (Votum, proof/JNI.md): the env given to Enter must be the env Java handed, the
+# A checker reads each call by its name (Eldprov, proof/JNI.md): the env given to Enter must be the env Java handed, the
 # activity given to FromActivity ANativeActivity_onCreate's.
 
 extern {
