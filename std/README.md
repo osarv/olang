@@ -36,6 +36,10 @@ written `import "std/name"`; a module is one file, and a directory only groups f
 | `chacha.olang` | ChaCha20-Poly1305 authenticated encryption (RFC 8439 `Seal`/`Open`) and XChaCha20-Poly1305 (`XSeal`/`XOpen`), constant time |
 | `subtle.olang` | constant-time `Equal` and `IsZero` for tags and secrets |
 | `curve25519.olang`, `x25519.olang`, `ed25519.olang` | the GF(2^255 - 19) field, X25519 key agreement (RFC 7748) and Ed25519 signatures (RFC 8032), constant time on secrets |
+| `p256.olang` | the curve NIST P-256: keys (`p256.Key.Of(bytes)`, never shown as text), ECDH (`Shared`), ECDSA with SHA-256 (`Sign`, its nonce RFC 6979's, and `Verify`), sums of points; every point from outside is checked to be on the curve; constant time on secrets; `p256.Bad` |
+| `aes.olang`, `ccm.olang` | AES-128's block (`Block`, encryption only, no table) and AES-128-CCM authenticated encryption (`Seal`/`Open`, 13-byte nonce, 16-byte tag; SP 800-38C), constant time |
+| `kdf.olang` | keys from other secrets on HMAC-SHA256: `Hkdf` (RFC 5869), `Pbkdf2` (RFC 8018, for passwords) |
+| `spake2p.olang` | SPAKE2+ on P-256: two sides sharing a password agree on a strong key, a guesser gets one guess a try (`Registration.For`, `ProverShare`, `Answer.For`, `Finished.For`); the key schedules of RFC 9383 and of draft-bar-cfrg-spake2plus-02 (`KeySchedule`); `spake2p.Bad` |
 | `flate.olang` | DEFLATE both ways (`Deflate(data, level = 6)`, `try Inflate(data)`: LZ77 with hash chains, dynamic Huffman, stored blocks when smaller), the zlib container (`Zlib`, `try Unzlib`, `Adler32`) and gzip (`Gzip`, `try Gunzip`, every member, CRC-32 checked); `flate.Error` |
 | `zip.olang` | .zip archives in memory: `zip.Write(entries, level = 6)`, `try zip.Read(bytes)` - stored and deflate entries, CRC-32 checked, UTF-8 names, `time.Date` modification times, no zip64 or encryption; `zip.Error` |
 | `flags.olang` | command-line flags declared with types, defaults and help, or read from a struct's parameters (`Read<T>`, `@flags.Help`, `@flags.Short`); `--help` text; `flags.Error` |

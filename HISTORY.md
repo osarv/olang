@@ -45071,3 +45071,32 @@ MACOS_SKIP; their tests on the Mac start the test server under perl's alarm (mac
 ## 2026-12-21: regression cases for two earlier fixes
 
 - `std/prelude/array.olang` (`test sortMerge`) merges two sorted runs at every depth down to the insertion fallback of the depth bound (PR 29); `std/os.olang` (`test RealPath`) holds every target to `/` in a real path (B12f, c3a948c94; only a Windows run exercises the conversion itself, and CI builds Windows without running it). Each was shown to fail with the fix reverted, except the Windows one, which cannot fail on Linux.
+
+## 2026-12-22: std/p256, std/aes, std/ccm, std/kdf and std/spake2p
+
+The cryptography of protocols that fix NIST's primitives (std had X25519, Ed25519 and ChaCha20-Poly1305 only): P-256 with
+ECDH and ECDSA, AES-128-CCM, HKDF and PBKDF2, and SPAKE2+, where two sides sharing a short password agree on a strong
+key. The interface and the tests (`tests/crypto_vectors.olang`: 1,529 published vectors from NIST CAVP, Wycheproof and the
+RFCs, the refusals, the edges of each range) were written from the standards alone by someone who did not read the
+modules; thirty-nine planted mistakes, from a point off the curve accepted to a round constant not reduced, each fail them.
+
+- **AES has no table.** The usual S-box is read at an address that depends on the key. Here the inverse in GF(2^8) is a
+  power, a^254, taken on all sixteen bytes side by side in a U128. Slower than a table: 1,000 bytes are
+  sealed in 0.6 ms, fine for short messages; the CPU's AES instructions would be the way to more speed.
+- **P-256's numbers are four 64-bit words in Montgomery's form, always reduced**, both for the field and for the order of
+  the group, one multiplication for both. Points are projective with the complete addition of Renes, Costello and Batina
+  (a = -3), one formula for doubling, equal, opposite and infinite points, so nothing is decided by a secret. A
+  multiplication adds at every bit and keeps the sum by a mask (0.3 ms).
+- **Signatures draw their nonce from the key and the message (RFC 6979)**, so no randomness is needed and none can repeat.
+- **SPAKE2+ has two key schedules**, RFC 9383's and that of draft-bar-cfrg-spake2plus-02, which deployed protocols still
+  use; the shares are the same, the keys are not, and both are tested.
+- **How constant time was checked:** the built program under valgrind's memcheck with every secret marked undefined
+  (`VALGRIND_MAKE_MEM_UNDEFINED` through a C library linked by X9, built `-target x86-64-v3` and `x86-64`, since valgrind
+  knows no AVX-512): the only branches on a secret are whether a key was in range, a point a point, a sum infinite, a
+  signature's nonce usable and a tag right, which callers are told anyway. And the aarch64 build under
+  `qemu-aarch64 -d exec,nochain`: the sequence of blocks run is the same, to the last one, for three different secrets, for
+  every function (2.4 million blocks for a whole SPAKE2+ exchange).
+- `Array<p256.Key>(n)` still makes keys of zero, as every type of numbers has a zero value: such a key signs and shares
+  nothing usable (its public key is no point and is refused by every peer).
+
+evaldiff does not interpret `tests/crypto_vectors.olang` (too slow); the modules' own tests are interpreted.

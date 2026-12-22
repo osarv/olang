@@ -1,0 +1,345 @@
+# p256 - the elliptic curve NIST P-256 (secp256r1): key agreement (ECDH, SP 800-56A), signatures (ECDSA with SHA-256,
+# FIPS 186-5, the nonce made as RFC 6979 says) and sums of points. A point is 65 bytes: 4, x, y (SEC 1, uncompressed);
+# every other form is refused, as is a point off the curve. Private keys are any 32 random bytes Key.Of accepts (this
+# module reads no randomness). Constant time on secrets: numbers are kept in range by masks, a multiplication does the
+# same work for every key, and one addition formula serves every pair of points, doubling and infinity included
+# (Renes, Costello, Batina 2015, algorithm 4). Verify works on public data only.
+# Imported with `import "std/p256"`.
+
+import "sha256"
+
+type Bad error {
+    Key                                            # not 32 bytes, or not in 1..n-1
+    Point                                          # not a point of the curve in its uncompressed form
+    Infinity                                       # the sum is the point at infinity
+    Size                                           # Reduce: the length
+}
+
+# ---- numbers of 256 bits, the lowest word first, always below the modulus they belong to
+
+type num struct(a U64, b U64, c U64, d U64) { a, b, c, d }
+
+# a modulus m with what Montgomery's multiplication needs: inv = -1/m mod 2^64, one = 2^256 mod m, square = 2^512 mod m
+type modulus struct(m num, inv U64, one num, square num) { m, inv, one, square }
+
+# the prime of the field the coordinates are in
+P modulus = modulus(num(0xffffffffffffffff, 0x00000000ffffffff, 0, 0xffffffff00000001), 1
+    num(1, 0xffffffff00000000, 0xffffffffffffffff, 0x00000000fffffffe)
+    num(3, 0xfffffffbffffffff, 0xfffffffffffffffe, 0x00000004fffffffd))
+# the number of points
+N modulus = modulus(num(0xf3b9cac2fc632551, 0xbce6faada7179e84, 0xffffffffffffffff, 0xffffffff00000000), 0xccd1c8aaee00bc4f
+    num(0x0c46353d039cdaaf, 0x4319055258e8617b, 0, 0x00000000ffffffff)
+    num(0x83244c95be79eea2, 0x4699799c49bd6fa6, 0x2845b2392b6bec59, 0x66e12d94f3d95620))
+
+Zero num = num(0, 0, 0, 0)
+
+# 1 where every bit of x is 0, else 0
+fn none(x U64) U64 { return 1 ^ ((x | (0 - x)) >> 63) }
+fn isZero(x num) U64 { return none(x.a | x.b | x.c | x.d) }
+fn same(x num, y num) U64 { return none((x.a ^ y.a) | (x.b ^ y.b) | (x.c ^ y.c) | (x.d ^ y.d)) }
+
+# y where bit is 1, x where it is 0
+fn pick(x num, y num, bit U64) num {
+    m := 0 - bit
+    return num(x.a ^ (m & (x.a ^ y.a)), x.b ^ (m & (x.b ^ y.b)), x.c ^ (m & (x.c ^ y.c)), x.d ^ (m & (x.d ^ y.d)))
+}
+
+# x - y, and 1 where that went below zero
+type less struct(rest num, borrow U64) { rest, borrow }
+
+fn less.of(x num, y num) less {
+    a := U128(x.a) - U128(y.a)
+    b := U128(x.b) - U128(y.b) - (a >> 127)
+    c := U128(x.c) - U128(y.c) - (b >> 127)
+    d := U128(x.d) - U128(y.d) - (c >> 127)
+    return less(num(U64(a), U64(b), U64(c), U64(d)), U64(d >> 127))
+}
+
+# top * 2^256 + x, known to be below 2m, brought below m
+fn (f modulus&) once(x num, top U64) num {
+    l := less.of(x, f.m)
+    return pick(l.rest, x, l.borrow & (1 ^ top))
+}
+
+fn (f modulus&) add(x num, y num) num {
+    a := U128(x.a) + U128(y.a)
+    b := U128(x.b) + U128(y.b) + (a >> 64)
+    c := U128(x.c) + U128(y.c) + (b >> 64)
+    d := U128(x.d) + U128(y.d) + (c >> 64)
+    return f.once(num(U64(a), U64(b), U64(c), U64(d)), U64(d >> 64))
+}
+
+fn (f modulus&) sub(x num, y num) num {
+    l := less.of(x, y)
+    m := 0 - l.borrow
+    a := U128(l.rest.a) + U128(f.m.a & m)
+    b := U128(l.rest.b) + U128(f.m.b & m) + (a >> 64)
+    c := U128(l.rest.c) + U128(f.m.c & m) + (b >> 64)
+    return num(U64(a), U64(b), U64(c), l.rest.d + (f.m.d & m) + U64(c >> 64))
+}
+
+# a sum on its way through a multiplication: low + top * 2^256
+type acc struct(low num, top U64) { low, top }
+
+# (t + x y) / 2^64 modulo m: a multiple of m added first that makes the lowest word zero
+fn (f modulus&) step(t acc, x U64, y num) acc {
+    w := U128(x)
+    a := U128(t.low.a) + w * U128(y.a)
+    b := U128(t.low.b) + w * U128(y.b) + (a >> 64)
+    c := U128(t.low.c) + w * U128(y.c) + (b >> 64)
+    d := U128(t.low.d) + w * U128(y.d) + (c >> 64)
+    e := U128(t.top) + (d >> 64)
+    q := U128(U64(a) * f.inv)
+    a2 := U128(U64(a)) + q * U128(f.m.a)
+    b2 := U128(U64(b)) + q * U128(f.m.b) + (a2 >> 64)
+    c2 := U128(U64(c)) + q * U128(f.m.c) + (b2 >> 64)
+    d2 := U128(U64(d)) + q * U128(f.m.d) + (c2 >> 64)
+    e2 := e + (d2 >> 64)
+    return acc(num(U64(b2), U64(c2), U64(d2), U64(e2)), U64(e2 >> 64))
+}
+
+# x y / 2^256 modulo m (Montgomery's product); x may be any 256-bit number
+fn (f modulus&) mul(x num, y num) num {
+    t := f.step(acc(Zero, 0), x.a, y)
+    t = f.step(t, x.b, y)
+    t = f.step(t, x.c, y)
+    t = f.step(t, x.d, y)
+    return f.once(t.low, t.top)
+}
+
+# x 2^256, the form mul multiplies in, and back
+fn (f modulus&) into(x num) num { return f.mul(x, f.square) }
+fn (f modulus&) from(x num) num { return f.mul(x, num(1, 0, 0, 0)) }
+
+fn word(x num&, i I64) U64 { return x.a if i == 0 else x.b if i == 1 else x.c if i == 2 else x.d }
+
+# 1/x, both in mul's form: x^(m-2). Zero gives zero. The exponent is public: a branch on it reveals nothing
+fn (f modulus&) invert(x num) num {
+    e := num(f.m.a - 2, f.m.b, f.m.c, f.m.d)
+    r := f.one
+    i := 255
+    for i >= 0 {
+        r = f.mul(r, r)
+        if (word(e, i >> 6) >> U64(i & 63)) & 1 == 1: r = f.mul(r, x)
+        i--
+    }
+    return r
+}
+
+# the 8 big-endian bytes from at
+fn be(b Array<U8>&, at I64) U64 {
+    v U64 = 0
+    for i in range 8: v = (v << 8) | U64(b[at + i])
+    return v
+}
+
+fn num.load(b Array<U8>&, at I64) num { return num(be(b, at + 24), be(b, at + 16), be(b, at + 8), be(b, at)) }
+
+fn store(x num, out mut Array<U8>&, at I64) {
+    for i in range 8 {
+        s := U64(56 - 8 * i)
+        out[at + i] = U8((x.d >> s) & 0xff)
+        out[at + 8 + i] = U8((x.c >> s) & 0xff)
+        out[at + 16 + i] = U8((x.b >> s) & 0xff)
+        out[at + 24 + i] = U8((x.a >> s) & 0xff)
+    }
+}
+
+fn bytesOf(x num) Array<U8> {
+    out := Array<U8>(32)
+    store(x, out, 0)
+    return out
+}
+
+# ---- points, as x = X/Z, y = Y/Z with the coordinates in mul's form; infinity has Z = 0
+
+type point struct(x num, y num, z num) { x, y, z }
+
+B num = P.into(num(0x3bce3c3e27d2604b, 0x651d06b0cc53b0f6, 0xb3ebbd55769886bc, 0x5ac635d8aa3a93e7))   # y^2 = x^3 - 3x + B
+Base point = point(P.into(num(0xf4a13945d898c296, 0x77037d812deb33a0, 0xf8bce6e563a440f2, 0x6b17d1f2e12c4247))
+    P.into(num(0xcbb6406837bf51f5, 0x2bce33576b315ece, 0x8ee7eb4a7c0f9e16, 0x4fe342e2fe1a7f9b)), P.one)
+Infinite point = point(Zero, P.one, Zero)
+
+fn thrice(x num) num { return P.add(P.add(x, x), x) }
+
+# p + q, right for every pair: equal, opposite or infinite
+fn sum(p point, q point) point {
+    xx := P.mul(p.x, q.x)
+    yy := P.mul(p.y, q.y)
+    zz := P.mul(p.z, q.z)
+    xy := P.sub(P.mul(P.add(p.x, p.y), P.add(q.x, q.y)), P.add(xx, yy))    # x1 y2 + x2 y1, and so on
+    yz := P.sub(P.mul(P.add(p.y, p.z), P.add(q.y, q.z)), P.add(yy, zz))
+    xz := P.sub(P.mul(P.add(p.x, p.z), P.add(q.x, q.z)), P.add(xx, zz))
+    u := thrice(P.sub(xz, P.mul(B, zz)))
+    down := P.sub(yy, u)
+    up := P.add(yy, u)
+    z3 := thrice(zz)
+    v := P.sub(thrice(xx), z3)
+    w := thrice(P.sub(P.sub(P.mul(B, xz), z3), xx))
+    return point(P.sub(P.mul(xy, up), P.mul(yz, w)), P.add(P.mul(up, down), P.mul(v, w)), P.add(P.mul(yz, down), P.mul(xy, v)))
+}
+
+# k p: every bit costs one doubling and one addition, the sum kept by a mask
+fn times(k num, p point) point {
+    r := Infinite
+    i := 255
+    for i >= 0 {
+        r = sum(r, r)
+        s := sum(r, p)
+        bit := (word(k, i >> 6) >> U64(i & 63)) & 1
+        r = point(pick(r.x, s.x, bit), pick(r.y, s.y, bit), pick(r.z, s.z, bit))
+        i--
+    }
+    return r
+}
+
+# x of a point that is not infinite, as a plain number
+fn num.xOf(p point) num { return P.from(P.mul(p.x, P.invert(p.z))) }
+
+fn encode(p point) Array<U8> {
+    zi := P.invert(p.z)
+    out := Array<U8>(65)
+    out[0] = 4
+    store(P.from(P.mul(p.x, zi)), out, 1)
+    store(P.from(P.mul(p.y, zi)), out, 33)
+    return out
+}
+
+# the point the 65 bytes name. Whether they name one is all that shows
+fn point.load(b Array<U8>&) point ? Bad {
+    if b.Len() != 65: error Bad.Point
+    x := num.load(b, 1)
+    y := num.load(b, 33)
+    inField := less.of(x, P.m).borrow & less.of(y, P.m).borrow
+    mx := P.into(x)
+    my := P.into(y)
+    right := P.add(P.sub(P.mul(P.mul(mx, mx), mx), thrice(mx)), B)
+    good := none(U64(b[0] ^ 4)) & inField & same(P.mul(my, my), right)
+    if good == 0: error Bad.Point
+    return point(mx, my, P.one)
+}
+
+# whether p is a point: 65 bytes, uncompressed, on the curve
+fn IsPoint(p Array<U8>&) Bool {
+    try point.load(p) catch { return false }
+    return true
+}
+
+# a + b, right where they are equal too
+fn Sum(a Array<U8>&, b Array<U8>&) Array<U8> ? Bad {
+    p := try point.load(a)
+    q := try point.load(b)
+    r := sum(p, q)
+    if isZero(r.z) == 1: error Bad.Infinity
+    return encode(r)
+}
+
+# wide, 32 to 64 bytes, as a number modulo n: 32 bytes, zero possible
+fn Reduce(wide Array<U8>&) Array<U8> ? Bad {
+    if wide.Len() < 32 or wide.Len() > 64: error Bad.Size
+    b := Array<U8>(64)
+    for i in range wide.Len(): b[64 - wide.Len() + i] = wide[i]
+    return bytesOf(N.add(N.into(num.load(b, 0)), N.once(num.load(b, 32), 0)))
+}
+
+# ---- keys
+
+# a private key: a number in 1..n-1, made by Key.Of alone (num is this module's own)
+type Key struct(k num) { k }
+
+fn Key.Of(bytes Array<U8>&) Key ? Bad {
+    if bytes.Len() != 32: error Bad.Key
+    k := num.load(bytes, 0)
+    good := less.of(k, N.m).borrow & (1 ^ isZero(k))
+    if good == 0: error Bad.Key
+    return Key(k)
+}
+
+# the 32 bytes, for storing the key and for nothing else
+fn (k Key&) Bytes() Array<U8> { return bytesOf(k.k) }
+
+# hides the key where it is written as text
+fn (k Key&) Str() String { return "Key(secret)" }
+
+# n - k
+fn (k Key&) Negate() Key { return Key(N.sub(Zero, k.k)) }
+
+# the public key, a point
+fn (k Key&) Public() Array<U8> { return encode(times(k.k, Base)) }
+
+# the point p times the key; the curve has prime order, so it is never infinity
+fn (k Key&) Times(p Array<U8>&) Array<U8> ? Bad { return encode(times(k.k, try point.load(p))) }
+
+# the secret shared with the holder of peer's private key: 32 bytes, to be put through std/kdf before use
+fn (k Key&) Shared(peer Array<U8>&) Array<U8> ? Bad { return bytesOf(num.xOf(times(k.k, try point.load(peer)))) }
+
+# the message's digest modulo n
+fn num.digest(message Array<U8>&) num { return N.once(num.load(sha256.Sum(message), 0), 0) }
+
+# the signature of message, r and s of 32 bytes each
+fn (k Key&) Sign(message Array<U8>&) Array<U8> {
+    e := num.digest(message)
+    secret := bytesOf(k.k)
+    hash := bytesOf(e)
+    v := Array<U8>(32, 1)                          # RFC 6979 3.2: the nonce drawn from the key and the digest
+    h := Array<U8>(32)
+    h = sha256.Hmac(h, v, Array<U8>[0], secret, hash)
+    v = sha256.Hmac(h, v)
+    h = sha256.Hmac(h, v, Array<U8>[1], secret, hash)
+    v = sha256.Hmac(h, v)
+    out := Array<U8>(64)
+    for {
+        v = sha256.Hmac(h, v)
+        nonce := num.load(v, 0)
+        r := N.once(num.xOf(times(nonce, Base)), 0)
+        inverse := N.invert(N.into(nonce))
+        s := N.mul(N.add(e, N.mul(N.into(r), k.k)), inverse)
+        good := less.of(nonce, N.m).borrow & (1 ^ (isZero(nonce) | isZero(r) | isZero(s)))
+        if good == 1 {
+            store(r, out, 0)
+            store(s, out, 32)
+            return out
+        }
+        h = sha256.Hmac(h, v, Array<U8>[0])        # another turn: about once in 2^32 signatures
+        v = sha256.Hmac(h, v)
+    }
+}
+
+# whether sig is the signature of message by the holder of pub's private key; false for anything malformed
+fn Verify(pub Array<U8>&, message Array<U8>&, sig Array<U8>&) Bool {
+    if sig.Len() != 64: return false
+    q := try point.load(pub) catch { return false }
+    r := num.load(sig, 0)
+    s := num.load(sig, 32)
+    if isZero(r) == 1 or isZero(s) == 1: return false
+    if less.of(r, N.m).borrow == 0 or less.of(s, N.m).borrow == 0: return false
+    w := N.invert(N.into(s))
+    p := sum(times(N.mul(num.digest(message), w), Base), times(N.mul(r, w), q))
+    if isZero(p.z) == 1: return false
+    return same(N.once(num.xOf(p), 0), r) == 1
+}
+
+if TestBuild {
+
+test "field numbers: the constants, an inverse, the ends of the range" {
+    for f in Array<modulus>[P, N] {
+        assert f.m.a * f.inv == U64.Max
+        assert same(f.from(f.one), num(1, 0, 0, 0)) == 1 and same(f.into(num(1, 0, 0, 0)), f.one) == 1
+        x := f.into(num(5, 6, 7, 8))
+        assert same(f.mul(x, f.invert(x)), f.one) == 1
+        last := f.sub(Zero, num(1, 0, 0, 0))
+        assert isZero(f.add(last, num(1, 0, 0, 0))) == 1
+        assert same(f.once(f.m, 0), Zero) == 1
+    }
+}
+
+test "both sides share one secret; a signature holds for its message alone" {
+    a := Key.Of(Array<U8>(32, 1))!
+    b := Key.Of(Array<U8>(32, 2))!
+    assert a.Shared(b.Public())! == b.Shared(a.Public())!
+    sig := a.Sign("yes")
+    assert Verify(a.Public(), "yes", sig)
+    assert not Verify(a.Public(), "no", sig) and not Verify(b.Public(), "yes", sig)
+}
+
+}

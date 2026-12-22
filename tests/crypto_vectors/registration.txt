@@ -1,0 +1,3 @@
+# The test device verifier of project-chip/connectedhomeip (CHIPDeviceConfig.h, Apache-2.0): passcode 20202021 as 4 bytes little-endian
+# password salt rounds w0 L
+25423401 5350414b453250204b65792053616c74 1000 b96170aae803346884724fe9a3b287c30330c2a660375d17bb205a8cf1aecb35 0457f8ab79ee253ab6a8e46bb09e543ae422736de501e3db37d441fe344920d09548e4c18240630c4ff4913c53513839b7c07fcc0627a1b8573a149fcd1fa466cf

@@ -1,0 +1,84 @@
+# kdf - keys made from other secrets, on HMAC-SHA256: Hkdf (RFC 5869) from a secret that is already strong, such as a key
+# agreement's, Pbkdf2 (RFC 8018) from a password, slowed down by its rounds. Constant time on the secret.
+# Imported with `import "std/kdf"`.
+
+import "sha256"
+
+MaxBytes I64 = 8160                                # 255 blocks of 32 bytes, RFC 5869's limit; used for both
+
+type Bad error {
+    Size                                           # n outside 1..MaxBytes, or rounds below 1
+}
+
+# n bytes from secret; salt and info may be empty, info tells apart keys made from one secret
+fn Hkdf(secret Array<U8>&, salt Array<U8>&, info Array<U8>&, n I64) Array<U8> ? Bad {
+    if n < 1 or n > MaxBytes: error Bad.Size
+    prk := sha256.Hmac(salt, secret)
+    out := Array<U8>(n)
+    block := Array<U8>(0)
+    for i in range n {
+        if i % 32 == 0: block = sha256.Hmac(prk, block, info, Array<U8>[U8(i / 32 + 1)])
+        out[i] = block[i % 32]
+    }
+    return out
+}
+
+# HMAC-SHA256 with the key's two blocks hashed once, for the many digests Pbkdf2 takes under one key
+type keyed struct(inner sha256.Hasher, outer sha256.Hasher) { inner, outer }
+
+fn keyed.Of(key Array<U8>&) keyed {
+    pad := Array<U8>(64, 0x36)
+    if key.Len() > 64 {
+        short := sha256.Sum(key)
+        for i in range 32: pad[i] ^= short[i]
+    } else {
+        for i in range key.Len(): pad[i] ^= key[i]
+    }
+    inner := sha256.Hasher()
+    inner.Push(pad)
+    for i in range 64: pad[i] ^= 0x36 ^ 0x5c
+    outer := sha256.Hasher()
+    outer.Push(pad)
+    return keyed(inner, outer)
+}
+
+fn (k keyed&) mac(data Array<U8>&) Array<U8> {
+    h sha256.Hasher = k.inner
+    h.Push(data)
+    o sha256.Hasher = k.outer
+    o.Push(h.Sum())
+    return o.Sum()
+}
+
+# n bytes from password and salt, each block the sum of rounds digests
+fn Pbkdf2(password Array<U8>&, salt Array<U8>&, rounds I64, n I64) Array<U8> ? Bad {
+    if rounds < 1 or n < 1 or n > MaxBytes: error Bad.Size
+    under := keyed.Of(password)
+    first := Array<U8>(salt.Len() + 4)
+    for i in range salt.Len(): first[i] = salt[i]
+    out := Array<U8>(n)
+    for b in range (n + 31) / 32 {
+        first[salt.Len() + 2] = U8((b + 1) >> 8)
+        first[salt.Len() + 3] = U8((b + 1) & 0xff)
+        u := under.mac(first)
+        t Array<U8> = u
+        for _ in range rounds - 1 {
+            u = under.mac(u)
+            for i in range 32: t[i] ^= u[i]
+        }
+        for i in range 32 { if 32 * b + i < n: out[32 * b + i] = t[i] }
+    }
+    return out
+}
+
+if TestBuild {
+
+import "hex"
+
+test "RFC 5869's first example, RFC 7914's PBKDF2 example" {
+    got := Hkdf(Array<U8>(22, 0x0b), hex.Decode("000102030405060708090a0b0c")!, hex.Decode("f0f1f2f3f4f5f6f7f8f9")!, 42)!
+    assert hex.Encode(got) == "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865"
+    assert hex.Encode(Pbkdf2("passwd", "salt", 1, 16)!) == "55ac046e56e3089fec1691c22544b605"
+}
+
+}

@@ -1,0 +1,117 @@
+# ccm - AES-128-CCM (NIST SP 800-38C), authenticated encryption with a 13-byte nonce and a 16-byte tag: Seal encrypts a
+# message and signs it together with bytes that travel in the clear (aad), Open gives the message back only where nothing
+# was changed. A nonce must never be used twice under one key. Constant time on the key and the message.
+# Imported with `import "std/ccm"`.
+
+import "aes"
+import "subtle"
+
+KeyBytes I64 = 16
+NonceBytes I64 = 13
+TagBytes I64 = 16
+MaxPlain I64 = 65535
+MaxAad I64 = 65279                                 # the two-byte form of the length only (below 0xff00)
+
+type Bad error {
+    Size                                           # a length of key, nonce, aad or plain outside the limits above
+    Forged                                         # changed, too short or long, or of another key, nonce or aad
+}
+
+# whether the lengths of the caller's own parts are right
+fn sized(key Array<U8>&, nonce Array<U8>&, aad Array<U8>&) Bool {
+    return key.Len() == KeyBytes and nonce.Len() == NonceBytes and aad.Len() <= MaxAad
+}
+
+# a first byte, the nonce and a two-byte number
+fn headed(flags U8, nonce Array<U8>&, n I64) Array<U8> {
+    b := Array<U8>(16)
+    b[0] = flags
+    for i in range 13: b[1 + i] = nonce[i]
+    b[14] = U8(n >> 8)
+    b[15] = U8(n & 0xff)
+    return b
+}
+
+# data taken into the CBC-MAC x, the first byte at place skip of its block, the last block filled up with zeros
+fn mac(key Array<U8>&, x mut Array<U8>&, data Array<U8>&, skip I64) ? aes.Bad {
+    at := skip
+    for i in range data.Len() {
+        x[at] ^= data[i]
+        at++
+        if at < 16: continue
+        x = try aes.Block(key, x)
+        at = 0
+    }
+    if at > 0: x = try aes.Block(key, x)
+}
+
+# the tag, before it is encrypted
+fn tag(key Array<U8>&, nonce Array<U8>&, aad Array<U8>&, plain Array<U8>&) Array<U8> ? aes.Bad {
+    flags U8 = 0x39                                # a 16-byte tag, a two-byte length
+    if aad.Len() > 0: flags = 0x79
+    x := try aes.Block(key, headed(flags, nonce, plain.Len()))
+    if aad.Len() > 0 {
+        x[0] ^= U8(aad.Len() >> 8)
+        x[1] ^= U8(aad.Len() & 0xff)
+        try mac(key, x, aad, 2)
+    }
+    try mac(key, x, plain, 0)
+    return x
+}
+
+# the first n bytes of data with the key stream over them, from counter block 1
+fn crypt(key Array<U8>&, nonce Array<U8>&, data Array<U8>&, n I64) Array<U8> ? aes.Bad {
+    out := Array<U8>(n)
+    pad := Array<U8>(16)
+    for i in range n {
+        if i % 16 == 0: pad = try aes.Block(key, headed(1, nonce, i / 16 + 1))
+        out[i] = data[i] ^ pad[i % 16]
+    }
+    return out
+}
+
+# the encrypted tag of plain
+fn sign(key Array<U8>&, nonce Array<U8>&, aad Array<U8>&, plain Array<U8>&) Array<U8> ? aes.Bad {
+    t := try tag(key, nonce, aad, plain)
+    pad := try aes.Block(key, headed(1, nonce, 0))
+    for i in range 16: t[i] ^= pad[i]
+    return t
+}
+
+# the ciphertext followed by the tag, 16 bytes longer than plain
+fn Seal(key Array<U8>&, nonce Array<U8>&, aad Array<U8>&, plain Array<U8>&) Array<U8> ? Bad {
+    if not sized(key, nonce, aad) or plain.Len() > MaxPlain: error Bad.Size
+    n := plain.Len()
+    body := try crypt(key, nonce, plain, n) catch { error Bad.Size }
+    t := try sign(key, nonce, aad, plain) catch { error Bad.Size }
+    out := Array<U8>(n + TagBytes)
+    for i in range n: out[i] = body[i]
+    for i in range TagBytes: out[n + i] = t[i]
+    return out
+}
+
+# the message sealed holds, only after the whole tag matched
+fn Open(key Array<U8>&, nonce Array<U8>&, aad Array<U8>&, sealed Array<U8>&) Array<U8> ? Bad {
+    if not sized(key, nonce, aad): error Bad.Size
+    n := sealed.Len() - TagBytes
+    if n < 0 or n > MaxPlain: error Bad.Forged
+    plain := try crypt(key, nonce, sealed, n) catch { error Bad.Size }
+    t := try sign(key, nonce, aad, plain) catch { error Bad.Size }
+    if not subtle.Equal(t, sealed[n:]): error Bad.Forged
+    return plain
+}
+
+if TestBuild {
+
+test "what is sealed opens, and not once changed" {
+    key := Array<U8>(16, 7)
+    nonce := Array<U8>(13, 9)
+    sealed := Seal(key, nonce, "to", "a message of more than one block")!
+    assert Open(key, nonce, "to", sealed)! == "a message of more than one block"
+    sealed[3] ^= 1
+    forged := false
+    try Open(key, nonce, "to", sealed) catch Bad.Forged { forged = true }
+    assert forged
+}
+
+}
