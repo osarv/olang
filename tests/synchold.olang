@@ -1,0 +1,61 @@
+import "std/os"
+import "std/sync"
+import "std/time"
+
+# std/sync: a task that asks for an RWLock it is writing to is stopped with a message. C's lock answers EDEADLK there, and
+# a program that went on read without the lock and then let go of the writer's own, so another task wrote beside it. The
+# test runs itself again for each way of asking, since the program ends
+
+fn nest(l mut sync.RWLock<Array<I64>>&, how String&) {
+    l.Write(fn(v mut Array<I64>&) {
+        v[0] = 1
+        match how {
+            case "get" { l.Get() }
+            case "read" { l.Read(fn(w Array<I64>&) { Println(w[0]) }) }
+            case "write" { l.Write(fn(w mut Array<I64>&) { w[0] = 2 }) }
+            case _ { l.Update(fn(w Array<I64>) Array<I64> { return w }) }
+        }
+        Println("went on")
+    })
+}
+
+# a second Read by a reader is allowed, and a writer is let in once both have let go
+fn readers(l mut sync.RWLock<Array<I64>>&) I64 {
+    seen mut Array<I64>& = Array<I64>(1)
+    l.Read(fn(v Array<I64>&) {
+        l.Read(fn(w Array<I64>&) { seen[0] = v[0] + w[0] })
+    })
+    l.Write(fn(v mut Array<I64>&) { v[0] = 5 })
+    return seen[0] + l.Get()[0]
+}
+
+# two readers are in at the same time: each waits, holding the lock, for the other to have come in
+fn meet(l mut sync.RWLock<Array<I64>>&, here mut Array<I64>&) {
+    l.Read(fn(v Array<I64>&) {
+        assert v[0] == 5
+        here[0].AtomicAdd(1)
+        for here[0].AtomicLoad() < 2: time.Sleep(time.Duration.Millis(1))
+    })
+}
+
+test "an RWLock asked for inside its own Write ends the program with a message; readers share it" {
+    l mut sync.RWLock<Array<I64>>& = sync.RWLock(Array<I64>(1, 3))
+    asked := try os.Env("OLANG_SYNCHOLD") catch default ""
+    if asked.Len() > 0 {
+        nest(l, asked)
+        return
+    }
+    for how in ["get", "read", "write", "update"] {
+        os.SetEnv("OLANG_SYNCHOLD", how)!
+        o := os.Output.Exec(os.Executable()!)!
+        assert o.Status != 0 and not o.Stdout.Contains("went on")
+        assert (o.Stdout + o.Stderr).Contains("std/sync: a lock could not be taken")
+    }
+    assert readers(l) == 11
+    here := Array<I64>(1)
+    join {
+        spawn meet(l, here)
+        spawn meet(l, here)
+    }
+    assert here[0] == 2
+}

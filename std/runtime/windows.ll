@@ -16,6 +16,9 @@ declare i32 @WaitForSingleObject(ptr, i32)
 declare i32 @CloseHandle(ptr)
 declare void @AcquireSRWLockExclusive(ptr)
 declare void @ReleaseSRWLockExclusive(ptr)
+declare void @AcquireSRWLockShared(ptr)
+declare void @ReleaseSRWLockShared(ptr)
+declare i32 @GetCurrentThreadId()
 declare i32 @SleepConditionVariableSRW(ptr, ptr, i32, i32)
 declare void @WakeAllConditionVariable(ptr)
 declare void @WakeConditionVariable(ptr)
@@ -328,8 +331,10 @@ entry:
   ret i32 0
 }
 
-; mutexes and read-write locks as SRW locks held exclusively (a read-write lock's readers too: unlocking says not
-; which way it was held), conditions as condition variables - each a zero word when ready
+; mutexes as SRW locks held exclusively, conditions as condition variables - each a zero word when ready. A read-write
+; lock is an SRW lock and, after it, the id of the thread that writes (0: none): unlocking says not which way it was
+; held, and a thread that asks again for what it is writing is answered EDEADLK, as glibc does - an SRW lock would wait
+; for ever. Only the writer itself can find its own id there, so a plain atomic word is enough
 define i32 @pthread_mutex_init(ptr %m, ptr %attr) {
 entry:
   store ptr null, ptr %m
@@ -353,21 +358,53 @@ entry:
   ret i32 0
 }
 
+define internal i1 @__olang_rwlock_mine(ptr %at) {
+entry:
+  %id = call i32 @GetCurrentThreadId()
+  %me = zext i32 %id to i64
+  %w = load atomic i64, ptr %at monotonic, align 8
+  %mine = icmp eq i64 %w, %me
+  ret i1 %mine
+}
+
 define i32 @pthread_rwlock_rdlock(ptr %m) {
 entry:
-  call void @AcquireSRWLockExclusive(ptr %m)
+  %at = getelementptr i8, ptr %m, i64 8
+  %mine = call i1 @__olang_rwlock_mine(ptr %at)
+  br i1 %mine, label %again, label %take
+again:
+  ret i32 36 ; EDEADLK
+take:
+  call void @AcquireSRWLockShared(ptr %m)
   ret i32 0
 }
 
 define i32 @pthread_rwlock_wrlock(ptr %m) {
 entry:
+  %at = getelementptr i8, ptr %m, i64 8
+  %mine = call i1 @__olang_rwlock_mine(ptr %at)
+  br i1 %mine, label %again, label %take
+again:
+  ret i32 36 ; EDEADLK
+take:
   call void @AcquireSRWLockExclusive(ptr %m)
+  %id = call i32 @GetCurrentThreadId()
+  %me = zext i32 %id to i64
+  store atomic i64 %me, ptr %at monotonic, align 8
   ret i32 0
 }
 
 define i32 @pthread_rwlock_unlock(ptr %m) {
 entry:
+  %at = getelementptr i8, ptr %m, i64 8
+  %mine = call i1 @__olang_rwlock_mine(ptr %at)
+  br i1 %mine, label %wrote, label %read
+wrote:
+  store atomic i64 0, ptr %at monotonic, align 8
   call void @ReleaseSRWLockExclusive(ptr %m)
+  ret i32 0
+read:
+  call void @ReleaseSRWLockShared(ptr %m)
   ret i32 0
 }
 
