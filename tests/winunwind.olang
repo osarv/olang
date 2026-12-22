@@ -1,0 +1,71 @@
+# B12f: a crash's stack can be read on Windows. The system walks a thread's stack by each function's unwind table and
+# nothing else, so the test crashes for real - a store into a page reserved and not there - some frames deep, and the
+# handler walks from where it happened as a crash reporter does. Elsewhere there is nothing to check.
+
+if TargetOs == "windows" {
+    type Pointers struct(Record U64, Context U64) {
+        Record
+        Context
+    }
+
+    extern link "kernel32" {
+        fn AddVectoredExceptionHandler(first U32, handler extern fn&(what Pointers&) I32) U64
+        fn RemoveVectoredExceptionHandler(handle U64) U32
+        fn VirtualAlloc(at U64, size U64, how U32, protect U32) U64
+        fn RtlLookupFunctionEntry(pc U64, base mut Array<U64>&, history U64) U64
+        fn RtlVirtualUnwind(kind U32, base U64, pc U64, entry U64, context mut Array<U64>&, data mut Array<U64>&
+                            frame mut Array<U64>&, pointers U64) U64
+    }
+    extern {
+        fn memcpy(to mut Array<U64>&, from U64, n U64) U64
+        fn memset(to U64, byte I32, n U64) U64
+    }
+
+    Page mut U64 = 0
+    Down mut extern fn?&(n I64) I64 = null
+    Entries mut Vec<U64> = Vec<U64>()   # each frame's function, by its unwind table's address (0 for none), from the crash out
+    Ended mut Bool = false              # the walk came to the thread's first frame
+
+    # each frame a call through a pointer
+    export fn olang_test_down(n I64) I64 {
+        if n == 0: return I64(memset(Page, 7, 8) & 1)
+        return Down!(n - 1) + n
+    }
+
+    export fn olang_test_crashed(what Pointers&) I32 {
+        c := Array<U64>(156)
+        memcpy(c, what.Context, 1232)
+        base, data, frame := Array<U64>(1), Array<U64>(1), Array<U64>(2)
+        for _ in range 100 {
+            pc := c[31]                 # CONTEXT's Rip; Rsp is word 19
+            if pc == 0 {
+                Ended = true
+                break
+            }
+            e := RtlLookupFunctionEntry(pc, base, 0)
+            Entries.Push(e)
+            if e != 0 {
+                RtlVirtualUnwind(0, base[0], pc, e, c, data, frame, 0)
+                continue
+            }
+            top := Array<U64>(1)        # a function with no table is taken for one that moved no stack, as Windows does
+            memcpy(top, c[19], 8)
+            c[31] = top[0]
+            c[19] += 8
+        }
+        VirtualAlloc(Page, 4096, 0x1000, 4)     # the page is there now: the store is made again
+        return -1
+    }
+
+    test "the stack of a crash is read whole, every olang function by its unwind table" {
+        Page = VirtualAlloc(0, 4096, 0x2000, 4)
+        Down ~ olang_test_down
+        h := AddVectoredExceptionHandler(1, olang_test_crashed)
+        n := olang_test_down(6)
+        RemoveVectoredExceptionHandler(h)
+        assert n == 21 and Ended
+        most := 0
+        for e in Entries: most = most.Max([x for x in Entries if x == e and x != 0].Len())
+        assert most >= 5        # (the innermost may be inlined into its caller)
+    }
+}

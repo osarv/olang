@@ -90,6 +90,8 @@ what it asked of glibc:
 - the standard streams are in binary mode from the start (no `\r` added, no end at a 0x1A byte), and files `os` opens
   are opened in binary mode;
 - a crash runs `os.OnCrash`'s message from the filter for an exception nothing handles;
+- every function has its unwind table (`.pdata`), so a crash dump, a debugger, or a program's own handler
+  (`RtlVirtualUnwind`, tests/winunwind.olang) reads the whole stack of a crash;
 - a test's recovery point is msvcrt's `_setjmp` with no frame, so a failed check jumps back restoring registers alone,
   as on Linux;
 - LLVM's conversions to and from `F16` and `BF16` are the runtime's own (mingw-w64's libgcc passes the 16-bit value

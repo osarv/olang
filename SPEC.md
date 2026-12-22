@@ -9288,7 +9288,8 @@ everything else statically. C imports (X18) are translated from mingw-w64's head
 "long" is `I32` there), except `pthread.h`, which is the runtime's own (its locks, conditions and threads are a word each,
 zero when ready, over Windows' SRW locks, condition variables and threads). An extern function and an export fn cross
 with the Win64 calling convention (X11): a struct of 1, 2, 4 or 8 bytes as an integer of its bytes, any other by a
-pointer to a copy, and as a result through a pointer the caller gives. `test` and `run` run the program under **Wine**
+pointer to a copy, and as a result through a pointer the caller gives. Every function has its unwind table, so a
+crash dump, a debugger and a program's own handler read a thread's whole stack. `test` and `run` run the program under **Wine**
 (`wine64` found on `PATH`, else `/usr/lib/wine/wine64`, else `wine`; `OLANG_EMULATOR` names another), as for B12a.
 `build -library` is not built for Windows. Not on Windows (a program naming them does not build): POSIX headers
 mingw-w64 does not have (`sys/wait.h`, `poll.h`, `sys/mman.h`, `sys/socket.h` ...), and therefore std's `prop` and
