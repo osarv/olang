@@ -45100,3 +45100,8 @@ Two holes. The cache of a C import's translation knew the files it had read by s
 
 ## 2026-12-22: two of one name in a struct, an enum, a pattern, a type's parameters or a trait (C2a, T17, T17a, S13, G1, T30)
 SPEC forbade most of it, and the checker looked only at parameters, functions, globals, types and methods. Two fields of one name were accepted: the first was read and written, the second only took room. Each is an error at the later one now, with a note at the first ("'y' is declared twice"). It found one in the compiler itself (`parse.olang`'s `TypeGroups`) and two in an oagent experiment. A field and a method of one name stay allowed: `a.M` and `a.M()` cannot be mistaken. Cases c2afieldtwice, c4puntwice, t17casetwice, t17payloadtwice, s13bindtwice, g1vartwice, g1typevartwice, t30methodtwice.
+- **http1: a place in the read buffer kept across a fill (2026-12-22, found on the Raspberry Pi).** The client's `line` and
+  `head` remembered how far they had looked as a place in the buffer, and `fill` moves what is held to the front when more than
+  half of it is taken. A chunked answer (Google Drive's) whose chunk size line came in a read of its own then ended the program
+  with "slice bounds out of range", or, for a second head on one connection, could miss its end. What was looked at is now
+  counted from `at`. The test drips three chunked answers over one connection at every read size.

@@ -2708,7 +2708,7 @@ e80657e77bb89289 8e3e279943847a78 compiler/testdata/lex/strateof.olang
 29914fe2ec3e4ac2 bcd77cb2645a5eea compiler/tools/astdiff.olang
 4d60f8c70238f9b1 0f2063a40f5a0c9d compiler/tools/checkdump.olang
 d9427be296b440ea 169f8f1bef2cafb5 compiler/tools/consistency.olang
-fabae779f9a4bdd7 95b08450803b2fd4 compiler/tools/diaggold.olang
+57063da024763848 2ee5179006d91932 compiler/tools/diaggold.olang
 f8f003fca3efebb2 76df305882c8ff29 compiler/tools/diaggold_capture.olang
 f7120d51fcb91c74 50e0f8d32a4d0677 compiler/tools/drvdiff.olang
 5ae1355bcb93f45f db44332853492896 compiler/tools/dump.olang
@@ -2871,7 +2871,7 @@ b8a767e48672cdbb 475c6d45c3718d89 std/frame.olang
 fe9443941c38a22c 4555d3294a4860fa std/heap.olang
 b93a943edf2e8c97 24d602653b8c2843 std/hex.olang
 8dcfb3c1bfcd34dc 73cd77a089bdb737 std/http.olang
-6fa82854d1e25d4a ea965ce0b54b260b std/http1.olang
+70cebcaf6cd5c20e c96e70ee2844a2b5 std/http1.olang
 cd8058b8f5c98fbf c44607ed31175083 std/https.olang
 8e1176684117f6e2 23b57deefa257fe6 std/image.olang
 f51e8cda1aaea954 9cd3ca73d6456e7c std/imgdecode.olang
