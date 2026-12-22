@@ -1,11 +1,12 @@
 # tls - a TLS client connection over a TCP one: on Linux and Android through OpenSSL's header imported (§11 X17) with
 # the library linked (X9); on Windows (B12f) through Schannel, the system's own TLS (secur32 and crypt32, declared here
-# by hand), so a Windows program needs no library beside it. Opt-in: only a program importing "std/tls" links them; net
-# and the rest of std do not.
+# by hand), and on macOS (B12g) through Secure Transport and SecTrust, the system's own (Security.framework and
+# CoreFoundation, declared here by hand), so a Windows or Mac program needs no library beside it. Opt-in: only a program
+# importing "std/tls" links them; net and the rest of std do not.
 #
 # A Conn is verified: the server's certificate chain must lead to a certificate the system trusts (OpenSSL's default
-# store or Windows' root store, or the one file given as "ca") and must name the host dialed, or the dial fails with
-# Verify. There is no way to turn the checks off - except by pinning: a dial given the SHA-256 fingerprint of the peer's
+# store, Windows' root store or macOS's trust settings, or the one file given as "ca") and must name the host dialed,
+# or the dial fails with Verify. There is no way to turn the checks off - except by pinning: a dial given the SHA-256 fingerprint of the peer's
 # certificate (for a device on a LAN with a self-signed one) replaces the chain and name checks with comparing that
 # certificate's DER digest to the pin, and fails with Pin when they differ. No pin, no change. The one other way to skip
 # the checks is DialToLearn, for trust on first use: it verifies nothing, so its Conn is unauthenticated and only good
@@ -68,7 +69,7 @@ fn parsePin(pin String&) Array<U8> ? Error.Pin {
 # as `openssl x509 -fingerprint -sha256` prints it): the chain, "ca" and the name are then not checked, the certificate
 # must be exactly that one, and the dial fails with Pin when it is not (or when "pin" is not a fingerprint)
 # the handshake's longest wait for the server's next message: a server that stops answering ends it with Handshake
-# (OpenSSL) or Timeout (Schannel)
+# (OpenSSL, Secure Transport) or Timeout (Schannel)
 HandshakeMs I64 = 10000
 
 fn Conn.Dial(host String&, port U16, ca String& = "", pin String& = "") Conn ? Error, net.Error {
@@ -111,7 +112,7 @@ fn (c Conn&) Fingerprint() String {
 # the descriptor of the socket under the session
 fn (c Conn&) Fd() I32 { return c.fd }
 
-if TargetOs != "windows" {
+if TargetOs != "windows" and TargetOs != "macos" {
     import unistd "unistd.h"
     import sock "sys/socket.h"
     import ssl "openssl/ssl.h" link "ssl"
@@ -261,10 +262,35 @@ if TargetOs != "windows" {
     }
 }
 
-if TargetOs == "windows" {
+# what Schannel (Windows) and Secure Transport (macOS) share: the certificate's SHA-256 and "ca"'s certificates are
+# found here, where OpenSSL finds its own
+if TargetOs == "windows" or TargetOs == "macos" {
     import "base64"
     import "sha256"
     import cstring "string.h"
+
+    # the certificates of the PEM file "ca", each in its DER form - none for ""
+    fn anchorsIn(ca String&) Vec<Array<U8>> ? Error {
+        out := Vec<Array<U8>>()
+        if ca == "": return out
+        text := String(try os.ReadFile(ca) catch { error Error.Failed })
+        body := StringBuilder()
+        for line in text.Lines() {
+            l := line.Trim()
+            if l == "-----BEGIN CERTIFICATE-----" {
+                body.Clear()
+            } else if l == "-----END CERTIFICATE-----" {
+                out.Push(try base64.Decode(body.ToString()) catch { error Error.Failed })
+            } else {
+                body.Push(l)
+            }
+        }
+        if out.Len() == 0: error Error.Failed
+        return out
+    }
+}
+
+if TargetOs == "windows" {
 
     # B12f: Schannel through SSPI, Winsock's sockets as std/net's, crypt32 for the certificate checks. SSPI's structures
     # are built as bytes (SecBuffer: a U32 length, a U32 kind, a pointer; SecBufferDesc: a U32 version, a U32 count, a
@@ -565,26 +591,6 @@ if TargetOs == "windows" {
         if why != "": error Error.Verify(why)
     }
 
-    # the certificates of the PEM file "ca", each in its DER form - none for ""
-    fn anchorsIn(ca String&) Vec<Array<U8>> ? Error {
-        out := Vec<Array<U8>>()
-        if ca == "": return out
-        text := String(try os.ReadFile(ca) catch { error Error.Failed })
-        body := StringBuilder()
-        for line in text.Lines() {
-            l := line.Trim()
-            if l == "-----BEGIN CERTIFICATE-----" {
-                body.Clear()
-            } else if l == "-----END CERTIFICATE-----" {
-                out.Push(try base64.Decode(body.ToString()) catch { error Error.Failed })
-            } else {
-                body.Push(l)
-            }
-        }
-        if out.Len() == 0: error Error.Failed
-        return out
-    }
-
     # the DER form of the last certificate of a chain's first simple chain: the root it was built to
     fn rootOf(chain CVoid?&) Array<U8> {
         context := bytesAt(chain, 24) # CERT_CHAIN_CONTEXT: cChain, rgpChain
@@ -755,6 +761,346 @@ if TargetOs == "windows" {
     }
 }
 
+if TargetOs == "macos" {
+    import unistd "unistd.h"
+    import sock "sys/socket.h"
+
+    # B12g: Secure Transport, the system's own TLS (Security.framework), over the socket through the two callbacks it
+    # reads and writes with, with CoreFoundation's objects held as C pointers (CVoid?&) and let go of by CFRelease. Secure
+    # Transport stops the handshake once the server's certificate has come (kSSLSessionOptionBreakOnServerAuth) and the
+    # chain and the name are checked here, by SecTrust under the SSL policy for "host" - as Schannel's are on Windows -
+    # with the system's trusted roots, or "ca"'s certificates alone; the pin and learning replace that check as they do
+    # everywhere. A handshake that never stops there (no certificate came) fails
+    extern link "CoreFoundation.framework" {
+        fn CFRelease(object CVoid?&)
+        fn CFDataCreate(alloc CVoid?&, bytes Array<U8>&, len I64) CVoid?&
+        fn CFDataGetLength(data CVoid?&) I64
+        fn CFDataGetBytePtr(data CVoid?&) CVoid?&
+        fn CFArrayCreate(alloc CVoid?&, values Array<CVoid?&>&, n I64, callbacks CVoid?&) CVoid?&
+        fn CFStringCreateWithCString(alloc CVoid?&, text Array<U8>&, encoding U32) CVoid?&
+        fn CFStringGetCString(text CVoid?&, buf mut Array<U8>&, size I64, encoding U32) U8
+        fn CFErrorCopyDescription(err CVoid?&) CVoid?&
+    }
+
+    extern link "Security.framework" {
+        fn SSLCreateContext(alloc CVoid?&, side I32, kind I32) CVoid?&
+        fn SSLSetIOFuncs(ctx CVoid?&, read fn&(conn U64, data CVoid?&, len CVoid?&) I32
+            write fn&(conn U64, data CVoid?&, len CVoid?&) I32) I32
+        fn SSLSetConnection(ctx CVoid?&, conn U64) I32
+        fn SSLSetPeerDomainName(ctx CVoid?&, name Array<U8>&, len U64) I32
+        fn SSLSetProtocolVersionMin(ctx CVoid?&, version I32) I32
+        fn SSLSetSessionOption(ctx CVoid?&, option I32, value U8) I32
+        fn SSLHandshake(ctx CVoid?&) I32
+        fn SSLCopyPeerTrust(ctx CVoid?&, trust mut Array<CVoid?&>&) I32
+        fn SSLRead(ctx CVoid?&, buf mut Array<U8>&, len U64, done mut Array<U64>&) I32
+        fn SSLWrite(ctx CVoid?&, data Array<U8>&, len U64, done mut Array<U64>&) I32
+        fn SSLClose(ctx CVoid?&) I32
+        fn SecPolicyCreateSSL(server U8, host CVoid?&) CVoid?&
+        fn SecTrustSetPolicies(trust CVoid?&, policies CVoid?&) I32
+        fn SecTrustSetAnchorCertificates(trust CVoid?&, anchors CVoid?&) I32
+        fn SecTrustSetAnchorCertificatesOnly(trust CVoid?&, only U8) I32
+        fn SecTrustEvaluateWithError(trust CVoid?&, err mut Array<CVoid?&>&) U8
+        fn SecTrustGetCertificateCount(trust CVoid?&) I64
+        fn SecTrustGetCertificateAtIndex(trust CVoid?&, i I64) CVoid?&
+        fn SecCertificateCreateWithData(alloc CVoid?&, der CVoid?&) CVoid?&
+        fn SecCertificateCopyData(cert CVoid?&) CVoid?&
+    }
+
+    extern {
+        fn __olang_err() I32
+        fn dlsym(handle I64, name Array<U8>&) CVoid?&
+    }
+
+    errSslWouldBlock I32 = -9803
+    errSslClosedGraceful I32 = -9805
+    errSslClosedAbort I32 = -9806
+    errSslClosedNoNotify I32 = -9816
+    errSslServerAuthCompleted I32 = -9841
+    errIo I32 = -36
+    utf8 U32 = 0x08000100       # kCFStringEncodingUTF8
+    tls12 I32 = 8               # kTLSProtocol12: nothing older is spoken
+    rtldDefault I64 = -2        # RTLD_DEFAULT
+    solSocket I32 = 0xFFFF
+    soRcvtimeo I32 = 0x1006
+    soSndtimeo I32 = 0x1005
+
+    # a TLS session as a stream of bytes, to the server dialed, until it is destroyed (where its holder lets go): the
+    # socket and Secure Transport's context (an SSLContextRef)
+    type Conn unique struct(fd I32, session CVoid?&) {
+        fd, session
+    } destruct {
+        SSLClose(session)
+        CFRelease(session)
+        unistd.close(fd)
+    }
+
+    # the size_t C keeps at p
+    fn sizeAt(p CVoid?&) I64 {
+        v := Array<U64>(1)
+        cstring.memcpy(v, p, 8)
+        return I64(v[0])
+    }
+
+    # n written as the size_t at p
+    fn setSize(p CVoid?&, n I64) {
+        v := Array<U64>[U64(n)]
+        cstring.memcpy(p, v, 8)
+    }
+
+    # Secure Transport's status for a socket call that returned n <= 0: the other side's end, a timeout passing (what
+    # Secure Transport calls blocking), the connection cut, or any other failure; 0 to try again after a signal
+    fn ioStatus(n I64) I32 {
+        if n == 0: return errSslClosedGraceful
+        match __olang_err() {
+            case 13 { return 0 }
+            case 9 { return errSslWouldBlock }
+            case 10 { return errSslClosedAbort }
+            case _ { return errIo }
+        }
+    }
+
+    # Secure Transport's read callback: the *len bytes it asks for read from the socket "conn" into data, *len set to
+    # how many came - all of them, or fewer with the reason why not
+    export fn olangTlsMacosRead(conn U64, data CVoid?&, len CVoid?&) I32 {
+        buf := Array<U8>(sizeAt(len))
+        got I64 = 0
+        st I32 = 0
+        for got < buf.Len() and st == 0 {
+            n := sock.recv(I32(conn), buf[got:], U64(buf.Len() - got), 0)
+            if n > 0 {
+                got += I64(n)
+                continue
+            }
+            st = ioStatus(I64(n))
+        }
+        if got > 0: cstring.memcpy(data, buf, U64(got))
+        setSize(len, got)
+        return st
+    }
+
+    # Secure Transport's write callback: the *len bytes at data written to the socket "conn", *len set to how many went
+    export fn olangTlsMacosWrite(conn U64, data CVoid?&, len CVoid?&) I32 {
+        buf := Array<U8>(sizeAt(len))
+        if buf.Len() > 0: cstring.memcpy(buf, data, U64(buf.Len()))
+        sent I64 = 0
+        st I32 = 0
+        for sent < buf.Len() and st == 0 {
+            n := sock.send(I32(conn), buf[sent:], U64(buf.Len() - sent), 0)
+            if n > 0 {
+                sent += I64(n)
+                continue
+            }
+            st = ioStatus(I64(n))
+            if st == errSslClosedGraceful: st = errSslClosedAbort # nothing sent is no end of the stream
+        }
+        setSize(len, sent)
+        return st
+    }
+
+    # the session over a copy of tcp's socket: the handshake, stopped where the server's certificate has come to check
+    # it as Dial says, then finished
+    fn Conn.over(tcp net.Conn&, host String&, ca String&, pin Array<U8>&, learn Bool) Conn ? Error {
+        fd := unistd.dup(tcp.Fd())
+        if fd < 0: error Error.Failed
+        session :~ SSLCreateContext(null, 1, 0) # kSSLClientSide, kSSLStreamType
+        if session is null {
+            unistd.close(fd)
+            error Error.Failed
+        }
+        c := Conn(fd, session)
+        name := host.ToC()
+        ok := SSLSetIOFuncs(session, olangTlsMacosRead, olangTlsMacosWrite) == 0
+        ok = ok and SSLSetConnection(session, U64(fd)) == 0
+        ok = ok and SSLSetPeerDomainName(session, name, U64(name.Len() - 1)) == 0 # the server name sent (SNI)
+        ok = ok and SSLSetProtocolVersionMin(session, tls12) == 0
+        ok = ok and SSLSetSessionOption(session, 0, 1) == 0 # kSSLSessionOptionBreakOnServerAuth
+        if not ok: error Error.Failed
+        c.SetTimeout(time.Duration.Millis(HandshakeMs)) # a server that stops answering ends the handshake
+        checked := false
+        for {
+            st := SSLHandshake(session)
+            if st == 0: break
+            if st == errSslServerAuthCompleted and not checked {
+                try c.check(host, ca, pin, learn)
+                checked = true
+                continue
+            }
+            error Error.Handshake
+        }
+        if not checked and not learn: try noCertificate(pin)
+        c.SetTimeout(time.Duration.Millis(0)) # reads wait as long as the caller says again
+        return c
+    }
+
+    # the failure of a dial whose server showed no certificate: Pin where one was pinned, else Verify
+    fn noCertificate(pin Array<U8>&) ? Error {
+        if pin.Len() > 0: error Error.Pin
+        error Error.Verify("no certificate")
+    }
+
+    # the server's certificates as Secure Transport holds them (a SecTrustRef, to be let go of), null before they came
+    fn (c Conn&) peerTrust() CVoid?& {
+        out := Array<CVoid?&>(1)
+        if SSLCopyPeerTrust(c.session, out) != 0: return null
+        return out[0]
+    }
+
+    # the SHA-256 of the server's own certificate, the first one trust holds, over its DER form - empty for none
+    fn leafDigest(trust CVoid?&) Array<U8> {
+        if SecTrustGetCertificateCount(trust) < 1: return Array<U8>(0)
+        cert :~ SecTrustGetCertificateAtIndex(trust, 0)
+        if cert is null: return Array<U8>(0)
+        data :~ SecCertificateCopyData(cert)
+        if data is null: return Array<U8>(0)
+        der := Array<U8>(CFDataGetLength(data))
+        if der.Len() > 0: cstring.memcpy(der, CFDataGetBytePtr(data), U64(der.Len()))
+        CFRelease(data)
+        return sha256.Sum(der)
+    }
+
+    fn (c Conn&) peerDigest() Array<U8> {
+        trust :~ c.peerTrust()
+        if trust is null: return Array<U8>(0)
+        got := leafDigest(trust)
+        CFRelease(trust)
+        return got
+    }
+
+    # the session's certificate checked as Dial says: the pin, or the chain and the name, or (learning) nothing
+    fn (c Conn&) check(host String&, ca String&, pin Array<U8>&, learn Bool) ? Error {
+        if learn: return
+        trust :~ c.peerTrust()
+        if trust is null: try noCertificate(pin)
+        defer: CFRelease(trust)
+        if pin.Len() > 0 {
+            try macosPinned(trust, pin)
+            return
+        }
+        try macosVerify(trust, host, ca)
+    }
+
+    # the server's own certificate in trust is the pinned one (its DER's SHA-256 is pin), else Pin
+    fn macosPinned(trust CVoid?&, pin Array<U8>&) ? Error {
+        if not sameDigest(leafDigest(trust), pin): error Error.Pin
+    }
+
+    # the server's certificates in trust are to be trusted for "host" (with "ca"'s certificates as the only roots where
+    # it is named), else Verify saying why not
+    fn macosVerify(trust CVoid?&, host String&, ca String&) ? Error {
+        why := try evaluate(trust, host, ca)
+        if why != "": error Error.Verify(why)
+    }
+
+    # why the server's certificates in trust are not to be trusted for "host", "" when they are: the SSL policy for a
+    # server named host - a chain to a trusted root, dates, usage, the name. With "ca" named its certificates are the
+    # only roots, and the system's do not count
+    fn evaluate(trust CVoid?&, host String&, ca String&) String ? Error {
+        name :~ CFStringCreateWithCString(null, host.ToC(), utf8)
+        if name is null: error Error.Failed
+        defer: CFRelease(name)
+        policy :~ SecPolicyCreateSSL(1, name)
+        if policy is null: error Error.Failed
+        defer: CFRelease(policy)
+        if SecTrustSetPolicies(trust, policy) != 0: error Error.Failed
+        if ca != "": try anchor(trust, try anchorsIn(ca))
+        err := Array<CVoid?&>(1)
+        if SecTrustEvaluateWithError(trust, err) != 0: return ""
+        e :~ err[0]
+        if e is null: return "certificate refused"
+        defer: CFRelease(e)
+        return textOf(CFErrorCopyDescription(e))
+    }
+
+    # trust's roots made the certificates anchors (DER forms) alone
+    fn anchor(trust CVoid?&, anchors Vec<Array<U8>>&) ? Error {
+        certs := Array<CVoid?&>(anchors.Len())
+        defer: releaseAll(certs)
+        for i, der in anchors {
+            data :~ CFDataCreate(null, der, der.Len())
+            if data is null: error Error.Failed
+            certs[i] ~ SecCertificateCreateWithData(null, data)
+            CFRelease(data)
+            if certs[i] is null: error Error.Failed
+        }
+        callbacks :~ dlsym(rtldDefault, "kCFTypeArrayCallBacks".ToC()) # the array keeps its certificates
+        if callbacks is null: error Error.Failed
+        list :~ CFArrayCreate(null, certs, certs.Len(), callbacks)
+        if list is null: error Error.Failed
+        defer: CFRelease(list)
+        if SecTrustSetAnchorCertificates(trust, list) != 0: error Error.Failed
+        if SecTrustSetAnchorCertificatesOnly(trust, 1) != 0: error Error.Failed
+    }
+
+    fn releaseAll(objects Array<CVoid?&>&) {
+        for o in objects {
+            if o is not null: CFRelease(o)
+        }
+    }
+
+    # a CFString's text, the string let go of - "certificate refused" where there is none
+    fn textOf(text CVoid?&) String {
+        if text is null: return "certificate refused"
+        buf := Array<U8>(512)
+        ok := CFStringGetCString(text, buf, buf.Len(), utf8) != 0
+        CFRelease(text)
+        if not ok: return "certificate refused"
+        n I64 = 0
+        for n < buf.Len() and buf[n] != 0: n++
+        return String(buf[:n])
+    }
+
+    # the Error for a read or write that answered st
+    fn failure(st I32) ? Error {
+        if st == errSslWouldBlock: error Error.Timeout
+        if st == errSslClosedGraceful or st == errSslClosedAbort or st == errSslClosedNoNotify: error Error.Closed
+        error Error.Failed
+    }
+
+    # what arrives next, up to buf's length, read into the front of buf and handed back as that front - a borrow of
+    # buf - waiting until something does. Fails with Closed once the other side has ended the session and everything it
+    # sent has been read, Timeout when a timeout set by SetTimeout passes first
+    fn (c mut Conn&) Read(buf mut Array<U8>&) Array<U8>& ? Error { return try macosRecv(c, buf) }
+
+    # Read's work: Secure Transport's records decrypted into buf
+    fn macosRecv(c mut Conn&, buf mut Array<U8>&) Array<U8>& ? Error {
+        if buf.Len() == 0: return buf[:0]
+        done := Array<U64>(1)
+        for {
+            st := SSLRead(c.session, buf, U64(buf.Len()), done)
+            if done[0] > 0: return buf[:I64(done[0])]
+            if st != 0: try failure(st)
+        }
+        unreachable
+    }
+
+    # all of data written, however many records it takes - failing with Closed when the other side has gone, Timeout
+    # when a timeout set by SetTimeout passes
+    fn (c mut Conn&) Write(data Array<U8>&) ? Error { try macosSend(c, data) }
+
+    # Write's work: data handed to Secure Transport, record by record
+    fn macosSend(c mut Conn&, data Array<U8>&) ? Error {
+        sent I64 = 0
+        done := Array<U64>(1)
+        for sent < data.Len() {
+            st := SSLWrite(c.session, data[sent:], U64(data.Len() - sent), done)
+            sent += I64(done[0])
+            if st != 0: try failure(st)
+        }
+    }
+
+    # a Read or Write waiting longer than d fails with Timeout from now on; 0 waits for ever (the default). macOS's
+    # struct timeval: the seconds (a long), then the microseconds (an int)
+    fn (c Conn&) SetTimeout(d time.Duration) {
+        tv := Array<U8>(16)
+        sec := I64(d) / 1000000000
+        usec := I64(d) % 1000000000 / 1000
+        for i in range 8: tv[i] = U8((sec >> (8 * i)) & 0xFF)
+        for i in range 4: tv[8 + i] = U8((usec >> (8 * i)) & 0xFF)
+        sock.setsockopt(c.fd, solSocket, soRcvtimeo, tv, 16)
+        sock.setsockopt(c.fd, solSocket, soSndtimeo, tv, 16)
+    }
+}
+
 if TestBuild {
     # --- tests: a local server, openssl's own s_server, with a certificate for "localhost" made for the test ---
     # a port nothing listens on: the system's choice, let go of again
@@ -802,7 +1148,15 @@ if TestBuild {
             c := try Conn.Dial(host, U16(port), ca, pin) catch net.Error.Refused {
                 time.Sleep(time.Duration(100000000))
                 continue
-            } catch Error.Verify { return "verify" } catch Error.Pin { return "pin" } catch Error.Handshake { return "handshake" } catch { return "failed" }
+            } catch Error e {
+                Println("dial to " + host + ": " + $e) # why it failed, for a run on a machine of its own (a Mac's)
+                match e {
+                    case Error.Verify { return "verify" }
+                    case Error.Pin { return "pin" }
+                    case Error.Handshake { return "handshake" }
+                    case _ { return "failed" }
+                }
+            } catch { return "failed" }
             try c.Write("GET / HTTP/1.0\r\n\r\n") catch { return "write failed" }
             buf := Array<U8>(4096)
             got :~ try c.Read(buf) catch { return "read failed" }
@@ -819,10 +1173,11 @@ if TestBuild {
 
     test "a session to a server whose certificate is trusted and names the host carries bytes both ways" {
         dir :~ try os.MkTemp("build", "tls")
-        assert sh(dir, "openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost -addext subjectAltName=DNS:localhost -keyout " + dir + "/k.pem -out " + dir + "/c.pem 2>/dev/null")
+        assert sh(dir, "openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost -addext subjectAltName=DNS:localhost -addext extendedKeyUsage=serverAuth -addext basicConstraints=critical,CA:FALSE -keyout " + dir + "/k.pem -out " + dir + "/c.pem 2>/dev/null")
         port := try freePort()
         # a wall-clock limit (timeout) ends the server even if this test dies
-        server := "exec timeout 60 openssl s_server -www -naccept 8 -accept " + $port + " -cert " + dir + "/c.pem -key " + dir
+        wall :~ "perl -e 'alarm 60; exec @ARGV' " if TargetOs == "macos" else "timeout 60 " # macOS has no timeout(1)
+        server := "exec " + wall + "openssl s_server -www -naccept 8 -accept " + $port + " -cert " + dir + "/c.pem -key " + dir
         assert sh(dir, server + "/k.pem", true)
         # on every exit, a failed assert included
         defer: sh(dir, "pkill -f 's_server.*-accept " + $port + " ' 2>/dev/null")

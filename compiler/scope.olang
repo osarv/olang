@@ -3927,6 +3927,37 @@ fn (s mut Scoper&) ownsStorage(t types.TypeId) Bool { return s.arenaValue(t) or 
 # whether x is a call giving an array value, built in its result scope (T7b) - where the value goes
 fn (s mut Scoper&) arenaCall(x typed.Expr?&) Bool { return x is not null and s.arenaValue(x.Type()) and typed.Call.Of(s.unAway(x)) is not null }
 
+# whether x is a conditional or value match choosing among calls giving array values, new values and constants, one call
+# at least (`name(t) if c else other(t)`): each call's value built where the choice's goes, as arenaCall's (heldOwn)
+fn (s mut Scoper&) arenaChoice(x typed.Expr?&) Bool {
+    if x is null or not s.arenaValue(x.Type()): return false
+    return match s.unAway(x) {
+        case typed.Expr.Cond(_, _, c): s.choiceArm(c.A) and s.choiceArm(c.B) and (s.choiceCall(c.A) or s.choiceCall(c.B))
+        case typed.Expr.Match(_, _, m): s.matchArenaChoice(m)
+        case _: false
+    }
+}
+
+# a choice's value arenaChoice takes: a call giving an array value, a nested such choice, new storage or a constant
+fn (s mut Scoper&) choiceArm(x typed.Expr?&) Bool { return s.arenaCall(x) or s.arenaChoice(x) or s.newOrConst(x) }
+
+fn (s mut Scoper&) choiceCall(x typed.Expr?&) Bool { return s.arenaCall(x) or s.arenaChoice(x) }
+
+fn (s mut Scoper&) matchArenaChoice(m typed.Match&) Bool {
+    if not m.IsValue: return false
+    anyCall := false
+    for a in m.Arms {
+        if a.Value is null: continue
+        if not s.choiceArm(a.Value!): return false
+        if s.choiceCall(a.Value!): anyCall = true
+    }
+    if m.NoMatch is not null and m.NoMatch!.Value is not null {
+        if not s.choiceArm(m.NoMatch!.Value): return false
+        if s.choiceCall(m.NoMatch!.Value): anyCall = true
+    }
+    return anyCall
+}
+
 fn (s mut Scoper&) isRef(t types.TypeId) Bool { return s.P.T.KindOf(t) == types.Kind.Ref }
 
 fn (s mut Scoper&) isFunc(t types.TypeId) Bool { return s.P.T.KindOf(t) == types.Kind.Func }
@@ -5695,6 +5726,20 @@ fn (s mut Scoper&) dropViewed(x typed.Expr&, xs mut Vec<I64>&) {
     }
     xs.Clear()
     for k in out: xs.Push(k)
+}
+
+# a place read other than of a local - a field or an element a parameter's referent holds - that lowering copies where
+# the result goes (lower's retOwns, retCopies) as a body handing back no view (D9h) does: the copy is what is handed
+# back, built there, and the storage it reads need not outlive the call (a caller's temporary of it is its own block's)
+fn (s mut Scoper&) copiedPlace(x typed.Expr&) Bool {
+    y :~ s.unAway(x)
+    if y != typed.Expr.Read or y.p == typed.Lvalue.Local: return false
+    t := s.P.T.Result(s.B!.Ty)
+    if y.Type() != t or s.P.T.KindOf(s.P.T.Repr(t)) == types.Kind.Array or not s.ownsUnshared(t): return false
+    match s.B!.Of {
+        case typed.BodyOf.Fn(inst) { return (try s.P.L.ViewResults.Get(inst) catch default I64(0)) <= 0 }
+        case _ { return false }
+    }
 }
 
 fn (s mut Scoper&) copiedChoice(x typed.Expr&) Bool {
@@ -8044,7 +8089,7 @@ fn (s mut Scoper&) letBody(sp source.Span, l typed.LocalId, x typed.Expr?&) {
     }
     # (QCE: a held value owning storage and holding no reference - E31b's text stored into x[i].n - is built where its
     # use puts it too: in the block it is held in, a loop's turn, the element would name storage freed with the turn)
-    heldOwn := loc.Kind == typed.LocalKind.Held and s.ownsStorage(t) and (s.isFresh(x) or s.arenaCall(x))
+    heldOwn := loc.Kind == typed.LocalKind.Held and s.ownsStorage(t) and (s.isFresh(x) or s.arenaCall(x) or s.arenaChoice(x))
     if not s.holds(t) and not heldOwn {
         s.val(x, Term.None)
         return
@@ -10093,7 +10138,7 @@ fn (s mut Scoper&) retOne(k I64, x typed.Expr&) {
     dest := s.resultTerm(k)
     # (a choice lowering copies where the result goes - flStmt's dropCopied: the copy is what is handed back, built
     # there, and the storage it reads need not outlive the call)
-    if k == 0 and dest == Term.Var(s.resultVar) and s.copiedChoice(x) {
+    if k == 0 and dest == Term.Var(s.resultVar) and (s.copiedChoice(x) or s.copiedPlace(x)) {
         s.val(x, Term.None)
         s.buildsInto(dest, x.Span(), s.B!.File, x.Span())
         return

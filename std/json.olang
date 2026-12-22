@@ -291,20 +291,33 @@ fn (a Json&) Eq(b Json&) Bool {
         }
         case Json.Obj(x) {
             match b {
-                case Json.Obj(y) {
-                    if x.Len() != y.Len(): return false
-                    for i in range x.Len() {
-                        at := try y.find(x.Keys[i]) catch { return false }
-                        mine := try x.find(x.Keys[i]) catch { return false }
-                        if x.Values[mine] != y.Values[at]: return false
-                    }
-                    return true
-                }
+                case Json.Obj(y) { return x.sameMembers(y) and y.names() == x.names() }
                 case _ { return false }
             }
         }
         case _ { return false }
     }
+}
+
+# every name of o, once, has in p an equal value (the last of a repeated name is the one that counts, as in At)
+fn (o Object&) sameMembers(p Object&) Bool {
+    for i in range o.Len() {
+        mine := try o.find(o.Keys[i]) catch { return false }
+        if mine != i: continue
+        at := try p.find(o.Keys[i]) catch { return false }
+        if o.Values[mine] != p.Values[at]: return false
+    }
+    return true
+}
+
+# how many different names o has
+fn (o Object&) names() I64 {
+    n I64 = 0
+    for i in range o.Len() {
+        last := try o.find(o.Keys[i]) catch { return n }
+        if last == i: n++
+    }
+    return n
 }
 
 # two numbers equal by value, exactly: a Num and an Int when the F64 is that whole number
@@ -353,7 +366,10 @@ fn (j Json&) Hash() I64 {
         }
         case Json.Obj(o) {
             h I64 = 6
-            for i in range o.Len(): h = h + (nameHash(o.Keys[i]) ^ o.Values[i].Hash()) * 1099511628211
+            for i in range o.Len() {
+                last := try o.find(o.Keys[i]) catch { return h }
+                if last == i: h = h + (nameHash(o.Keys[i]) ^ o.Values[i].Hash()) * 1099511628211
+            }
             return h
         }
         case _ { return 0 }
@@ -1535,6 +1551,19 @@ if TestBuild {
         assert (try Json.Parse("0")) == (try Json.Parse("-0"))
         assert (try Json.Parse("[1, 2]")) != (try Json.Parse("[2, 1]"))
         assert (try Json.Parse("{\"a\": 1}")) != (try Json.Parse("{\"a\": 1, \"b\": 2}"))
+    }
+
+    test "repeated member names count once, with the last value, in Eq and Hash" {
+        a :~ try Json.Parse("{\"a\":1,\"a\":1}")
+        b :~ try Json.Parse("{\"a\":1,\"b\":1}")
+        assert a != b and b != a and a.Hash() != b.Hash()
+        c :~ try Json.Parse("{\"a\":1,\"a\":2}")
+        d :~ try Json.Parse("{\"a\":2}")
+        e :~ try Json.Parse("{\"a\":2,\"a\":1}")
+        assert c == d and d == c and c.Hash() == d.Hash() and c != e and e != c
+        f :~ try Json.Parse("{\"b\":1,\"a\":1,\"b\":3}")
+        g :~ try Json.Parse("{\"b\":3,\"a\":1}")
+        assert f == g and g == f and f.Hash() == g.Hash()
     }
 
     test "values built in code" {

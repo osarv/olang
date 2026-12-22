@@ -1,0 +1,5 @@
+votum 1
+
+# std/tls on macOS: every vow. common.votum holds on every target (checked on Linux too), macos.votum on macOS only.
+import "common.votum"
+import "macos.votum"

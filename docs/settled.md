@@ -344,6 +344,10 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   reference parameter; lower.heldSrc, heldRefCall) - not copied per loop turn (2026-11-27, wt-condcopy, condviewloop).
   A value result is never handed back as a view of what a `mut` reference names (2026-11-24, wt-vecclear: `taken := a.Outs`
   then `a.Outs.Clear()` returned a view whose elements Clear had ended - typed.ViewWalk.refRoots).
+  A held local whose value a store takes as it is (the write-back's `v[i].f = name(t)`, E31b) never holds a view in
+  place of the copy (typed.LocalUses.StoredAs, 2026-12-15, writebackview).
+  A held value that is a choice among calls giving text or arrays (`name(t) if c else other(t)`, a value match, with
+  new or constant arms) is built where its one use puts it, each call's value there (scope.arenaChoice, writebackcond).
   A view is handed back only where nothing changes it before the caller copies: a body with deferred code or a
   destructor to run hands back none (`typed.NothingAfter`, check's settleViews), and a local handed back holding views
   (a constructor's field too) views only by-value parameters holding no reference that the body never writes
@@ -1459,7 +1463,8 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   std/runtime/macos.ll's shims translate glibc's numbers and layouts - sigaction, sigaltstack, sysconf, mmap, madvise,
   rlimit, errno - and sign a lock still all zero bytes before libSystem's call, by renaming those calls in every
   object, target.MacosRenames); bindgen strips Darwin's leading `_` and refuses block types. std: os (unlinked temp file
-  for memfd, `_NSGetExecutablePath`, napping waits), net (BSD numbers and sockaddr). Not yet: tls/https, ffi,
+  for memfd, `_NSGetExecutablePath`, napping waits), net (BSD numbers and sockaddr). tls (Secure Transport, its certificates checked by SecTrust under the SSL policy, frameworks
+  linked by `link "NAME.framework"`, X9; 2026-12-21). Not yet: ffi,
   `-library`, profile, race. Tested by building the cross tests on Linux and running them on GitHub's M1 (docs/macos.md).
 - **Windows (B12f, 2026-11-24):** `-target x86_64-windows` (`x86_64-w64-windows-gnu`), `TargetOs` `"windows"`, x86-64
   alone. Built by the build's own clang with mingw-w64's headers and import libraries, linked by lld, static but for the

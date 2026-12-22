@@ -520,12 +520,28 @@ $(WINDOWS_BUILDS): windowsbuild@%: FORCE
 	@OLANG_EMULATOR=true $(OLANG_ENV) $(OLANG) test -target $(WINDOWS_TARGET) $* > /dev/null || \
 		echo "$* ($(WINDOWS_TARGET))" >> build/failed.txt
 
+# B12f: every module of the compiler a program may embed (Votum's analyzer does) compiled for Windows, not linked - so
+# a POSIX-only header or call in one fails here, not in an embedder's Windows release. WINDOWS_COMPILER_SKIP leaves out
+# the command line's own modules, which have no Windows form yet: the driver (setrlimit), the prompt and its line
+# editor (termios), notebook cells, files and the Jupyter kernel (fork, memfd), the profiler (fork). cross.yml runs it
+WINDOWS_COMPILER_SKIP ?= compiler/olang.olang compiler/prompt.olang compiler/lineedit.olang compiler/cells.olang compiler/notebook.olang \
+	compiler/jupyter.olang compiler/profile.olang
+WINDOWS_COMPILER = $(addprefix windowscompiler@,$(filter-out $(WINDOWS_COMPILER_SKIP),$(wildcard compiler/*.olang)))
+windows-compiler: $(OLANG)
+	@if [ ! -d /usr/x86_64-w64-mingw32 ]; then echo "windows-compiler: skipped - install mingw-w64 (docs/windows.md)"; exit 0; fi; \
+	rm -f build/failed.txt; mkdir -p build/windows-compiler; \
+	$(MAKE) --no-print-directory -k -j$(PARALLEL) -Otarget $(WINDOWS_COMPILER) && [ ! -s build/failed.txt ] || $(FAILED); \
+	echo "windows-compiler: every module compiled for $(WINDOWS_TARGET)"
+$(WINDOWS_COMPILER): windowscompiler@%: FORCE
+	@$(OLANG_ENV) $(OLANG) compile -target $(WINDOWS_TARGET) -output build/windows-compiler/$(notdir $*).o $* > /dev/null || \
+		echo "$* ($(WINDOWS_TARGET))" >> build/failed.txt
+
 # B12g: the same tests built for macOS on Apple silicon (MACOS_TARGET) - off a Mac, against the macOS SDK OLANG_SYSROOT
 # names, with clang 19 or later (OLANG_CLANG) - into build/macos/FILE/, one directory per file, to be run on a Mac
 # (.github/workflows/macos.yml runs them on GitHub's M1 runner); skipped, saying so, where no SDK is named
-# (docs/macos.md). MACOS_SKIP leaves out what has no macOS form yet: std/ffi (no libffi in the SDK), std/tls and std/https (OpenSSL), tests/pty (openpty is util.h's there), tests/canon (Linux GPIO)
+# (docs/macos.md). MACOS_SKIP leaves out what has no macOS form yet: std/ffi (no libffi in the SDK), tests/pty (openpty is util.h's there), tests/canon (Linux GPIO)
 MACOS_TARGET ?= aarch64-macos
-MACOS_SKIP ?= std/ffi.olang std/tls.olang std/https.olang tests/pty.olang tests/canon.olang
+MACOS_SKIP ?= std/ffi.olang tests/pty.olang tests/canon.olang
 MACOS_TESTS = $(filter-out $(MACOS_SKIP),$(CROSS_TESTS) $(CROSS_SKIP))
 MACOS_BUILDS = $(addprefix macos@,$(MACOS_TESTS))
 macos-build: $(OLANG)
@@ -758,4 +774,4 @@ uninstall:
 	echo "uninstall: done (left as they are: ~/.cache/olang, a Jupyter kernel spec, builds' build/ directories)"
 
 # FORCE stands in for .PHONY on the test@FILE pattern targets, whose names are no files either
-.PHONY: consistency dumptool all build android-test android-apk windows-test windows-build windows-example macos-build prereq install install-editors uninstall bootstrap boot fixedpoint seedrun runner test suite quick quickolang usertest verify checkir tokdiff astdiff fmtdiff namesdiff layoutdiff drvdiff drvgold rungold tokgold astgold modgold lowerdump evaldiff layoutgold modgraph diaggold race fuzz scopesan scopefuzz editfuzz editfuzzcheck clean
+.PHONY: consistency dumptool all build android-test android-apk windows-test windows-build windows-compiler windows-example macos-build prereq install install-editors uninstall bootstrap boot fixedpoint seedrun runner test suite quick quickolang usertest verify checkir tokdiff astdiff fmtdiff namesdiff layoutdiff drvdiff drvgold rungold tokgold astgold modgold lowerdump evaldiff layoutgold modgraph diaggold race fuzz scopesan scopefuzz editfuzz editfuzzcheck clean

@@ -44957,6 +44957,121 @@ sending the reader to `$v`; `x I64 = $a + $b` says the two are joined as text. A
 a warning for `"hi $x"` (legal code never warns), and reporting more than one parse error. Regression: checks'
 `agent_*` cases and the `agentdiag` scenario; mcp.olang's scripted session.
 
+## 2026-12-14: a return handing a constructor's instance back as a view makes no store at its site (O8f, D9h; a bug, found in the Odysx mesh)
+
+`n = After(n, t)` in a loop, `After` ending in `return N(t, 1)` for a parameter `t String&`, crashed in
+`__olang_region_settle_in` on the second turn; `m = N.Wrap(xs[1])` crashed once. The two decisions about the return's
+value disagreed again (as `d9hwalkctorfree`'s did, 2026-12-13). Early freeing (`walker.stmt`'s return, gap 17's
+`retCtorOf`) took the instance as copied where the result goes, so `viewCtor` made a store for its text leaf at the
+call's site and the plan a part region there, settled by that text. Lowering's `retView` hands the same value back as
+it is - a view of the arguments, check's ViewResults, its callers copying it where they keep it - so nothing was built
+in the region: the settle read the word before the caller's text (scope storage, no region header) as a region. Here
+the lowering's decision is the one kept: copying at the return as well would copy every such value twice, and the
+callers' copies are the stores. `Free.RetViewCall` runs lowering's walk (`viewWalk`'s eligible parameters,
+`resultViews`' locals) and a return it hands back as a view makes no store at the site; its leaves stay sole (the
+callers' stores decide them). Checks' `retviewloop` (the report's shape, held flat over 300000 turns), `retviewexit`
+(a loop left at a return and a break) and `retviewshapes` (through another function, a slice, both arms of a
+conditional or a match, a nested instance, a Vec beside the text, a local handed back); the old compiler stops in the
+first two. A run traced in gdb (every `__olang_region_or` given storage whose header word is a region or null) finds
+no bad read after the fix where it found one per crash before.
+
+## 2026-12-14: a copy returned from a place a parameter's referent holds is built where the result goes, not in the referent's scope (O8f, gap 19; found by Votum)
+
+`fn factOf(l lt.L&, i I64) lt.F { return l.Fs[i] }` handed back a copy of an element (lowering's retCopies: a place read
+other than a local, by a function handing back no view, D9h), but the scope pass still judged the return as existing
+storage that must outlive the result scope, so each call's result landed by that obligation in the scope of what `l`
+refers to - every turn's copy (a Vec's buffer) kept to the program's end (12 KB a call; Votum's checker passed 11 GB).
+`retOne` now treats such a read as it does a choice lowering copies (`copiedPlace`, beside `copiedChoice`): the copy is
+what is handed back, no obligation is recorded, and the caller's call lands in its own block, let go with its turn.
+Checks' `retplace` (a struct with a Vec read through a parameter, as a temporary and a local, 100,000 calls under 8 MB;
+the old compiler stops out of memory), with `retplacelt` its types; built, -free late, -sanitize and the evaluator agree.
+
+## 2026-12-15: a view call's value stored through an element's write-back is copied (D9h; found by Votum after O8f)
+
+`ns[i].Name = name(t)`, where `name` hands back a view of what it is given (`return t.Text`, D9h: its callers copy),
+left the stored text naming `t`'s storage: check.writeBack holds a store's value in a held local (evaluation order:
+the value before the element is taken in place, E31b), the store takes that local's value as it is, and lowering's
+viewLocals judged the held local one that may hold views in place of the copy - nothing recorded the store. When `t`
+was let go at the end of its turn the element's text was storage given back; later texts were built over it (Votum's
+formula reader read every name as `)` or `e`). O8f's `copiedPlace` (2026-12-14) only exposed it: before, Votum's
+`tokAt` result was kept in the parser's scope by its obligation, so `t` outlived the stored view by accident.
+`typed.LocalUses.StoredAs` now marks a held local whose read a store takes as it is, and `viewCand` keeps such a local
+from holding views, so the view call copies where its result goes. Checks' `writebackview` (200 stores through
+`ns[i]`, the plain and the conditional-in-the-callee forms; the old compiler read 3 of 200 names back right, -sanitize
+and the evaluator stopped); built, -free late, -sanitize and the evaluator agree. Left open: the store's value a
+conditional of such calls (`ns[i].Name = name(t) if c else other(t)`) - the held local is no candidate now, but the
+scope pass builds the calls' copies in the held local's block (not fresh, so not built where its one use puts it).
+
+## 2026-12-15: a choice among view calls stored through an element's write-back is built where the store puts it (QCE; writebackcond)
+
+The gap the entry above left. `ns[i].Name = name(t) if c else other(t)` - each arm a call handing back a view (D9h) -
+still left the element's text naming storage given back: 36 of 200 names read back right, `-sanitize` and the evaluator
+stopped. The held local was no view candidate any more, so each call's result was copied - but the scope pass placed
+those copies in the held local's block. A held local owning storage is built where its one use puts it only when its
+value is fresh or a call giving an array value (`heldOwn`, scope.olang: `isFresh` or `arenaCall`); a conditional of
+calls that do not build (a view's copy is made by the caller) is neither, so the pass judged it like any other value,
+built in the block it is in - for the write-back, an arm of the `if` or a loop's turn, closed before the element is
+read again. `scope.arenaChoice` now counts a conditional or value match choosing among such calls, nested choices, new
+values and constants (one call at least) as `arenaCall` counts one call: the held value is kept for its use, and `val`'s
+conditional already gives each arm the choice's destination (`choiceDest`), so each copy is built in the element's
+place. No change to lowering or the free pass. Checks' `writebackcond` (freeing): two-call conditionals, a call beside
+a new or constant arm, a nested conditional, a value match, and the `r :~ v.RefMut(j); r.f = ...` form; built, `-free
+late`, `-sanitize` and the evaluator give `200 word199.`. Left open: `-memory -check` reports the store
+(`writebackview`'s too) as keeping what it lets go of until the Vec closes - the free pass reads a view call's value as
+storage it was given (`'name' returns storage it was given`), not as the copy lowering makes; safe, a freeing gap.
+
+
+## 2026-12-20: json Eq is symmetric and Hash agrees with it for objects with a repeated member name (found by Votum's blind spec)
+Eq compared an object by length and then looked each of the left's names up in the right, so `{"a":1,"a":1}` equalled
+`{"a":1,"b":1}` but not the other way round, and equal values could hash differently. An object now means its distinct
+names each with its last value - the member `At`, `Has` and `[]` already answer with - so Eq compares the distinct names
+(same count, each name's last value equal both ways) and Hash combines each distinct name once with its last value.
+What changes for users: `{"a":1,"a":2}` now equals `{"a":2}` (it did not before, by length), and `{"a":1,"a":1}` no
+longer equals `{"a":1,"b":1}`; objects without a repeated name behave as before. Parse still keeps every member (Keys,
+Values and Len are unchanged); only Eq and Hash read the last of a name. Test in std/json.olang; goldens updated.
+
+## 2026-12-21: the compiler's embeddable modules build for Windows again; make windows-compiler (B12f; found by Votum's release)
+
+Since the agent diagnostics change (b84012d) Votum's analyzer reaches `compiler/session.olang`, whose process helpers
+imported `sys/wait.h`, `signal.h` and `poll.h` unconditionally (fork, waitpid, kill, poll). `olang build -target
+x86_64-windows proof/proof.olang` in Votum failed with X17 "no C header", blocking its Windows release; nothing here
+built the compiler's modules for Windows, so nothing caught it. Those imports are now behind `if TargetOs != "windows"`,
+as std/os's are, and each helper has a Windows form: `Fork` gives -1 (no fork), so `ChildOutput` and `InChild` run their
+work in the process, as they already did where no child could be made; `Pipe` is `_pipe` in binary mode; `Reap` and
+`KillAndReap` are the runtime's `__olang_win_wait` and `__olang_win_kill`, as std/os's processes; `IgnoreBrokenPipes`
+does nothing (no SIGPIPE); `Readable` peeks at each pipe (`PeekNamedPipe`, a failure meaning its writer closed, poll's
+POLLHUP) every 10 ms until one has bytes or the timeout runs out, and counts a console or a file as readable at once.
+`Reader.Fill` reads through `io.Read`, whose count is msvcrt's 32-bit one there. The POSIX forms live in top-level
+`if TargetOs != "windows"` blocks: a constant `Fork` on Windows otherwise makes `if pid < 0` a decided condition
+(S8a). For the same reason the language server's worker (`forkWorker`) is POSIX-only; on Windows no worker is made.
+`make windows-compiler` compiles every module of compiler/ but the command line's own (WINDOWS_COMPILER_SKIP: the
+driver, the prompt, its line editor, cells, notebook, jupyter, profile, which have no Windows form) for Windows, and
+cross.yml runs it.
+
+
+## 2026-12-21: std/tls on macOS through Secure Transport, and `link "NAME.framework"` (B12g, X9; a release blocker)
+std/tls was OpenSSL's on every target but Windows, and macOS ships no OpenSSL headers, so no program importing std/tls
+or std/https built for aarch64-macos (Votum's front end among them). macOS's own TLS is Network.framework's, whose API
+is blocks and dispatch queues - no olang form (X18 refuses block types) - or Secure Transport's (Security.framework),
+deprecated by Apple since macOS 10.15 but present and plain C: a context, two I/O callbacks (X13 export fns over the
+socket), SSLHandshake/SSLRead/SSLWrite. Secure Transport was chosen; it speaks TLS 1.2 (no 1.3), which every server
+std/tls is for still accepts, and the minimum is set to 1.2. The checks are not left to it: the handshake stops when the
+server's certificate has come (kSSLSessionOptionBreakOnServerAuth) and std/tls checks it as Schannel's block does -
+SecTrust under the SSL policy for "host" (`SecPolicyCreateSSL(true, host)`: chain, dates, usage, the name), with "ca"'s
+certificates as the only anchors when it is named (`SecTrustSetAnchorCertificatesOnly`), the pin compared to the
+leaf's DER SHA-256 instead, nothing for DialToLearn; a handshake that finishes without that stop (no certificate came)
+fails. A stalled handshake ends with Handshake, as OpenSSL's does. `anchorsIn` and the base64/sha256/string.h imports
+moved to a block shared by Windows and macOS. Frameworks needed a link form: `link "Security.framework"` (a library's
+name ending in `.framework`) is passed to the link as one argument, `-Wl,-framework,Security`, and `interpret` loads
+`/System/Library/Frameworks/NAME.framework/NAME`; clang refuses an absolute path to a framework's `.tbd` that does not
+exist off the SDK, and lld does not re-root it, so a file path was no answer. Zig's SDK copy has no frameworks: the
+CI adds stubs naming the functions std/tls calls (`.github/macos/frameworks/`). std/tls and std/https leave
+MACOS_SKIP; their tests on the Mac start the test server under perl's alarm (macOS has no timeout(1)).
+
+## 2026-12-21: regression cases for two earlier fixes
+
+- `std/prelude/array.olang` (`test sortMerge`) merges two sorted runs at every depth down to the insertion fallback of the depth bound (PR 29); `std/os.olang` (`test RealPath`) holds every target to `/` in a real path (B12f, c3a948c94; only a Windows run exercises the conversion itself, and CI builds Windows without running it). Each was shown to fail with the fix reverted, except the Windows one, which cannot fail on Linux.
+
 - **http1: a place in the read buffer kept across a fill (2026-12-22, found on the Raspberry Pi).** The client's `line` and
   `head` remembered how far they had looked as a place in the buffer, and `fill` moves what is held to the front when more than
   half of it is taken. A chunked answer (Google Drive's) whose chunk size line came in a read of its own then ended the program

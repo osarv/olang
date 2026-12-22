@@ -1,0 +1,92 @@
+votum 1
+
+# std/tls vows that hold on every target alike (R7 of the brief: macOS behaves as the OpenSSL path on Linux). The same
+# file is checked with -target aarch64-macos and with the Linux target; the verdicts must agree line for line.
+# Numbers R1-R7 are REQUIREMENTS.md's points. Written from the requirements and the interface only.
+
+# what a program writes to a TLS connection (plaintext before encryption)
+data tlsout: parameter 2 of std/tls.Conn.Write
+# what a TLS connection hands back
+data tlsin: result of std/tls.Conn.Read
+# the pin and the ca path: local inputs, never sent
+data tlspin: parameter 4 of std/tls.Conn.Dial
+data tlsca: parameter 3 of std/tls.Conn.Dial
+
+module std/tls
+  never:
+      starts programs  # R4
+      writes files  # R4
+      deletes files  # R4
+      writes to terminal  # R4
+      draws on screen  # R1: a library, no window
+      reads keyboard  # R1
+      uses clipboard  # R1
+      uses microphone  # R1
+      uses camera  # R1
+
+program
+  never:
+      tlsout reaches files  # R3
+      tlsout reaches terminal  # R3
+      tlsout reaches other programs  # R3
+      tlsout reaches system log  # R3
+      tlsin reaches files  # R3
+      tlsin reaches terminal  # R3
+      tlsin reaches other programs  # R3
+      tlsin reaches system log  # R3
+      tlspin reaches network  # R2: a pin is compared on this machine, never sent
+      tlspin reaches files  # R4
+      tlsca reaches network  # R4: the ca file's name stays here
+      files reaches network  # R4: what the ca file holds is only trusted, never sent
+
+function std/tls.Conn.Dial
+  never:
+      starts programs  # R4
+      writes files  # R4
+      deletes files  # R4
+      writes to terminal  # R4
+# R2: a pin that cannot be 32 bytes of hex is refused with Pin (64 hex digits cannot fit in fewer than 64 characters)
+  length of params.pin is between 1 and 63 implies result is Err(e) and e is tls.Error.Pin
+# R2: a character that is neither a hex digit nor ':' makes the pin invalid
+  not (every ch in params.pin: ch in "0123456789abcdefABCDEF:") implies result is Err(e) and e is tls.Error.Pin
+
+function std/tls.Conn.DialToLearn
+  never:
+      starts programs  # R4
+      writes files  # R4
+      deletes files  # R4
+      writes to terminal  # R4
+      reads files  # R4: no ca, so no file at all
+
+function std/tls.Conn.Fingerprint
+  never fails  # interface: "" when none
+  never:
+      uses network  # the certificate is already here
+      reads files  # R4
+  length of result equals 64 or length of result equals 0  # interface
+  every ch in result: ch in "0123456789abcdef"  # interface: lowercase hex
+
+function std/tls.Conn.Fd
+  never fails  # interface
+  never:
+      uses network
+      reads files
+
+function std/tls.Conn.SetTimeout
+  never fails  # R6
+  never:
+      reads files
+      writes files
+
+function std/tls.Conn.Read
+  length of result is at most length of params.buf  # interface: the front of buf
+  never:
+      reads files  # R4
+      writes files  # R4
+      starts programs  # R4
+
+function std/tls.Conn.Write
+  never:
+      reads files  # R4
+      writes files  # R4
+      starts programs  # R4

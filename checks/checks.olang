@@ -755,6 +755,25 @@ fn freeing(r mut report&) ? Failed {
     # built, -free late, -sanitize and the evaluator agree)
     try late(r, dir, "paramgrown", "200", "0 65122\n")
     try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=200 paramgrown.olang > out.txt 2>&1") == 0 and outOf(dir) == "0 65122\n", "paramgrown interpreted", dir)
+    # (retplace: a function handing back a copy of a place it reads through its parameter, `return l.Fs[i]`, builds the
+    # copy where the result goes - its callers' temporaries and locals of it let go with their turns, 100 MB at 100,000
+    # calls where each was kept in the parameter referent's scope; built under 8 MB, -free late, -sanitize and the
+    # evaluator agree)
+    try r.expect(sh(dir, "\"$OLANG\" build retplace.olang > out.txt 2>&1") == 0, "retplace builds", dir)
+    try r.expect(sh(dir, "(ulimit -v 8192 && ./build/retplace) > out.txt 2>&1") == 0 and outOf(dir) == "10000 100000000\n", "retplace under 8 MB", dir)
+    try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=200 retplace.olang > out.txt 2>&1") == 0 and outOf(dir) == "20 200000\n", "retplace interpreted", dir)
+    try late(r, dir, "retplace", "200", "20 200000\n")
+    # (writebackview: `ns[i].Name = name(t)`, a call handing back a view of t stored into an element's field through
+    # the held local the write-back makes - copied, never kept naming t's text let go with its turn; built, -free late,
+    # -sanitize and the evaluator agree, where the old compiler read 3 of 200 names back right and -sanitize stopped)
+    try late(r, dir, "writebackview", "200", "200 word199\n")
+    try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=200 writebackview.olang > out.txt 2>&1") == 0 and outOf(dir) == "200 word199\n", "writebackview interpreted", dir)
+    # (writebackcond: the store's value a choice among such calls, `ns[i].Name = name(t) if c else other(u)` - nested
+    # conditionals, a value match, a constant or new arm, the RefMut form - each call's copy built where the store puts
+    # it, never in the held local's block let go with the turn; the old compiler read 36 of 200 back right and -sanitize
+    # and the evaluator stopped)
+    try late(r, dir, "writebackcond", "200", "200 word199.\n")
+    try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=200 writebackcond.olang > out.txt 2>&1") == 0 and outOf(dir) == "200 word199.\n", "writebackcond interpreted", dir)
     # (owncalls: an owner's value lent writably to a method building into it, through a view of two globals' values -
     # View.lines and Store.ids decided sole, their calls building in the value's region (RegionKind 4), `Truncate` in none; built,
     # under 8 MB, -free late, -sanitize and the evaluator agree)

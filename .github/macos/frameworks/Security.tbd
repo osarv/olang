@@ -1,0 +1,8 @@
+--- !tapi-tbd
+tbd-version:     4
+targets:         [ arm64-macos ]
+install-name:    '/System/Library/Frameworks/Security.framework/Versions/A/Security'
+exports:
+  - targets:         [ arm64-macos ]
+    symbols:         [ _SSLClose, _SSLCopyPeerTrust, _SSLCreateContext, _SSLHandshake, _SSLRead, _SSLSetConnection, _SSLSetIOFuncs, _SSLSetPeerDomainName, _SSLSetProtocolVersionMin, _SSLSetSessionOption, _SSLWrite, _SecCertificateCopyData, _SecCertificateCreateWithData, _SecPolicyCreateSSL, _SecTrustEvaluateWithError, _SecTrustGetCertificateAtIndex, _SecTrustGetCertificateCount, _SecTrustSetAnchorCertificates, _SecTrustSetAnchorCertificatesOnly, _SecTrustSetPolicies ]
+...

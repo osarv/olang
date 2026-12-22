@@ -129,7 +129,7 @@ type Program struct() {
     Units Vec<Unit>
     Runtime String& = ""
     Dyncall String& = ""
-    Links Vec<String&>      # what its modules' "link" declarations name (X9): "-lNAME", or a file's path
+    Links Vec<String&>      # what its modules' "link" declarations name (X9): "-lNAME", a framework's "-Wl,-framework,NAME", or a file's path
     Exports Vec<String&>    # a library's (X14): the C entries its export fns have, the only symbols it shows
     Header String& = ""      # and its C header's text
     FuzzCorpus String& = ""  # B19: where the fuzzed test's failing inputs are saved

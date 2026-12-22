@@ -24,8 +24,16 @@ mkdir -p macsdk/usr/lib
 mv zig-x86_64-linux-0.14.1/lib/libc/include/any-macos-any macsdk/usr/include
 cp zig-x86_64-linux-0.14.1/lib/libc/darwin/libSystem.tbd macsdk/usr/lib/
 echo '{"Version":"15.1","CanonicalName":"macosx15.1","DefaultDeploymentTarget":"15.1","MaximumDeploymentTarget":"15.1.99"}' > macsdk/SDKSettings.json
+for f in CoreFoundation Security; do
+    mkdir -p macsdk/System/Library/Frameworks/$f.framework
+    cp olang/.github/macos/frameworks/$f.tbd macsdk/System/Library/Frameworks/$f.framework/
+done
 export OLANG_SYSROOT=$PWD/macsdk
 ```
+
+Zig's copy holds no frameworks. The two a program importing std/tls links, Security and CoreFoundation, are given
+as stubs naming just the functions std/tls calls (`.github/macos/frameworks/`, Apple's text-based stub format); a
+framework of the program's own needs its stub there too. Xcode's SDK has them all.
 
 ## Programs
 
@@ -71,12 +79,16 @@ The runtime is the aarch64 one with its macOS part (`std/runtime/macos.ll`, `com
   program in naps doubling from 50 microseconds, as on Windows (no pidfd there).
 - std/net: BSD's socket numbers and `sockaddr` layout (a length byte before the family); sockets are made close-on-exec
   and with SO_NOSIGPIPE, which Linux gets from flags macOS has not.
-- Not yet: std/tls (it is OpenSSL's on Linux, and macOS ships none - Apple's TLS is Network.framework's), std/ffi (no
+- std/tls (and std/https over it): Secure Transport, the system's own TLS in Security.framework, with the same API
+  and checks as on Linux and Windows - the chain to a root the system trusts (or to the "ca" file's certificates
+  alone) and the host's name are checked by SecTrust under the SSL policy, TLS 1.2 or later; pinning and
+  DialToLearn as everywhere. It links Security.framework and CoreFoundation (`link "Security.framework"`, X9).
+- Not yet: std/ffi (no
   libffi in the SDK: the dynamic call finds nothing, as on Windows), `-library`, `profile`, the race detector.
 
 ## Testing
 
-`make macos-build` builds the tests `make cross` runs (but std/ffi and std/tls) for macOS into `build/macos/FILE/`, one directory a
+`make macos-build` builds the tests `make cross` runs (but std/ffi) for macOS into `build/macos/FILE/`, one directory a
 file, without running them: each is a test binary ending with 0 (every test passed), 1 (one failed) or 3. CI
 (`.github/workflows/macos.yml`) does that on Linux, builds the compiler itself for macOS too, and on GitHub's macOS
 runner (Apple silicon) runs every binary and has the Mac compiler build and run a program. It runs when started by

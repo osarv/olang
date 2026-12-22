@@ -1,0 +1,41 @@
+# check: run
+# O8f, D9h (retviewloop): a local given a constructor's instance a function hands back as a view of its argument, in a
+# loop left early - at a return of the local, at a break - its value read after the loop
+import "std/os"
+
+type N struct(textIn String, atIn I64) {
+    text String = textIn
+    at I64 = atIn
+}
+
+fn N.Wrap(t String&) N { return N(t, 1) }
+
+fn After(held N&, t String&) N { return N(t, held.at + 1) }
+
+fn N.UntilLong(ws Vec<String>&) N {
+    n N = N("", 0)
+    for w in ws {
+        n = N.Wrap(w)
+        if n.text.Len() > 5: return n
+    }
+    return n
+}
+
+fn untilB(ws Vec<String>&) String {
+    n N = N("", 0)
+    for w in ws {
+        n = After(n, w)
+        if n.text == "b0": break
+    }
+    return n.text + $n.at
+}
+
+fn main() {
+    ws := Vec<String>()
+    for i in range 8: ws.Push($"word" + $i + $i)
+    if N.UntilLong(ws).text != "word00": os.Exit(1)
+    # (texts the program reads, so nothing decides the loop while compiling)
+    abc := Vec<String>()
+    for x in ["a", "b", "c"]: abc.Push(x + $"" + $(os.Args().Len() - 1))
+    if untilB(abc) != "b02": os.Exit(2)
+}

@@ -1884,6 +1884,9 @@
 | ok - Reader.All: gives everything left, and the empty text at the end
 | ok - Reader.Available: gives what a read brought, keeps a split character whole, and mixes with Line
 | ok - Reader: reports a read that fails
+=== test std/jni.olang
+| status 0
+| ok - a range below 0 is refused before Java is asked, and nothing copied reads as empty
 === test std/jpeg.olang
 | status 0
 === test std/json.olang
@@ -1898,6 +1901,7 @@
 | ok - what Encode writes, Parse reads back as an equal value
 | ok - objects keep their order, answer with the last of a repeated name, and index big ones
 | ok - two values are equal when they hold equal parts, objects in any order
+| ok - repeated member names count once, with the last value, in Eq and Hash
 | ok - values built in code
 | ok - a tree lives where its caller puts it, and no longer needs the text
 | ok - the fixture file
@@ -1987,6 +1991,10 @@
 | ok - io.Reader reads a File, taken by reference
 | ok - io.Lines follows a file another descriptor is still writing
 | ok - Stat gives the kind, the size, and the modification time to the nanosecond
+| ok - Stat gives the permission bits, the owner and the group, as the system's stat program prints them
+| ok - Stat follows a symbolic link and Lstat does not
+| ok - Stat shows a change of owner and group where this user may make one
+| ok - Stat on Windows says what it does not know
 | ok - MkDir and MkDirAll make directories
 | ok - ReadDir, Rename and Remove
 | ok - Link gives a file a second name, and fails where the name is taken
@@ -3482,6 +3490,12 @@
 | 39
 | 9
 === run renderoperandhere.olang
+| status 0
+=== run retviewexit.olang
+| status 0
+=== run retviewloop.olang
+| status 0
+=== run retviewshapes.olang
 | status 0
 === run runonstackdebug.olang
 | status 0
