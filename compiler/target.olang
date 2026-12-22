@@ -503,6 +503,9 @@ fn (t mut Target&) FromProbe(out String&) ? Probe {
     t.Attrs ~ ($"\"target-cpu\"=\"" + $t.Cpu + "\" \"target-features\"=\"" + $features + "\"" + $tuneAttr + $vsAttr +
         " \"prefer-vector-width\"=\"" + $width + "\"")
     if t.Arch == "aarch64": t.Attrs ~ $t.Attrs + BranchProtection
+    # B12f: each function's unwind table (.pdata, .xdata) - Windows walks a thread's stack by them and nothing else, for a
+    # crash dump, a debugger or a handler, and nounwind alone leaves them out
+    if t.Os == "windows": t.Attrs ~ $t.Attrs + " uwtable"
 }
 
 # what LLVM's linker (19 on) writes on every AArch64 function it moves from one module into another - a ThinLTO

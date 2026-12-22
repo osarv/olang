@@ -1688,6 +1688,8 @@
 | status 0
 | ok - a console program started from a program with no console runs and its output comes back
 | ok - the Windows runtime starts a console program from a GUI program with CREATE_NO_WINDOW
+=== test tests/winunwind.olang
+| status 0
 === test tests/worker.olang
 | status 0
 | ok - Classify accepts values inside the range

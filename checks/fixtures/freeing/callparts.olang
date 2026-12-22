@@ -1,0 +1,42 @@
+import "std/io"
+
+# a part read of what a call gives, the call given storage that outlives the turn: the call's result - a copy of an
+# element, `find` returning through a read-only reference - is a temporary of the statement (O18c), never kept where the
+# argument lives, one a call. Read whole, through a method, by a return, by a walk, by a local, on one side of a
+# conditional - flat under 8 MB at 200,000 turns
+N I64 = 200000
+
+type member struct(id String) {
+    id
+    Names Vec<String>
+}
+
+type team struct() {
+    Ms Vec<member>
+}
+
+fn find(ms Vec<member>&, id String&) member& {
+    for m in ms {
+        if m.id == id: return m
+    }
+    unreachable
+}
+
+fn (t team&) List() Vec<String> { return find(t.Ms, "x").Names }
+fn (t team&) View() Vec<String>& { return find(t.Ms, "x").Names }
+
+fn main() {
+    t := team()
+    m := member("x")
+    for i in range 5: m.Names.Push("a name padded out a little " + $i)
+    t.Ms.Push(m)
+    n := 0
+    for i in range N {
+        n += t.List().Len() + t.View().Len() + find(t.Ms, "x").Names.Len()
+        names :~ find(t.Ms, "x").Names
+        for s in names: n += s.Len()
+        for s in find(t.Ms, "x").Names: n += s.Len()
+        n += (find(t.Ms, "x").Names if i % 2 == 0 else t.Ms[0].Names).Len()
+    }
+    io.PutLn($n)!
+}

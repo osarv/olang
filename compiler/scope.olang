@@ -504,6 +504,9 @@ type Scoper struct(P mut generic.Program&, Bodies Vec<mut typed.Body&>) {
     retWhole Bool = false                  # ... and whether the local moved there is returned only whole, by value
     landOK Bool = false
     landing Bool = false
+    # an argument whose callee may keep something in what it names is judged: a call in it lands where its obligations
+    # say, though its result is its own (ownResult)
+    argKept Bool = false
     # QCE: where the comprehensions being judged are built, innermost last - an element owning
     # storage (an array of a run-time length, a value with such parts) is built where its array is
     collectAt Vec<Term>
@@ -5054,12 +5057,34 @@ fn (s mut Scoper&) forcedBy(rels Vec<rel>&, rv I64) Bool {
     return false
 }
 
+# whether the value judged is stored into a place that is no whole local - a field, an element, what a reference names:
+# it is kept as long as that place is
+fn (s Scoper&) placeTarget() Bool { return s.targets.Len() > 0 and wholeLocal(s.targets[s.targets.Len() - 1]) < 0 }
+
+# whether a call's result is a temporary of its own (O18a): a value, or a read-only reference to one, that refers to
+# nothing beside its own parts, made by a callee that may build it in its result scope - and no obligation needs that
+# scope elsewhere. Landed where an argument lives, as a view into the argument is, it would be kept until that scope
+# closes, one each turn ("find(ms).Names.Len()" in a loop, ms the caller's)
+fn (s mut Scoper&) ownResult(c typed.Call&, callee I64, rv I64) Bool {
+    t :~ s.P.T
+    ty := t.Result(s.calleeType(c))
+    if s.isRef(ty) {
+        if (t.PermOf(ty) & types.Writable) != 0: return false
+        ty = t.Referent(ty)
+    }
+    return s.sumBuilds(callee, rv) and not s.forced(callee, rv) and not t.RefsBeyondParts(ty)
+}
+
 # where a call's result scope lands by its obligations (O18c): the shortest of the scopes they require it be outlived
 # by, through the call's bindings - None where there is none, where two are not ordered here, or where one is the
 # program's, a derived one or not known here
 fn (s mut Scoper&) landByObligations(c typed.Call&, rv I64, beta Array<Term>&) Term {
     callee := s.bodyOf(c.Target)
     if not s.valueCall(c) and (callee < 0 or not s.summed(callee)): return Term.None
+    if callee >= 0 and not s.argKept and not s.placeTarget() and s.ownResult(c, callee, rv) {
+        # (read for the reference a return hands back, "return find(ms).Names": where that goes)
+        return Term.Var(s.resultVar) if s.inRet and s.resultVar >= 0 and s.isRef(s.P.T.Result(s.B!.Ty)) else Term.None
+    }
     best := Term.None
     for r in s.callRels(c) {
         if r.Lo != Term.Var(rv) or r.Hi == Term.Var(rv): continue
@@ -11632,7 +11657,10 @@ fn (s mut Scoper&) bindArgs(sp source.Span, c typed.Call&, fty types.TypeId, ps 
         vals[i] = Val.plain()
         a :~ c.Args[i]
         if owner[i] < 0: continue
+        wasKept := s.argKept
+        s.argKept = wasKept or s.calleeKeepsArg(c, i)
         v := s.argVal(c, i, fty, owner, beta, ev, dest, landed, j)
+        s.argKept = wasKept
         vals[i] = v
         if v.K != ValKind.Existing: continue
         # an argument whose scope is one of several (O12): read through, never built into

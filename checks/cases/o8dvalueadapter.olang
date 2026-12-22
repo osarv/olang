@@ -1,0 +1,33 @@
+# check: build
+# flags: -memory
+# also: memory: 1 place lets go of storage in code that runs again - 0 free it at once, 1 keeps it
+# O8d condition 3: an instance whose type has Call (E31), held as a function value by a global a task calls through
+type Log struct() {
+    last String = ""
+}
+type Rd struct(l Log&) {
+    l
+}
+fn (r Rd&) Call() I64 { return r.l.last.Len() }
+
+Quit mut I64 = 0
+Current mut Log = Log()
+Reader Rd = Rd(Current)
+Hook mut fn?&() I64 = null
+fn tick() I64 {
+    n := 0
+    for Quit.AtomicLoad() == 0: n += Hook!()
+    return n
+}
+
+fn main() {
+    l := Log()
+    t := 0
+    Hook = Reader
+    join {
+        spawn t = tick()
+        for i in range 100: l.last = $i + " padded out to some length"
+        Quit.AtomicStore(1)
+    }
+    assert l.last.Len() > 0 and t >= 0
+}

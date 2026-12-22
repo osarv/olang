@@ -1,0 +1,22 @@
+# check: build
+# flags: -memory
+# also: memory: 2 places let go of storage in code that runs again - 1 frees it at once, 1 keeps it
+# O8d condition 6: a generic function with its types given is a value of the type it has with them
+type Log struct() {
+    last Vec<String>
+}
+G mut Log = Log()
+fn swap() { G.last = Vec<String>["another text, long enough to be stored " + $G.last.Len()] }
+fn gen<T>(x T) { swap() }
+Hook mut fn&(x I64) = gen<I64>
+fn main() {
+    n := 0
+    for i in range 1000 {
+        G.last = Vec<String>["the text viewed, long enough to be stored " + $i]
+        for v in G.last {
+            Hook(3)
+            if v.StartsWith("the text viewed"): n++
+        }
+    }
+    assert n == 1000
+}

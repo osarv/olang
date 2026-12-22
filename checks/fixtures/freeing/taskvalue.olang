@@ -1,0 +1,42 @@
+# O8d condition 3: a task that calls through a function value a global holds runs one of the functions of that type the
+# program makes values of, and lets go of what those do - so a Vec local and a text field given a new value each turn
+# free what they let go of beside it (before, such a task stopped every early freeing in the program: 600 MB kept over
+# 200,000 turns)
+N I64 = 200000
+
+type Doc struct(text String) {
+    text
+}
+
+Quit mut I64 = 0
+Hook mut fn?&(n I64) I64 = null
+
+fn watch() I64 {
+    n := 0
+    for Quit.AtomicLoad() == 0: n = Hook!(n)
+    return n
+}
+
+fn mk(k I64) Vec<I64> {
+    v := Vec<I64>()
+    for i in range 100: v.Push(i + k)
+    return v
+}
+
+fn main() {
+    Hook = fn(n I64) I64 { return n + 1 }
+    v := Vec<I64>()
+    d := Doc("")
+    t, seen := 0, 0
+    join {
+        spawn seen = watch()
+        for i in range N {
+            v = mk(i)
+            d.text = "turn " + $i + " of a text long enough to be stored where its document lives"
+            t += v[99] - i
+        }
+        Quit.AtomicStore(1)
+    }
+    assert t == N * 99 and d.text.Len() > 50 and seen >= 0
+    Println($t)
+}

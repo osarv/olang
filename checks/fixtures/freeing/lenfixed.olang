@@ -1,0 +1,25 @@
+# T7c: an array of a known length laid out in a struct (D14b) gives its length without being read - the struct reached
+# by a reference, a global, an element: each took two copies of the array a call (38 MB beside its own 19 MB)
+N I64 = 1000
+
+type Rec struct() {
+    audio Array<F32> = Array<F32>(4800000)
+    n I64 = 0
+}
+
+R mut Rec = Rec()
+
+fn (s mut Rec&) Add(x F32) Bool {
+    if s.n >= s.audio.Len(): return false
+    s.audio[s.n] = x
+    s.n++
+    return s.n == s.audio.Len()
+}
+
+fn main() {
+    full := 0
+    for i in range N {
+        if R.Add(F32(i)): full++
+    }
+    Println($full + " " + $R.n + " " + $R.audio.Len())
+}

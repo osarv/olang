@@ -1,0 +1,35 @@
+# check: build
+# flags: -memory
+# also: memory: 2 places let go of storage in code that runs again - 1 frees it at once, 1 keeps it
+# also: note: C may call byKey from a thread of its own, and a global its code reaches may reach it
+# O8d condition 3: an export fn C may call from a thread of its own, calling through a function value a global holds: it
+# is one of the functions of its type, which reads a Log's 'last' - that keeps, and a Doc's 'text' still frees
+type Item struct(key I32, tag U8) {
+    key
+    tag
+}
+
+extern fn qsort(base mut Array<Item>&, n I64, size I64, cmp fn&(a Item&, b Item&) I32)
+
+type Log struct() {
+    last String = ""
+}
+type Doc struct() {
+    text String = ""
+}
+
+Current mut Log = Log()
+Hook mut fn&() I64 = fn() I64 { return Current.last.Len() }
+
+export fn byKey(a Item&, b Item&) I32 { return a.key - b.key + I32(Hook() * 0) }
+
+fn main() {
+    xs := Array<Item>[Item(5, 'e'), Item(2, 'b'), Item(9, 'i'), Item(1, 'a')]
+    qsort(xs, xs.Len(), 8, byKey)
+    l, d := Log(), Doc()
+    for i in range 4 {
+        l.last = $xs[i].key
+        d.text = l.last + "!"
+    }
+    assert d.text == "9!"
+}

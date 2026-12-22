@@ -738,6 +738,18 @@ fn freeing(r mut report&) ? Failed {
     try r.expect(sh(dir, "\"$OLANG\" build -memory -check cthread.olang > out.txt 2>&1") == 0 and outOf(dir).Contains(", 0 keep it"), "cthread frees at once", dir)
     try r.expect(sh(dir, "(ulimit -v 65536 && ./build/cthread) > out.txt 2>&1") == 0 and outOf(dir) == "20019700000 3 11\n", "cthread under 64 MB", dir)
     try late(r, dir, "cthread", "300", "74550 3 8\n")
+    # (cthreadend: 8000 threads of C's, each building and freeing in here, end with nothing left behind them)
+    try r.expect(sh(dir, "\"$OLANG\" build cthreadend.olang > out.txt 2>&1") == 0, "cthreadend builds", dir)
+    try r.expect(sh(dir, "(ulimit -v 98304 && ./build/cthreadend) > out.txt 2>&1") == 0 and outOf(dir) == "8000\n", "cthreadend under 96 MB", dir)
+    try late(r, dir, "cthreadend", "50", "50\n")
+    # (lenfixed: an array of a known length laid out in a struct gives its length without being copied)
+    try r.expect(sh(dir, "\"$OLANG\" build lenfixed.olang > out.txt 2>&1") == 0, "lenfixed builds", dir)
+    try r.expect(sh(dir, "(ulimit -v 40000 && ./build/lenfixed) > out.txt 2>&1") == 0 and outOf(dir) == "0 1000 4800000\n", "lenfixed under 40 MB", dir)
+    # (taskvalue: a task calling through a function value a global holds is one of the functions of its type - a Vec local
+    # and a text field given new values each turn free at once, 438 MB where it stopped every early freeing)
+    try r.expect(sh(dir, "\"$OLANG\" build -memory -check taskvalue.olang > out.txt 2>&1") == 0 and outOf(dir).Contains(", 0 keep it"), "taskvalue frees at once", dir)
+    try r.expect(sh(dir, "(ulimit -v 65536 && ./build/taskvalue) > out.txt 2>&1") == 0 and outOf(dir) == "19800000\n", "taskvalue under 64 MB", dir)
+    try late(r, dir, "taskvalue", "300", "29700\n")
     # (walkcall: a global given a constructor's new value each turn, a call's new Vec its argument, and a for-in over a
     # call's new Vec - flat, where every turn's Vec was kept in the program's scope)
     try r.expect(sh(dir, "\"$OLANG\" build -memory -check walkcall.olang > out.txt 2>&1") == 0 and outOf(dir).Contains(", 0 keep it"), "walkcall frees at once", dir)
@@ -765,6 +777,13 @@ fn freeing(r mut report&) ? Failed {
     try r.expect(sh(dir, "(ulimit -v 8192 && ./build/retplace) > out.txt 2>&1") == 0 and outOf(dir) == "10000 100000000\n", "retplace under 8 MB", dir)
     try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=200 retplace.olang > out.txt 2>&1") == 0 and outOf(dir) == "20 200000\n", "retplace interpreted", dir)
     try late(r, dir, "retplace", "200", "20 200000\n")
+    # (callparts: a part read of what a call gives, `find(t.Ms, "x").Names`, t the caller's - the result is a temporary of
+    # its statement, 1 kB a call where each was kept where the argument lives; built under 8 MB, -free late, -sanitize and
+    # the evaluator agree)
+    try r.expect(sh(dir, "\"$OLANG\" build callparts.olang > out.txt 2>&1") == 0, "callparts builds", dir)
+    try r.expect(sh(dir, "(ulimit -v 8192 && ./build/callparts) > out.txt 2>&1") == 0 and outOf(dir) == "60000000\n", "callparts under 8 MB", dir)
+    try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=200 callparts.olang > out.txt 2>&1") == 0 and outOf(dir) == "60000\n", "callparts interpreted", dir)
+    try late(r, dir, "callparts", "200", "60000\n")
     # (writebackview: `ns[i].Name = name(t)`, a call handing back a view of t stored into an element's field through
     # the held local the write-back makes - copied, never kept naming t's text let go with its turn; built, -free late,
     # -sanitize and the evaluator agree, where the old compiler read 3 of 200 names back right and -sanitize stopped)

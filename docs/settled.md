@@ -950,7 +950,8 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   returned only whole, its slot stays in the frame (RetFrame) and its growth goes to the result scope. A constructor field given a conditional or a match is the
   instance's slot (C2d, E28). **A call's writable reference result lands in a parameter's derived scope** where its
   obligations say (O18c, oann's learnerarg, 2026-11-15), a field so landed in going back where its callers cannot show
-  what that asks. **A getter's writable reference to a global** is the program's scope wherever the call stands: a callee
+  what that asks. **A call read a part of on the spot** (`f(x).Efforts`) is a temporary of its statement where nothing
+  keeps its own result, not landed where an argument lives (`scope.ownResult`, 2026-12-22, mine). **A getter's writable reference to a global** is the program's scope wherever the call stands: a callee
   whose summary holds its result scope exactly to the program's (and builds nothing there) binds it so (O10c, oann's
   device.Dev, 2026-11-18), the call asking nothing of its caller.
 - **A kept local is built where it is kept (O28, O17, D9i; item 17, the user's decision 2026-11-03: "creating it at
@@ -1065,7 +1066,7 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   it").** Storage a place lets go of while it was its only holder may be reclaimed then rather than at the scope's
   close - the compiler's optimization, unobservable but in memory, never running a destructor early (O15). `own`,
   `take`, loans and borrowed copies are removed. Early freeing keeps wherever a fact is missing (function values,
-  externs, tasks, destructors - a function value only where nothing of it is followed or promised, fnvalues round 10);
+  externs, tasks, destructors - a function value not followed is any function of its type the program makes values of, O8d1);
   `-memory` (B18) lists what keeps and why. **In every module (W2, wholeprog 2.1,
   2026-11-08):** the decisions are the whole program's, and each module's code reads its places' as link-time constants
   (weak `false` where read, `true` defined by the root's decisions object, folded by LTO), so objects stay the same in
@@ -1082,8 +1083,7 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   important that we do actually free when we can, and I want this to be provably the case"; no free or destroy
   keyword; docs/freeing.md):** where O8d's conditions hold, a let-go IS reclaimed - an assignment of a local, field,
   global or element, a removal, a `Put` or `SetAt` replacing, a turn left, a destructor value ended; a place keeps only
-  for a condition (not made for it, kept elsewhere, a view in use, a task or C calling back, a destructor to run) or a
-  function value nothing of which is followed and not `pure`. **A writable reference handed to a call (2026-11-29, mine):** an owner whose value a call changes in place
+  for a condition (not made for it, kept elsewhere, a view in use, a task or C calling back, a destructor to run). **A writable reference handed to a call (2026-11-29, mine):** an owner whose value a call changes in place
   (`a.Store.NewId()`, `v.lines.Push(x)`) stays sole where the callee's summary (free.parSumOf, a fixed point over
   the calls passing the reference on, a cycle pessimistic) shows that what it stores through the reference is only new
   storage built in that parameter's scope or the referent's own; the call's scope variable is then passed the owner
@@ -1097,8 +1097,9 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   local, or a task of that join reads or stores into a global that may reach the place (by type: the global's own
   place, the containers its value holds by value or through a reference, the places holding by value a type a
   reference in it names; a non-`mut` global whose initializer reaches no other global reaches nothing where its
-  references are read-only - 2026-11-24, mine); a lambda task, one calling through a function value or an `any`, and C given a
-  function value keep everything, as all tasks did. **A joined task's results handed to the spawner at the wait (the
+  references are read-only - 2026-11-24, mine); a task calling through an `any` or a C function pointer, and C given a
+  function value, keep everything, as all tasks did; one calling through a function value, or that is one, runs any
+  function of its type the program makes values of (O8d1, `free.made`/`fits`, 2026-12-22, mine). **A joined task's results handed to the spawner at the wait (the
   user's call, 2026-11-23, option (c) of docs/freeing.md 2.4's question 1):** the regions a task makes in a stand-in go
   with it as the wait folds it back (runtime.ll's kids_move; a part's too, folded at its root's close), and a region
   released on another thread than its maker's gives its storage back to that thread's **home** - a lock-free list per
@@ -1375,7 +1376,8 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
 - **Memory model (P8-P8c):** three happens-before edges (globals, spawn, join); a data race is undefined.
 - **Atomics are methods on integer places (P9, E10c, the user: "I don't like built-ins very much"):** `AtomicLoad`,
   `AtomicStore`, `AtomicAdd`, `AtomicSwap`, `AtomicCompareSwap`, sequentially consistent.
-- **Runtime:** 1:1 threads, cached (at most 64 idle); no fixed pool and no M:N (P1e/P1f). Cancellation and timeout are
+- **Runtime:** 1:1 threads, cached (at most 64 idle); no fixed pool and no M:N (P1e/P1f). A thread of C's or Java's
+  gives back what it kept here as it ends (P2a, a `pthread_key`'s destructor, `__olang_thread_ended`; 2026-12-22, mine). Cancellation and timeout are
   `std/cancel` (the user's call: "both"); channels are `std/chan`, ready as made (`chan.Init` removed 2026-11-15, the AI
   study: a channel made without it hung). A wait given a token (`RecvUntil`, `SendUntil`, `Process.WaitUntil`) blocks
   until what it waits for, `Cancel()` or the deadline - never woken on a timer (2026-11-23: cancel's waiters, woken by

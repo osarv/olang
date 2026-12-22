@@ -8633,6 +8633,16 @@ fn (ln mut lowering&) primExpr(op typed.PrimOp, chk typed.Check, args Array<type
     # (a Len reads its value where it stands, dead once it is taken - `v[i].name.Len()`: a view call's value read so,
     # its window the whole statement's, free's exprOf)
     if op == typed.PrimOp.Len and args.Len() == 1: ln.readHere(args[0])
+    # T7c: a place's array of a known length has it without being read - its value would be the whole array, copied
+    if op == typed.PrimOp.Len and ln.arrayOf(args[0].Type()) != types.UnknownT and ln.fixedLen(ln.arrayOf(args[0].Type())) >= 0 {
+        match args[0] {
+            case typed.Expr.Read(_, at, p, _) if not t.IsRef(t.Repr(at)) {
+                ln.place(p)
+                return mir.Operand.None if ln.dead else ln.constI64(ln.fixedLen(ln.arrayOf(at)))
+            }
+            case _ { }
+        }
+    }
     if op == typed.PrimOp.AnyMake: return ln.anyMake(args, ty, sp)
     # O8d: the array a sole place let go of, released as it was replaced - nothing left to retire
     if op == typed.PrimOp.Retire and ln.freeing and not ln.retiring: return ln.retire(chk, args, ty, sp)
