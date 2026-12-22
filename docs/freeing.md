@@ -1572,3 +1572,12 @@ is no slot (building every copy's text in slots would lift it, at a slot allocat
   of its 1056 places at once (master's compiler on the same source: 560 of 1022 - 34 more owner text locals counted, 25
   of them keeping, now named); warm peak 2608 MB both (child maximum resident set, second run); fix.olang:181's turn
   row gone (explain.olang:821, fix.olang:334 and lower.olang:393 remain, waste).
+- 2026-12-22 (wt-taskmem): **a task calling through a function value** no longer keeps every place. A value not followed is
+  one of the functions of its type the program makes values of (`free.made`, noted at each `Expr.Fn` the walk meets;
+  `fits` is T22 without permissions, errors and promises, so it only ever admits more), so a call through it lets go of
+  what those do (`goBound`), a task calling through it runs those (`valueBodies` in `taskBodies` and `reached`), and a
+  global holding one reaches what they captured (`globFn`). Still keeping everything: a task calling through an `any` or
+  a C function pointer. The app that found it (its memory test, 1,000 turns): dictating 337 to 67 MB, typing 86 to 20,
+  silence 167 to 77. checks' o8dvalue* cases, freeing's taskvalue. And **a part read out of a call's own result**
+  (`return Find(a.Ms, x).Efforts`): the call landed where its argument lives, about 1 kB a call for ever; now a
+  temporary (`scope.ownResult`). freeing's callparts.

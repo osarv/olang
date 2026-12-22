@@ -1,0 +1,34 @@
+# check: build
+# flags: -memory
+# also: memory: 1 place lets go of storage in code that runs again - 0 free it at once, 1 keeps it
+# O8d condition 3: a task that is a function value itself, one of the functions of its type giving a Log's 'last' a
+# value: it keeps
+type Log struct() {
+    last String = ""
+}
+type Box struct() {
+    f fn?&() I64 = null
+    g fn?&(l Log&) I64 = null
+}
+Quit mut I64 = 0
+Current mut Log = Log()
+Hook mut Box = Box()
+fn go(f fn&() I64) I64 {
+    t := 0
+    join { spawn t = f() }
+    return t
+}
+fn main() {
+    l := Log()
+    t := 0
+    l.last = $go(fn() I64 {
+        Current.last = "y" + $Quit
+        return Current.last.Len()
+    })
+    join {
+        spawn t = go(fn() I64 { return Current.last.Len() })
+        for i in range 100: l.last = $i + " padded out to some length"
+        Quit.AtomicStore(1)
+    }
+    assert l.last.Len() > 0 and t >= 0
+}

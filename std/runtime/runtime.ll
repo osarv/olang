@@ -80,6 +80,8 @@ declare double @llvm.copysign.f64(double, double)
 declare float @llvm.copysign.f32(float, float)
 declare i32 @pthread_create(ptr, ptr, ptr, ptr)
 declare i32 @pthread_detach(i64)
+declare i32 @pthread_key_create(ptr, ptr)
+declare i32 @pthread_setspecific(i64, ptr)
 ; no pthread_mutex_init/pthread_cond_init here on purpose: a program may declare either as an
 ; "extern fn" of its own (chan.olang does, with an i64 attr argument where this would want a
 ; ptr), and two declares of one symbol with different signatures is invalid IR. The worker's pair
@@ -2768,6 +2770,49 @@ done:
   ret void
 }
 
+; P2a: a thread the runtime did not start - C's or Java's, in here through an export fn (X13, X14) - ends without
+; the runtime being told, and what it kept (its pool, its regions' lists) would be lost with it. So a thread is given
+; a value of a key of its own (pthread_key_create) the first time it has to look beyond what it keeps - every thread
+; alike, a worker's or the main one's finding nothing left - and the C library runs the key's destructor as the thread
+; ends. One in here again after that, from another key's destructor, is given a value again, and so told again
+@__olang_end_key = global i64 0
+@__olang_end_made = global i64 0 ; 1 made, 2 refused; under @__olang_worker_lock
+@__olang_end_told = thread_local(initialexec) global i8 0
+define void @__olang_end_tell() noinline {
+entry:
+  store i8 1, ptr @__olang_end_told
+  call i32 @pthread_mutex_lock(ptr @__olang_worker_lock)
+  %made0 = load i64, ptr @__olang_end_made
+  %new = icmp eq i64 %made0, 0
+  br i1 %new, label %make, label %have
+make:
+  %r = call i32 @pthread_key_create(ptr @__olang_end_key, ptr @__olang_thread_ended)
+  %ok = icmp eq i32 %r, 0
+  %made1 = select i1 %ok, i64 1, i64 2
+  store i64 %made1, ptr @__olang_end_made
+  br label %have
+have:
+  %made = load i64, ptr @__olang_end_made
+  %key = load i64, ptr @__olang_end_key
+  call i32 @pthread_mutex_unlock(ptr @__olang_worker_lock)
+  %can = icmp eq i64 %made, 1
+  br i1 %can, label %set, label %done
+set:
+  %s = call i32 @pthread_setspecific(i64 %key, ptr @__olang_end_key)
+  br label %done
+done:
+  ret void
+}
+
+define void @__olang_thread_ended(ptr %v) {
+entry:
+  store i8 0, ptr @__olang_end_told
+  call void @__olang_pool_drain()
+  call void @__olang_region_lists_drain()
+  call void @__olang_alt_stack_free()
+  ret void
+}
+
 ; P1: waits for every task on this join block's list, innermost-first is irrelevant here since
 ; they are concurrent - then folds each task's sub-scopes into the scopes they stood in for (P2),
 ; which is safe only now that the thread is known to be finished with them.
@@ -4702,6 +4747,13 @@ done:
 ; thread shares or the system
 define i1 @__olang_home_drain() noinline {
 entry:
+  %told = load i8, ptr @__olang_end_told
+  %untold = icmp eq i8 %told, 0
+  br i1 %untold, label %tell, label %look
+tell:
+  call void @__olang_end_tell()
+  br label %look
+look:
   %h = load ptr, ptr @__olang_home
   %hp = getelementptr %olang.home, ptr %h, i32 0, i32 0
   %peek = load atomic ptr, ptr %hp monotonic, align 8

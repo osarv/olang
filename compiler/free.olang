@@ -237,6 +237,14 @@ type feedCall struct(Body I64, Site I64, Callee I64, Param I64, Feed I64, Writes
 
 # ---- the analysis ----
 
+# a function the program makes a value of: 2 * its body, + 1 for an adapter's Call (fnRecOf), the value's type, and the
+# types of what it captured
+type madeFn struct(Rec I64, Ty types.TypeId) {
+    Rec
+    Ty
+    Holds Vec<types.TypeId>
+}
+
 type Free struct(P mut generic.Program&, Bodies Vec<mut typed.Body&>, Sc mut scope.Scoper&) {
     P
     Bodies
@@ -363,6 +371,16 @@ type Free struct(P mut generic.Program&, Bodies Vec<mut typed.Body&>, Sc mut sco
     # an argument that may write (viaMut: a "pure" value may let go only through those), and (escVia) each argument
     # parameter j's value is given as, (p << 40) | (q << 20) | j, kept where what p is given keeps its parameter q
     letsVia Vec<I64>
+    # a call through a function value not followed is one of the functions of its type the program makes values of
+    # (made; fits): it lets go of what those let go of (goBound). The types so called, and the bodies whose summaries
+    # read them (askedTys, askedBy), walked again where a function of one is met later (askAgain); by body, the types it
+    # calls through (valTys) and whether it calls through an "any" or a C function pointer, which nothing follows (dyn)
+    made Vec<madeFn>
+    askedTys Vec<types.TypeId>
+    askedBy Vec<Vec<I64>>
+    askAgain Vec<I64>
+    valTys Vec<Vec<types.TypeId>>
+    dyn Vec<Bool>
     viaMut Vec<I64>
     # ... and a lambda's calls through a function value it captured and never assigns (bit CapBit of letsVia): by body,
     # each such Capture local, | 1 << 40 where given an argument that may write - composed where the lambda is written
@@ -991,6 +1009,8 @@ fn (f mut Free&) addBody(b I64, root I64) {
     f.taskWalkLets.Push(Vec<I64>())
     f.letsAll.Push(false)
     f.letsVia.Push(0)
+    f.valTys.Push(Vec<types.TypeId>())
+    f.dyn.Push(false)
     f.capVia.Push(Vec<I64>())
     f.viaMut.Push(0)
     f.escVia.Push(Vec<I64>())
@@ -1063,6 +1083,12 @@ fn (f mut Free&) mayFixedPoint(order Array<I64>&) I64 {
         f.changed = false
         rw++
         f.walk(b, false)
+        for c in f.askAgain {
+            if queued[c]: continue
+            queued[c] = true
+            queue.Push(c)
+        }
+        f.askAgain.Clear()
         if not f.changed: continue
         for c in f.callers[b] {
             if not queued[c] {
@@ -1817,6 +1843,13 @@ fn (f mut Free&) reached(roots Vec<I64>&, ownCut Bool = false) Array<Bool> {
         }
         for c in callees[b] {
             if seen[c] or (ownCut and f.ownBody(c)): continue
+            seen[c] = true
+            work.Push(c)
+        }
+        # (condition 3's walk: a call through a function value is any function its type admits)
+        if not ownCut or f.valTys[b].Len() == 0: continue
+        for c in f.valueBodies(b) {
+            if seen[c]: continue
             seen[c] = true
             work.Push(c)
         }
@@ -5369,7 +5402,10 @@ fn (w mut walker&) exprOf(x typed.Expr&) Vec<I64> {
                 for d in c.Defaults: addAllTo(out, w.expr(d))
             }
         }
-        case typed.Expr.Fn(sp, _, fv) { out = w.fnValOf(sp, fv) }
+        case typed.Expr.Fn(sp, ty, fv) {
+            if not w.Final: w.F.noteMade(ty, fv)
+            out = w.fnValOf(sp, fv)
+        }
         case typed.Expr.Text(_, _, tx) { out = w.textOf(tx) }
         case typed.Expr.Away(_, _, y) { out = w.expr(y) }
         case _ { }
@@ -5597,14 +5633,19 @@ fn (w mut walker&) call(c typed.Call&, ty types.TypeId, sp source.Span) Vec<I64>
             # X13a: through a C function pointer - C, which may call any export fn back
             foreign = w.T().CFunc(v.Type())
             calls = foreign
+            if foreign: f.dyn[w.Id] = true
         }
-        case typed.Callee.Dispatch(_, _, _) { if not w.Final { f.setRegOut(w.Id) } }
+        case typed.Callee.Dispatch(_, _, _) {
+            f.dyn[w.Id] = true
+            if not w.Final { f.setRegOut(w.Id) }
+        }
         case typed.Callee.Helper(_, _) { helper = true }
         case typed.Callee.Extern(fi) {
             foreign = true
             # (the runtime's own and the C library's input and output, text, memory and time functions call nothing back)
             nm :~ f.P.L.Names.Text(f.P.FnDecl(fi).Name)
-            calls = not nm.StartsWith("__olang_") and not typed.NoCallbackExtern(nm)
+            math := typed.MathExtern(nm, f.P.FnDecl(fi).S.Params.Len())
+            calls = not nm.StartsWith("__olang_") and not math and not typed.NoCallbackExtern(nm)
             noKeep = typed.NoKeepExtern(nm)
             sync = nm == "__olang_run_on_stack"
         }
@@ -5776,7 +5817,11 @@ fn (w mut walker&) call(c typed.Call&, ty types.TypeId, sp source.Span) Vec<I64>
     # a call through a function value: judged by what is followed of it, else by its type (docs/fnvalues.md 4.6)
     match c.Target {
         case typed.Callee.Value(v) if not foreign {
+            # (a task's own: what it lets go of is judged at the spawn, taskArgs)
+            w.inTask = I64(c.Site) == w.taskSite
+            w.taskCut = w.inTask
             w.valueCall(c, v, args, sp, out)
+            w.inTask, w.taskCut = false, false
             return out
         }
         case _ { }
@@ -5988,11 +6033,8 @@ fn (f mut Free&) placeMayRegister(p typed.Lvalue&) Bool {
 
 # ---- calls through function values (docs/fnvalues.md 4.6) ----
 
-# a let-go's callee where no body is: a call through a function value not followed, a call given one (the report's)
-CalleeValue I64 = -2
 CapBit I64 = I64(1) << 62   # letsVia's bit for a lambda's calls through what it captured (capVia)
-CalleeGiven I64 = -3
-# ... a call through a parameter or a capture never assigned (CalleeVia), or a function value given a callee so
+# a let-go's callee: a call through a parameter or a capture never assigned (CalleeVia), or a function value given so
 # (CalleeViaGiven): in the body's own walk anything, for its callers composed by the value each gives (letsVia, capVia)
 CalleeVia I64 = -4
 CalleeViaGiven I64 = -5
@@ -6024,6 +6066,7 @@ fn (w mut walker&) valueCall(c typed.Call&, v typed.Expr&, args Vec<Vec<I64>>&, 
     for r in recs: w.asRecord(c, r >> 1, r & 1, args, sp)
     if recs.Len() > 0: return
     fty := w.T().Repr(v.Type())
+    f.calledThrough(w.Id, fty)
     p := w.fixedParam(v)
     if p >= 0 {
         w.throughParam(c, fty, p, args, sp)
@@ -6036,7 +6079,7 @@ fn (w mut walker&) valueCall(c typed.Call&, v typed.Expr&, args Vec<Vec<I64>>&, 
         if not (w.T().PromisesPure(fty) and not writes): w.throughCapture(cl, writes, sp)
         return
     }
-    if not (w.T().PromisesPure(fty) and not w.mayWrite(c)): w.goAll(sp, c, CalleeValue)
+    if not (w.T().PromisesPure(fty) and not w.mayWrite(c)): w.goBound(fty, c, sp)
 }
 
 # os.RunOnStack's __olang_run_on_stack(bytes, f): f runs on a thread of its own while the call waits, nothing beside it,
@@ -6046,11 +6089,12 @@ fn (w mut walker&) syncCall(c typed.Call&, sp source.Span) {
     fty := w.T().Repr(v.Type())
     p := w.fixedParam(v)
     none Vec<Vec<I64>>
+    w.F.calledThrough(w.Id, fty)
     if p >= 0 {
         w.throughParam(c, fty, p, none, sp)
         return
     }
-    if not w.T().PromisesPure(fty): w.goAll(sp, c, CalleeValue)
+    if not w.T().PromisesPure(fty): w.goBound(fty, c, sp)
 }
 
 # the export fn's body a function value given to C names (X13), past a conversion to a pointer that may be null - -1
@@ -6259,8 +6303,10 @@ fn (w mut walker&) viaCall(c typed.Call&, b2 I64, shift I64, args Vec<Vec<I64>>&
     f :~ w.F
     lv := f.letsVia[b2]
     if lv == 0 and f.escVia[b2].Len() == 0: return
-    # (a lambda's calls through what it captured, not written here: anything)
-    if (lv & CapBit) != 0 and not w.capDone: w.goAll(sp, c, b2)
+    # (a lambda's calls through what it captured, not written here: any function of the captures' types)
+    if (lv & CapBit) != 0 and not w.capDone {
+        for ty in f.capTypes(b2): w.goBound(ty, c, sp)
+    }
     ps :~ w.T().Items(w.T().Params(f.Bodies[b2].Ty))
     for p in range shift, 62 {
         if (lv & (I64(1) << p)) == 0 or p - shift >= c.Args.Len(): continue
@@ -6322,9 +6368,12 @@ fn (w mut walker&) letsThrough(c typed.Call&, a typed.Expr&, pty types.TypeId, w
             if not w.Final: addTo(f.callers[rb], w.Id)
             # (a lambda written here calling through what it captured: as what this body gives the captures)
             capOnly := f.letsVia[rb] == CapBit and w.capsThrough(a, rb, sp)
-            if f.letsAll[rb] or (f.letsVia[rb] != 0 and not capOnly) {
+            if f.letsAll[rb] {
                 w.goAll(sp, c, rb)
                 continue
+            }
+            if f.letsVia[rb] != 0 and not capOnly {
+                for ty in f.viaTypes(rb): w.goBound(ty, c, sp)
             }
             # (let go of by the function value given, not by this call's callee: its first argument is no receiver)
             for k in f.lets[rb]: w.go(k, LCall, sp, source.Span(0, 0), rb)
@@ -6342,7 +6391,7 @@ fn (w mut walker&) letsThrough(c typed.Call&, a typed.Expr&, pty types.TypeId, w
         return
     }
     if not writes and (w.T().PromisesPure(w.T().Repr(pty)) or w.pureValue(a)): return
-    w.goAll(sp, c, CalleeGiven)
+    w.goBound(pty, c, sp)
 }
 
 # whether a function value's type promises "pure" - before a conversion to a type promising less (T22)
@@ -6404,6 +6453,127 @@ fn (w mut walker&) mayWrite(c typed.Call&) Bool {
         if t.IsRef(ty) and (t.PermOf(ty) & types.Writable) != 0: return true
         if not t.IsRef(ty) and t.HoldsRefs(ty): return true
     }
+    return false
+}
+
+# a call through a function value of type ty not followed: it is one of the functions of that type the program makes
+# values of - the whole program is here, and C's own are no olang function values (X13a) - so it lets go of what those
+# do; one calling through a value it is given or captured, what the functions of that value's type do
+fn (w mut walker&) goBound(ty types.TypeId, c typed.Call&, sp source.Span) {
+    f :~ w.F
+    seen Vec<I64>
+    todo Vec<types.TypeId>
+    todo.Push(ty)
+    for at := 0, at < todo.Len(), at++ {
+        if not w.Final: f.ask(todo[at], w.Id)
+        for i in range f.made.Len() {
+            if not f.fits(f.made[i].Ty, todo[at]): continue
+            rb := f.made[i].Rec >> 1
+            if addTo(seen, rb) == 0: continue
+            if not w.Final: addTo(f.callers[rb], w.Id)
+            if f.letsAll[rb] {
+                w.goAll(sp, c, rb)
+                return
+            }
+            for k in f.lets[rb]: w.go(k, LCall, sp, source.Span(0, 0), rb)
+            for k in f.walkLets[rb]: w.go(k, LCall, sp, source.Span(0, 0), rb, true, WalkCall)
+            for x in f.viaTypes(rb) {
+                if not todo.Has(x): todo.Push(x)
+            }
+        }
+    }
+}
+
+# the types of the function values body b lets go through (letsVia): of its parameters, and of what it captured
+fn (f mut Free&) viaTypes(b I64) Vec<types.TypeId> {
+    out := f.capTypes(b)
+    ps :~ f.T().Items(f.T().Params(f.Bodies[b].Ty))
+    for p in range 62 {
+        if (f.letsVia[b] & (I64(1) << p)) != 0: out.Push(ps[p] if p < ps.Len() else types.UnknownT)
+    }
+    return out
+}
+
+fn (f mut Free&) capTypes(b I64) Vec<types.TypeId> {
+    out Vec<types.TypeId>
+    for e in f.capVia[b]: out.Push(f.Bodies[b].Locals[e & ((I64(1) << 40) - 1)].Ty)
+    return out
+}
+
+# a function made a value of type ty: one a call through a value of a type it fits may be
+fn (f mut Free&) noteMade(ty types.TypeId, fv typed.FnVal&) {
+    rec := fnRecOf(fv)
+    for m in f.made {
+        if m.Rec == rec and m.Ty == ty: return
+    }
+    m := madeFn(rec, ty)
+    match fv {
+        case typed.FnVal.Lambda(_, caps, _) { for c in caps: m.Holds.Push(c.Outer.Type()) }
+        case typed.FnVal.Adapter(_, r, _) { m.Holds.Push(r.Type()) }
+        case _ { }
+    }
+    f.made.Push(m)
+    for i in range f.askedTys.Len() {
+        if not f.fits(ty, f.askedTys[i]): continue
+        for b in f.askedBy[i]: addTo(f.askAgain, b)
+    }
+}
+
+# body b's summary reads what the functions of type ty let go of
+fn (f mut Free&) ask(ty types.TypeId, b I64) {
+    for i in range f.askedTys.Len() {
+        if f.askedTys[i] != ty: continue
+        addTo(f.askedBy.RefMut(i), b)
+        return
+    }
+    f.askedTys.Push(ty)
+    f.askedBy.Push(Vec<I64>[b])
+}
+
+fn (f mut Free&) calledThrough(b I64, ty types.TypeId) {
+    if not f.valTys[b].Has(ty): f.valTys.RefMut(b).Push(ty)
+}
+
+# the bodies a call body b makes through a function value may be, whichever its type admits
+fn (f mut Free&) valueBodies(b I64) Vec<I64> {
+    out Vec<I64>
+    for ty in f.valTys[b] {
+        for m in f.made {
+            if f.fits(m.Ty, ty): addTo(out, m.Rec >> 1)
+        }
+    }
+    return out
+}
+
+# whether a function value of type a may be held as one of type b (T22): the same parameters and result but for
+# permissions, whatever their errors and promises - a type not known may be any
+fn (f mut Free&) fits(a types.TypeId, b types.TypeId) Bool {
+    t :~ f.T()
+    x, y := t.Plain(t.Repr(a)), t.Plain(t.Repr(b))
+    if x == y or t.KindOf(x) != types.Kind.Func or t.KindOf(y) != types.Kind.Func: return true
+    if not f.fitAll(t.Items(t.Params(x)), t.Items(t.Params(y))): return false
+    p, q := t.Result(x), t.Result(y)
+    return p == types.NoreturnT or q == types.NoreturnT or f.fitPart(p, q)
+}
+
+fn (f mut Free&) fitAll(xs Array<types.TypeId>&, ys Array<types.TypeId>&) Bool {
+    if xs.Len() != ys.Len(): return false
+    for i in range xs.Len() {
+        if not f.fitPart(xs[i], ys[i]): return false
+    }
+    return true
+}
+
+fn (f mut Free&) fitPart(a types.TypeId, b types.TypeId) Bool {
+    t :~ f.T()
+    x, y := t.Plain(t.Repr(a)), t.Plain(t.Repr(b))
+    if x == y: return true
+    j, k := t.KindOf(x), t.KindOf(y)
+    if j == types.Kind.Unknown or j == types.Kind.Var or k == types.Kind.Unknown or k == types.Kind.Var: return true
+    if j != k: return false
+    if k == types.Kind.Ref: return f.fitPart(t.Referent(x), t.Referent(y))
+    if k == types.Kind.Func: return f.fits(x, y)
+    if k == types.Kind.Tuple: return f.fitAll(t.Items(t.Parts(x)), t.Items(t.Parts(y)))
     return false
 }
 
@@ -7130,10 +7300,10 @@ fn (w mut walker&) localName(l I64) String { return $w.F.P.L.Names.Text(w.body()
 # what a call that lets go of place k does to it, as the note says: "removes frames" - the name of the collection a
 # removal in this body is called on - or "lets go of it"
 fn (w mut walker&) removes(k I64, g I64) String {
-    if k < 0 and (w.goCallee[g] == CalleeValue or w.goCallee[g] == CalleeVia) {
+    if k < 0 and (w.goCallee[g] == CalleeVia) {
         return "may let go of anything: it calls through a function value not followed whose type does not promise 'pure'"
     }
-    if k < 0 and (w.goCallee[g] == CalleeGiven or w.goCallee[g] == CalleeViaGiven) {
+    if k < 0 and (w.goCallee[g] == CalleeViaGiven) {
         return "may let go of anything: it is given a function value not followed whose type does not promise 'pure', and calls through it"
     }
     if k < 0: return "may let go of anything"
@@ -9208,11 +9378,49 @@ fn taskRefPlace(p typed.Lvalue&) typed.Expr?& {
 fn (w mut walker&) taskArgs(c typed.Call&, b2 I64, unknown Bool, args Vec<Vec<I64>>&, ps Array<types.TypeId>&, sp source.Span) {
     f :~ w.F
     file := w.body().File
-    if b2 < 0 or unknown {
-        if f.taskAll == "": f.taskAll = "a task calls through a function value, or code not known"
+    vs := w.taskValues(c)
+    if vs.Len() == 0 and (b2 < 0 or unknown) {
+        if f.taskAll == "": f.taskAll = "a task runs code not known"
         return
     }
-    if (f.letsAll[b2] or f.letsVia[b2] != 0) and f.taskAll == "": f.taskAll = "a task may let go of any place"
+    if b2 >= 0: w.taskRuns(b2, sp)
+    for rb in vs: w.taskRuns(rb, sp)
+    # (a function value holds what it captured)
+    if vs.Len() > 0: w.reaches("a task runs a function value, which may refer to what it captured")
+    for j in range args.Len() {
+        a :~ c.Args[j]
+        o := args[j]
+        if j < ps.Len() and not w.T().IsRef(ps[j]): o = f.unowned(args[j])
+        own := argCall(a) if w.taskCopy(c, b2, unknown, false, j, ps, a, false) else -1
+        # (a copy of a value holding no reference beside its parts refers into nothing but its own new storage)
+        if own >= 0 and not f.refsBeyondParts(ps[j]): continue
+        for y in o {
+            if okind(y) == ONew and oval(y) == own: continue
+            w.reaches("a task is handed what '" + $w.text(a.Span()) + "' refers into")
+            if f.Debug: f.debugOut($"free: task reach " + $okind(y) + ":" + $oval(y) + " at " + $f.P.L.Diags.Locate(file, I64(a.Span().Start)) + "\n")
+        }
+    }
+}
+
+# the bodies a task's call through a function value may run: those its type admits (fits) - none for any other call
+fn (w mut walker&) taskValues(c typed.Call&) Vec<I64> {
+    out Vec<I64>
+    match c.Target {
+        case typed.Callee.Value(v) if not w.T().CFunc(v.Type()) {
+            for m in w.F.made {
+                if w.F.fits(m.Ty, v.Type()): addTo(out, m.Rec >> 1)
+            }
+        }
+        case _ { }
+    }
+    return out
+}
+
+# taskArgs' body b2: one a task may run
+fn (w mut walker&) taskRuns(b2 I64, sp source.Span) {
+    f :~ w.F
+    file := w.body().File
+    if f.letsAll[b2] and f.taskAll == "": f.taskAll = "a task may let go of any place"
     # (a task whose code lets go only of storage built while it runs - ownBody - releases only regions it made itself, on
     # its own thread, into scopes it alone builds into; what it hands back the join's wait hands to the spawner)
     addTo(f.liveSpawned, b2)
@@ -9228,19 +9436,6 @@ fn (w mut walker&) taskArgs(c typed.Call&, b2 I64, unknown Bool, args Vec<Vec<I6
     }
     for e in f.parStored[b2] {
         f.keep(e & ((I64(1) << 32) - 1), RTask, file, sp, "a task stores into it, on a thread of its own: '" + $w.text(sp) + "'")
-    }
-    for j in range args.Len() {
-        a :~ c.Args[j]
-        o := args[j]
-        if j < ps.Len() and not w.T().IsRef(ps[j]): o = f.unowned(args[j])
-        own := argCall(a) if w.taskCopy(c, b2, unknown, false, j, ps, a, false) else -1
-        # (a copy of a value holding no reference beside its parts refers into nothing but its own new storage)
-        if own >= 0 and not f.refsBeyondParts(ps[j]): continue
-        for y in o {
-            if okind(y) == ONew and oval(y) == own: continue
-            w.reaches("a task is handed what '" + $w.text(a.Span()) + "' refers into")
-            if f.Debug: f.debugOut($"free: task reach " + $okind(y) + ":" + $oval(y) + " at " + $f.P.L.Diags.Locate(file, I64(a.Span().Start)) + "\n")
-        }
     }
 }
 
@@ -9327,7 +9522,7 @@ fn (w mut walker&) spawnLets(sp source.Span, s typed.Spawn&, p typed.Lvalue&, o 
 # are, and those a result made there holds, keep; one not a plain local is storage the task reaches
 fn (w mut walker&) spawnSite(s typed.Spawn&, tc typed.Call?&) {
     f :~ w.F
-    if (tc is null or typed.CalleeBody(tc) < 0) and f.taskAll == "": f.taskAll = "a task runs a lambda or calls through a function value"
+    if (tc is null or typed.CalleeBody(tc) < 0 and w.taskValues(tc).Len() == 0) and f.taskAll == "": f.taskAll = "a task runs code not known"
     for p in s.Targets {
         if p is null: continue
         ty := p.Type()
@@ -9473,27 +9668,36 @@ fn (f mut Free&) ownDefault(h typed.Expr&) Bool {
 # program gave it, which keeps as any reference given to C does (condition 2)
 fn (f mut Free&) cRoots(roots mut Vec<I64>&) {
     for b in f.exports {
-        fs := f.fx!.Of(b)
-        if (fs.Unknown or fs.Through or fs.Unchecked or fs.Calls != 0) and f.taskAll == "" {
-            f.taskAll = "C may call " + $f.fnName(b) + " from a thread of its own, and it calls through a function value or an any, or code not checked" + f.unknownIn(b)
+        at := f.unknownIn(b)
+        if at != "" and f.taskAll == "" {
+            f.taskAll = "C may call " + $f.fnName(b) + " from a thread of its own, and it calls through an any or a C function pointer, or code not checked" + at
         }
-        if (fs.ReadsGlobals or fs.RefGlobals or fs.WritesGlobals) and f.cGlob == "" {
+        if f.usesGlobals(b) and f.cGlob == "" {
             f.cGlob = "C may call " + $f.fnName(b) + " from a thread of its own, and a global its code reaches may reach it"
         }
         if not f.ownBody(b): roots.Push(b)
     }
 }
 
-# where in what body b runs (with all it calls) a call through a function value or an any, or code not checked, is
-# made first: ", in NAME" (empty where none is found)
+# where in what body b runs (with all it calls, a call through a function value being any its type admits) a call
+# through an "any" or a C function pointer, or code not checked, is made first: ", in NAME" (empty where none is)
 fn (f mut Free&) unknownIn(b I64) String {
+    run := f.taskBodies(Vec<I64>[b])
+    for c in range run.Len() {
+        if run[c] and (f.dyn[c] or f.fx!.OwnOf(c).Unchecked): return ", in " + $f.fnName(c)
+    }
+    return ""
+}
+
+# whether what body b runs reads or stores into a global
+fn (f mut Free&) usesGlobals(b I64) Bool {
     run := f.taskBodies(Vec<I64>[b])
     for c in range run.Len() {
         if not run[c]: continue
         fs := f.fx!.OwnOf(c)
-        if fs.Unknown or fs.Through or fs.Unchecked or fs.Calls != 0: return ", in " + $f.fnName(c)
+        if fs.ReadsGlobals or fs.RefGlobals or fs.WritesGlobals: return true
     }
-    return ""
+    return false
 }
 
 # decide's condition 3: C given a function value that is no export fn may run it on a thread of its own, as may a task
@@ -9511,11 +9715,9 @@ fn (f mut Free&) taskKeeps() {
     for b in f.taskRoots: roots.Push(b)
     if f.cThreads: f.cRoots(roots)
     for b in f.liveSpawned {
-        fs := f.fx!.Of(b)
-        if (fs.Unknown or fs.Through or fs.Unchecked or fs.Calls != 0) and f.taskAll == "" {
-            f.taskAll = "a task calls through a function value or an any, or code not checked"
-        }
-        if (fs.ReadsGlobals or fs.RefGlobals or fs.WritesGlobals) and f.taskReach == "": f.taskReach = "a task reads a global that may reach it"
+        at := f.unknownIn(b)
+        if at != "" and f.taskAll == "": f.taskAll = "a task calls through an any or a C function pointer, or code not checked" + at
+        if f.taskReach == "" and f.usesGlobals(b): f.taskReach = "a task reads a global that may reach it"
     }
     if f.taskAll != "" {
         for k in range n: f.keep(k, RTask, -1, source.Span(0, 0), $f.taskAll + ": nothing is freed early where it does")
@@ -9547,7 +9749,7 @@ fn (f mut Free&) taskKeeps() {
     own := "a task's code changes it, on a thread of its own"
     for b in range run.Len() {
         if not run[b]: continue
-        if f.letsAll[b] or (f.letsVia[b] != 0 and has(roots, b)) {
+        if f.letsAll[b] {
             for k in range n: f.keep(k, RTask, -1, source.Span(0, 0), "a task's code may let go of any place")
         }
         for k in f.taskLets[b]: f.keep(k, RTask, -1, source.Span(0, 0), own)
@@ -9559,8 +9761,8 @@ fn (f mut Free&) taskKeeps() {
     for gi in range f.goes.Len() {
         g := f.goes[gi]
         if not run[g.Body] or f.goCut[gi]: continue
-        # (a call through a parameter or a capture, but in a root: its callers, reached too, judge it - as letsVia)
-        via := (g.Callee == CalleeVia or g.Callee == CalleeViaGiven) and not has(roots, g.Body)
+        # (a call through a parameter or a capture: the bodies its type admits are reached too, each judged itself)
+        via := g.Callee == CalleeVia or g.Callee == CalleeViaGiven
         if g.PlaceId == AnyPlace and not via {
             for k in range n: f.keep(k, RTask, g.File, g.Sp, "a task's code may let go of any place")
         }
@@ -9668,6 +9870,11 @@ fn (f mut Free&) taskBodies(roots Vec<I64>&) Array<Bool> {
             seen[c] = true
             work.Push(c)
         }
+        for c in f.valueBodies(b) {
+            if seen[c]: continue
+            seen[c] = true
+            work.Push(c)
+        }
     }
     return seen
 }
@@ -9708,7 +9915,8 @@ fn (f mut Free&) globTy(ty types.TypeId, ref Bool, only Bool, depth I64) Bool {
     r := t.Plain(t.Repr(ty))
     k := t.KindOf(r)
     if t.ForeignRef(r) or depth > 64: return depth <= 64
-    if k == types.Kind.Func or k == types.Kind.Var or k == types.Kind.Any or k == types.Kind.Unknown: return false
+    if k == types.Kind.Var or k == types.Kind.Any or k == types.Kind.Unknown: return false
+    if k == types.Kind.Func: return f.globFn(r, only, depth)
     if k == types.Kind.Ref: return f.globTy(t.Referent(r), true, only, depth + 1)
     ri := I64(r)
     marked := ref and not only
@@ -9719,6 +9927,20 @@ fn (f mut Free&) globTy(ty types.TypeId, ref Bool, only Bool, depth I64) Bool {
         if p != types.TypeId(0) and not f.globTy(p, ref, only, depth + 1): return false
     }
     return k != types.Kind.Named or t.HasBody(r)
+}
+
+# globTy's function value of type r: what the functions of that type the program makes values of captured
+fn (f mut Free&) globFn(r types.TypeId, only Bool, depth I64) Bool {
+    if f.reachTys.Has(I64(r)) and (only or f.refTys.Has(I64(r))): return true
+    f.reachTys.Put(I64(r), true)
+    if not only: f.refTys.Put(I64(r), true)
+    for i in range f.made.Len() {
+        if not f.fits(f.made[i].Ty, r): continue
+        for j in range f.made[i].Holds.Len() {
+            if not f.globTy(f.made[i].Holds[j], true, only, depth + 1): return false
+        }
+    }
+    return true
 }
 
 # the types a value of type r (plain) holds directly: an array's elements, a struct's fields, an enum's payloads (0 for

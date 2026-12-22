@@ -6397,7 +6397,8 @@ block nested inside the join. A task whose result must outlive the block says so
 is pooled per thread (§8.7), so when a task's thread used to exit its chunks went with it — a leak proportional to the
 number of tasks that allocate. A worker does not exit (P1e), so that leak is gone by construction rather than by
 cleanup, and what waiting workers retain is bounded by their number times that small part rather than by the number
-of tasks or the size of what they did.
+of tasks or the size of what they did. A thread the program did not start - C's or Java's, in here through an export fn
+(X13, X14) - keeps a pool while it lives, and gives it back to the system as it ends.
 
 **P6.** A failing `assert` (§6.7 S18) on a task's thread always ends the process (status `2`, an error a `!` took
 there status `1`); it is never the
@@ -7266,8 +7267,9 @@ holder**:
    by-value argument a task's callee keeps nothing of is the task's own copy), one storing its result into anything
    but a local, or - any task of the program - reading or storing into a global that may reach the place: the global's
    own place; a field's or an element's place of a type a value of the global holds, by value or through a reference;
-   a place whose value holds by value a type a reference in the global names; and every place where the global's type
-   holds a function value, an `any` or a type variable. A global that is not `mut`, whose initializer reads and stores
+   a place whose value holds by value a type a reference in the global names; the places the captures of the functions a
+   function value it holds may be (O8d1) reach, judged alike; and every place where the global's type holds an `any` or
+   a type variable. A global that is not `mut`, whose initializer reads and stores
    into no global and calls through no function value refers only to static data or what its initializer built, held
    by no other place: it reaches no place where its type holds no writable reference, else only the field and element
    places of the types it holds. The store into a spawn's target (P1g), made on the
@@ -7284,15 +7286,16 @@ holder**:
    task starts: judged as an assignment's let-go at that point, against its own join's tasks reaching the spawner's
    storage (not against what they build), its new value made for it - built where its place is, in storage the task is
    handed whole and builds into alone until the wait. After the wait a join's tasks reach nothing. Only code an entry of the program reaches - `main`, a method, an export, a
-   function value, a test, an initializer - starts a task. A program with a task whose code is not known (a lambda or a function value spawned, a task calling
-   through a function value or an `any`) frees nothing early, nor does one giving a C function a function value that
+   function value, a test, an initializer - starts a task. A task's call through a function value, and a function value
+   spawned, runs any of the functions it may be (O8d1); the task then reaches what those captured too. A program with a
+   task whose code is not known (one calling through an `any` or a C function pointer) frees nothing early, nor does one giving a C function a function value that
    is no export fn. In a program C may call back (X12) - one giving an export fn to a C function (X13), built as a
    library (X14), or linking C of its own that may name one (a `.c` import, a `link`, X9, X21) - each export fn C may
    call is a task's code: C may call it from a thread of its own, beside any of the program's code, with no join
    waiting for it, so where one calls code not known nothing is freed early; where one reaches a global, every place
    that global may reach keeps (judged as a join's tasks reaching a global are); and what its code lets go of on
    storage it did not build keeps. A call of C there that may call an export fn back (all C but the C library's
-   input and output, text, memory and time functions) is a call of each export fn C may call: it lets go of what they
+   input and output, text, memory, time and maths functions) is a call of each export fn C may call: it lets go of what they
    let go of, and of anything only where one may. `os.RunOnStack`'s function, run on a thread of its own while the
    call waits and nothing beside it, is the call `f()` would be;
 4. nothing it holds, nor anything built where it lives - an instance a constructor builds and no reference takes
@@ -7348,7 +7351,7 @@ local holding a view of it (`for x in base: other.Push(x)` keeps nothing of `oth
 across its own value's let-go the place keeps for every value - a place is decided as one. Each
 condition is the compiler's to prove, over the whole program: where a fact it needs cannot be shown - a body not known
 (a function value, an `extern` - which, in a program C may call back (condition 3), may call any export fn C may call,
-X12, but the C library's input and output, text, memory and time functions, which call nothing back - so a place one
+X12, but the C library's input and output, text, memory, time and maths functions, which call nothing back - so a place one
 may let go of is let go of across it), a cycle of calls not settled - the place keeps, as O8c says;
 nothing is reclaimed on a guess, and no fact is taken from a fixed point not run to its end. A call through a function
 value is judged by what is known of it (T21c, T22): where every function it may be is followed (T22a) - a value made in
@@ -7356,7 +7359,7 @@ the function, a lambda or a function written as an argument - as direct calls of
 never assigns, as each call of the body gives it (`apply(xs, fn(x): return x * 2)` lets go of what the lambda does,
 through any number of such calls); through what a lambda captured - a parameter of its maker's, or a capture of the
 maker's own, never assigned - as the maker's call through it, where the lambda is written as an argument
-(`a.Sort(fn(x, y): return less(y, x))` lets go of what the `less` each call of the maker gives does); else it may keep any argument and let go of anything - but where its type promises
+(`a.Sort(fn(x, y): return less(y, x))` lets go of what the `less` each call of the maker gives does); else it may keep any argument, and lets go of what any of the functions it may be does (O8d1) - but where its type promises
 `pure` and it is given nothing that may write (a writable reference, a value holding a reference), it lets go of
 nothing. A generator (D18) lets go
 as a function does, its `yield` giving a value as a `return` does - and a `yield` is a call that may make any place let
@@ -7370,6 +7373,13 @@ of every module alike: a module's object (B3i) carries each of its sites both wa
 its own and released at the let-go, or built and kept as any value is - and reads the decision as a constant the
 program defines when it is linked, so the object is the same in every program that uses it.
 
+**O8d1 (which functions a value may be).** A call through a function value not followed is a call of one of the
+functions the program makes a value of - named, generic with its type arguments, a method, a lambda, a value with a
+`Call` (E31) - whose type may be held as the value's (T22): the same parameters and result but for permissions, whatever
+its errors and promises. The whole program is known where freeing is decided, and a C function is no olang function value
+(X13a), so there is no other. Where one of those calls through a function value it is given or captured, the functions
+that value's type admits count too.
+
 **O8f (the freeing guarantee).** Where O8d's conditions hold, what a place lets go of **is** reclaimed at the let-go;
 an implementation may not keep it until its scope closes. The let-goes are a place given another value (S4) - a local,
 a field, a global, an element of an array or of a collection (`v[i] = x` through `SetAt`, a `Map`'s `Put` replacing a
@@ -7379,8 +7389,7 @@ the collection is held; a block or a loop's turn left (O2b); and
 a value with a destructor ended where its holder lets go of it (O15). A place keeps what it lets go of only for a
 condition of O8d's - storage not made for it (1), a reference into it kept elsewhere (2), a thread or C that may call
 back (3), a destructor still to run (4), a view in use across the let-go (6) - or where a fact the conditions need
-cannot be known: a call through a function value none of whose bodies is followed and whose type promises no `pure`
-(T22a). A module compiled on its own is no exception (it frees as the program decides, O8d), nor a function value
+cannot be known: a task's call through an `any` or a C function pointer. A module compiled on its own is no exception (it frees as the program decides, O8d), nor a function value
 followed. A let-go the implementation does not follow - kept for none of these - is a **gap**: `-memory` names each,
 and `-memory -check` fails the build on one (B18a), so a program building under it frees at every let-go this rule
 names. An element's let-go reclaims what the old value owns at every depth a Vec or a Map holds it - each live element
@@ -8245,7 +8254,9 @@ returned - read off the rest of its block as O26a reads a flow. Otherwise the re
 `for ... { t := lx.next().text; total += t.Len() }`, `next` building new text, each turn's text is the loop body's and
 is reclaimed with it, where landed where the lexer lives every turn's would stay until that scope closes; with
 `toks.Push(tk)` after `tk := lx.next()`, `toks` outside the loop, `tk` is kept and lands where its obligations say. A
-callee whose body is not checked, or whose obligations are not all known yet (O10c), is taken to build. A `for ... in`'s
+callee whose body is not checked, or whose obligations are not all known yet (O10c), is taken to build. A call read a
+part of on the spot (`find(a.Ms, x).Efforts`), whose result type shows that nothing it was given can keep the result, is
+likewise a temporary of its statement - of the result scope where the statement returns the part. A `for ... in`'s
 element is a local of the loop body and is judged the same way, from the body's statements (`for k in m.Keys() {
 l.Push(k) }` keeps `k`, which lands where the map's keys are; an element its `Next` builds and the body does not keep is
 the body's); a comprehension's element is kept, in what the comprehension builds. A value local

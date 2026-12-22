@@ -5721,7 +5721,12 @@ noCallbackNames := Array<String&>["read", "write", "pread", "pwrite", "readv", "
     "strchr", "strrchr", "strstr", "strdup", "strndup", "strtol", "strtoll", "strtoul", "strtoull", "strtod", "strtof"
     "strerror", "memcpy", "memmove", "memset", "memcmp", "memchr", "malloc", "calloc", "realloc", "free", "aligned_alloc"
     "posix_memalign", "mmap", "munmap", "mprotect", "madvise", "time", "clock_gettime", "clock_getres", "gettimeofday"
-    "nanosleep", "usleep", "sleep", "localtime_r", "gmtime_r", "mktime", "timegm", "strftime"]
+    "nanosleep", "usleep", "sleep", "localtime_r", "gmtime_r", "mktime", "timegm", "strftime"
+    "sysconf", "getpid", "getenv", "sched_yield", "fcntl", "ioctl", "socket", "connect", "bind", "listen", "accept", "accept4"
+    "send", "recv", "sendto", "recvfrom", "sendmsg", "recvmsg", "shutdown", "setsockopt", "getsockopt", "getsockname"
+    "getpeername", "pthread_self", "pthread_mutex_init", "pthread_mutex_destroy", "pthread_mutex_lock"
+    "pthread_mutex_trylock", "pthread_mutex_unlock", "pthread_cond_init", "pthread_cond_destroy", "pthread_cond_wait"
+    "pthread_cond_timedwait", "pthread_cond_signal", "pthread_cond_broadcast"]
 
 # whether C library function name keeps none of the pointers it is given past its return (it reads or writes through
 # them while it runs, at most handing one back as its result): a reference given to it does not escape (F6)

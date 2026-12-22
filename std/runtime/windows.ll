@@ -10,6 +10,8 @@ declare ptr @VirtualAlloc(ptr, i64, i32, i32)
 declare i32 @VirtualFree(ptr, i64, i32)
 declare i32 @GlobalMemoryStatusEx(ptr)
 declare ptr @CreateThread(ptr, i64, ptr, ptr, i32, ptr)
+declare i32 @FlsAlloc(ptr)
+declare i32 @FlsSetValue(i32, ptr)
 declare i32 @WaitForSingleObject(ptr, i32)
 declare i32 @CloseHandle(ptr)
 declare void @AcquireSRWLockExclusive(ptr)
@@ -285,6 +287,28 @@ entry:
   %h = inttoptr i64 %t to ptr
   %c = call i32 @CloseHandle(ptr %h)
   ret i32 0
+}
+
+; pthread_key_create(3) and pthread_setspecific(3) over a fiber-local slot, whose callback runs as a thread ends
+define i32 @pthread_key_create(ptr %key, ptr %dtor) {
+entry:
+  %k = call i32 @FlsAlloc(ptr %dtor)
+  %none = icmp eq i32 %k, -1
+  br i1 %none, label %fail, label %ok
+ok:
+  store i32 %k, ptr %key
+  ret i32 0
+fail:
+  ret i32 11 ; EAGAIN
+}
+
+define i32 @pthread_setspecific(i64 %key, ptr %v) {
+entry:
+  %k = trunc i64 %key to i32
+  %r = call i32 @FlsSetValue(i32 %k, ptr %v)
+  %failed = icmp eq i32 %r, 0
+  %e = select i1 %failed, i32 12, i32 0 ; ENOMEM
+  ret i32 %e
 }
 
 define i32 @pthread_attr_init(ptr %attr) {

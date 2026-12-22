@@ -1,0 +1,27 @@
+# check: build
+# flags: -memory
+# also: memory: 2 places let go of storage in code that runs again - 1 frees it at once, 1 keeps it
+# O8d condition 6: a function that may fail, called through a value
+import "std/io"
+
+type Log struct() {
+    last Vec<String>
+}
+G mut Log = Log()
+fn swap() { G.last = Vec<String>["another text, long enough to be stored " + $G.last.Len()] }
+fn sw2(n I64) ? io.Error {
+    if n < 0: error io.Error.Failed
+    swap()
+}
+Hook mut fn&(n I64) ? io.Error = sw2
+fn main() {
+    n := 0
+    for i in range 1000 {
+        G.last = Vec<String>["the text viewed, long enough to be stored " + $i]
+        for v in G.last {
+            try Hook(i) catch { }
+            if v.StartsWith("the text viewed"): n++
+        }
+    }
+    assert n == 1000
+}

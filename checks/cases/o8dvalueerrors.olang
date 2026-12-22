@@ -1,0 +1,37 @@
+# check: build
+# flags: -memory
+# also: memory: 1 place lets go of storage in code that runs again - 0 free it at once, 1 keeps it
+# O8d condition 3: a named function held as a type with a wider error list (T22) is one the task's call may be
+type Log struct() {
+    last String = ""
+}
+type Box struct() {
+    f fn?&() I64 = null
+    g fn?&(l Log&) I64 = null
+}
+Quit mut I64 = 0
+Current mut Log = Log()
+Hook mut Box = Box()
+fn tick() I64 {
+    n := 0
+    for Quit.AtomicLoad() == 0: n += (try E!() catch default 0)
+    return n
+}
+type Bad error { No }
+fn em() I64 ? Bad {
+    Current.last = "z" + $Quit
+    return 1
+}
+E mut fn?&() I64 ? Bad = null
+
+fn main() {
+    l := Log()
+    t := 0
+    E = em
+    join {
+        spawn t = tick()
+        for i in range 100: l.last = $i + " padded out to some length"
+        Quit.AtomicStore(1)
+    }
+    assert l.last.Len() > 0 and t >= 0
+}
