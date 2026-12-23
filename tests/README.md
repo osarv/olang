@@ -113,6 +113,8 @@ test block cannot make (programs that must fail to compile, whole builds) live i
   an arena churn.
 - `globalparts.olang` - a global struct whose text and array fields are stored one at a time while in use, and which is
   given another value whole (O8f): what one field keeps is no region the struct lets go of.
+- `callonce.olang` - a call an operator reads the result of more than once runs once (E16a, E31b, E32): slices with an end
+  left off, stores through `At`, cases compared with their payload, counted for each form, while compiling too.
 - `tasklambdas.olang` - lambdas given to functions that call them in tasks, and elements such calls keep: what is kept
   (the element itself, a lambda stored inside another, what tasks build through captures) read back after churn.
 - `globalview.olang` - a method's local made from its receiver's array field (`d := f.data`) in a program with a mutable

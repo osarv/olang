@@ -1,0 +1,225 @@
+# E16a, E31, E31b, E32: what a place is reached through - a call, an index computed - runs once, though the operator
+# reads the place more than once: a slice with an end left off (its length), a store through At (read, written back), a
+# case compared with its payload (the case, then each part)
+
+type Shape enum {
+    Circle(r F64)
+    Named(s String&)
+    Pair(a I64, b I64)
+    Dot
+}
+
+type Span struct(N I64) {
+    N
+}
+
+fn (s Span&) Len() I64 { return s.N }
+fn (s Span&) Slice(lo I64, hi I64) I64 { return hi - lo }
+
+type Cell struct() {
+    M I64 = 0
+}
+
+fn (w Cell&) At(i I64) I64 { return w.M + i }
+fn (w mut Cell&) SetAt(i I64, v I64) { w.M = v - i }
+
+type Row struct(X I64, A Array<I64>) {
+    X
+    A
+}
+
+type Miss error {
+    None
+}
+
+# counts the calls made through it
+type Calls struct() {
+    N I64 = 0
+    S String = "abcdef"
+    A Array<I64> = Array<I64>[1, 2, 3, 4, 5]
+    V Vec<I64> = Vec<I64>()
+    Rows Vec<Row> = Vec<Row>()
+    Grid Vec<Vec<I64>> = Vec<Vec<I64>>()
+    W Cell = Cell()
+    P Span = Span(5)
+    H Shape = Shape.Pair(1, 2)
+}
+
+fn (c mut Calls&) Me() mut Calls& {
+    c.N++
+    return c
+}
+
+fn (c mut Calls&) I(k I64) I64 {
+    c.N++
+    return k
+}
+
+fn (c mut Calls&) Next() String {
+    c.N++
+    return "abcdef"
+}
+
+fn (c mut Calls&) View() String& {
+    c.N++
+    return "abcdef"
+}
+
+fn (c mut Calls&) MayBe() String?& {
+    c.N++
+    return "abcdef"
+}
+
+fn (c mut Calls&) Fails(ok Bool) String& ? Miss {
+    c.N++
+    if not ok: error Miss.None
+    return "abcdef"
+}
+
+fn (c mut Calls&) Nums() Array<I64> {
+    c.N++
+    return Array<I64>[1, 2, 3, 4, 5]
+}
+
+fn (c mut Calls&) NumsRef() mut Array<I64>& {
+    c.N++
+    return c.A
+}
+
+fn (c mut Calls&) List() mut Vec<I64>& {
+    c.N++
+    return c.V
+}
+
+fn (c mut Calls&) Range() Span {
+    c.N++
+    return Span(5)
+}
+
+fn (c mut Calls&) Shape(k I64) Shape {
+    c.N++
+    if k == 0: return Shape.Circle(2.0)
+    if k == 1: return Shape.Named("x")
+    return Shape.Pair(1, 2)
+}
+
+# the calls made since the last time it was asked
+fn (c mut Calls&) Made() I64 {
+    n := c.N
+    c.N = 0
+    return n
+}
+
+fn Calls.filled() Calls {
+    c := Calls()
+    for i in range 5: c.V.Push(i)
+    c.Rows.Push(Row(1, Array<I64>[1, 2, 3]))
+    c.Rows.Push(Row(2, Array<I64>[1, 2, 3]))
+    c.Grid.Push(Vec<I64>())
+    c.Grid[0].Push(4)
+    return c
+}
+
+test "E16a: a text a call gives, sliced with an end left off, is made once" {
+    c := Calls()
+    x := String(c.Next()[1:])
+    assert x == "bcdef" and c.Made() == 1
+    assert String(c.Next()[:]) == "abcdef" and c.Made() == 1
+    assert c.View()[1:] == "bcdef" and c.Made() == 1
+    assert c.View()[c.I(2):] == "cdef" and c.Made() == 2
+    assert c.View()[1:].Trim() == "bcdef" and c.Made() == 1
+    assert c.View()[1:][1:][1:][1:] == "ef" and c.Made() == 1
+    assert c.MayBe()![1:] == "bcdef" and c.Made() == 1
+}
+
+test "E16a: with both ends, or the first left off, as before" {
+    c := Calls()
+    assert c.View()[:2] == "ab" and c.Made() == 1
+    assert c.View()[c.I(1):c.I(3)] == "bc" and c.Made() == 3
+    assert (try c.View().SliceOf(1, 3) catch default "") == "bc" and c.Made() == 1
+}
+
+test "E16a: a slice of a call that fails" {
+    c := Calls()
+    assert (try c.Fails(true)[1:] catch default "none") == "bcdef" and c.Made() == 1
+    assert (try c.Fails(false)[1:] catch default "none") == "none" and c.Made() == 1
+}
+
+test "E16a: arrays, by value and by reference, and a field or an element of what a call gives" {
+    c := Calls.filled()
+    assert c.Nums()[1:] == Array<I64>[2, 3, 4, 5] and c.Made() == 1
+    assert c.NumsRef()[c.I(3):] == Array<I64>[4, 5] and c.Made() == 2
+    assert c.Me().A[4:] == Array<I64>[5] and c.Made() == 1
+    assert c.Me().S[4:] == "ef" and c.Made() == 1
+    assert c.List().View()[3:] == Array<I64>[3, 4] and c.Made() == 1
+    assert c.Rows[c.I(1)].A[1:] == Array<I64>[2, 3] and c.Made() == 1
+}
+
+test "E16a: a slice a call's array is written through" {
+    c := Calls()
+    c.NumsRef()[3:] = Array<I64>[8, 9]
+    assert c.Made() == 1 and c.A == Array<I64>[1, 2, 3, 8, 9]
+    c.Me().A[3:] += 1
+    assert c.Made() == 1 and c.A == Array<I64>[1, 2, 3, 9, 10]
+    n := 0
+    for x in c.NumsRef()[3:]: n += x
+    assert c.Made() == 1 and n == 19
+}
+
+test "E16a: in a loop, and only where it is reached" {
+    c := Calls()
+    for i in range 3 { assert c.View()[i:].Len() == 6 - i }
+    assert c.Made() == 3
+    x := c.View()[2:] if c.I(1) == 1 else c.View()[3:]
+    assert x == "cdef" and c.Made() == 2
+    assert not (c.I(1) == 2 and c.View()[1:] == "bcdef") and c.Made() == 1
+}
+
+test "E31: a declared type's Slice and Len are called on one receiver" {
+    c := Calls()
+    assert c.Range()[1:] == 4 and c.Made() == 1
+    assert c.Range()[:] == 5 and c.Made() == 1
+    assert c.Range()[c.I(2):] == 3 and c.Made() == 2
+    assert c.Me().P[1:] == 4 and c.Made() == 1
+}
+
+test "E31b: a store through At reads and writes back one receiver" {
+    c := Calls.filled()
+    c.List()[c.I(1)] += 2
+    assert c.Made() == 2 and c.V[1] == 3
+    c.List()[c.I(1)]++
+    assert c.Made() == 2 and c.V[1] == 4
+    c.List()[c.I(1)] **= 2
+    assert c.Made() == 2 and c.V[1] == 16
+    c.Me().W[c.I(1)] += 3
+    assert c.Made() == 2 and c.W.M == 3
+    c.Me().Rows[c.I(1)].X += 1
+    assert c.Made() == 2 and c.Rows[1].X == 3
+    c.Me().Rows[c.I(1)].A[c.I(2)] += 5
+    assert c.Made() == 3 and c.Rows[1].A[2] == 8
+    c.Me().Grid[c.I(0)][c.I(0)] += 5
+    assert c.Made() == 3 and c.Grid[0][0] == 9
+    c.Me().Grid[c.I(0)][c.I(0)] = 5
+    assert c.Made() == 3 and c.Grid[0][0] == 5
+}
+
+test "E32: a case compared with its payload reads one value" {
+    c := Calls()
+    assert c.Shape(0) == Shape.Circle(2.0) and c.Made() == 1
+    assert c.Shape(1) == Shape.Named("x") and c.Made() == 1
+    assert c.Shape(2) == Shape.Pair(1, 2) and c.Made() == 1
+    assert Shape.Pair(1, 2) == c.Shape(2) and c.Made() == 1
+    assert c.Shape(2) != Shape.Pair(1, 3) and c.Made() == 1
+    assert c.Shape(2) != Shape.Dot and c.Made() == 1
+    assert c.Me().H == Shape.Pair(_, 2) and c.Made() == 1
+}
+
+# K1: the same while compiling
+fn atCompileTime() I64 {
+    c := Calls()
+    n := c.Next()[1:].Len() * 1000 + c.Range()[1:] * 100
+    if c.Shape(2) == Shape.Pair(1, 2): n += 10
+    return n + c.Made()
+}
+
+assert atCompileTime() == 5413

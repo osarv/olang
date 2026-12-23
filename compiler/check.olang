@@ -5686,7 +5686,7 @@ fn (c mut Checker&) copyExpr(x typed.Expr&, old I64) typed.Expr& {
         }
         case typed.Expr.Prim(sp, ty, op, chk, args) { return typed.Expr.Prim(sp, ty, op, chk, c.copyAll(args, old)) }
         case typed.Expr.Slice(sp, ty, s) {
-            return typed.Expr.Slice(sp, ty, typed.Slice(c.copyPlace(s.Base, old), c.copyExpr(s.Lo, old), c.copyExpr(s.Hi, old), s.Checked))
+            return typed.Expr.Slice(sp, ty, typed.Slice(c.copyPlace(s.Base, old), c.copyExpr(s.Lo, old), c.copyExpr(s.Hi, old), s.Checked, s.ToEnd))
         }
         case typed.Expr.Cond(sp, ty, k) {
             a typed.Expr?& = null
@@ -10547,6 +10547,10 @@ fn (c mut Checker&) sliceOf(sp source.Span, b typed.Lvalue&, lo ast.Expr?&, hi a
             c.gap(sp, "a slice with no end of a type with no Len (E31)")
             return c.unknown(sp)
         }
+        # (an absent end reads the base again: what it runs, runs once)
+        sfrom := c.stmts.Len()
+        if hi is null: base ~ c.oncePlace(base)
+        pre :~ gather(c.stmts, sfrom)
         l :~ c.lit(sp, c.i64(), 0) if lo is null else c.value(c.exprTo(lo, c.i64()), lo.Span())
         h typed.Expr?& = null
         if hi is null: h ~ c.invoke(sp, sp, lm, c.read(sp, base), Array<ast.Expr&>(0), Array<typed.Expr&>(0))
@@ -10554,12 +10558,17 @@ fn (c mut Checker&) sliceOf(sp source.Span, b typed.Lvalue&, lo ast.Expr?&, hi a
         from := c.exprs.Len()
         c.exprs.Push(l)
         c.exprs.Push(h!)
-        return c.invoke(sp, sp, m, c.read(sp, base), Array<ast.Expr&>(0), gather(c.exprs, from))
+        x :~ c.invoke(sp, sp, m, c.read(sp, base), Array<ast.Expr&>(0), gather(c.exprs, from))
+        if pre.Len() == 0 or typeOf(x) == types.UnknownT: return x
+        return typed.Expr.Seq(sp, typeOf(x), typed.Seq(pre, x))
     }
     l typed.Expr?& = null
     if lo is null { l ~ c.lit(sp, c.i64(), 0) } else { l ~ c.exprTo(lo, c.i64()) }
     h typed.Expr?& = null
-    if hi is null {
+    toEnd := hi is null and not readsAgain(base)
+    if toEnd {
+        h ~ c.lit(sp, c.i64(), 0)
+    } else if hi is null {
         h ~ c.prim(sp, c.i64(), typed.PrimOp.Len, typed.Expr.Borrow(sp, c.P.T.Ref(t, types.ReadOnly), base), null)
     } else {
         h ~ c.exprTo(hi, c.i64())
@@ -10567,7 +10576,7 @@ fn (c mut Checker&) sliceOf(sp source.Span, b typed.Lvalue&, lo ast.Expr?&, hi a
     # T7c: a slice whose bounds give its length has it known - one that cannot fail (a checked one may, and gives a
     # clause's value instead, whose length is the running program's)
     rt := t if c.isNamed(t) else c.P.T.Array(c.P.T.Elem(at), c.sliceLength(at, lo, hi) if check == typed.Check.Abort else types.TypeId(0))
-    return typed.Expr.Slice(sp, c.P.T.Ref(rt, perm), typed.Slice(base, l!, h!, check))
+    return typed.Expr.Slice(sp, c.P.T.Ref(rt, perm), typed.Slice(base, l!, h!, check, toEnd))
 }
 
 # whether the array a value place holds may be written through a slice of it (E16a): not an immutable global's, nor
@@ -18508,6 +18517,18 @@ fn purePlace(p typed.Lvalue&) Bool {
     }
 }
 
+# whether place p may be read again where it stands, running nothing it reaches through twice: a pure place, or an
+# element of one by an index that is a literal or a local
+fn readsAgain(p typed.Lvalue&) Bool {
+    return match p {
+        case typed.Lvalue.Field(_, _, base, _): readsAgain(base)
+        case typed.Lvalue.Payload(_, _, pl): readsAgain(pl.Base)
+        case typed.Lvalue.Elem(_, _, e): readsAgain(e.Base) and (e.Index == typed.Expr.Lit or pureRead(e.Index))
+        case typed.Lvalue.Temp(_, _, x, _): pureRead(x)
+        case _: purePlace(p)
+    }
+}
+
 fn pureRead(x typed.Expr&) Bool {
     return match x {
         case typed.Expr.Read(_, _, p, _): purePlace(p)
@@ -21724,10 +21745,15 @@ fn (c mut Checker&) writeBack(sp source.Span, op token.Tok, p typed.Lvalue&, val
         sms.Push(sm)
     }
     # the place: each level's indices held, the outermost's first, left to right
+    # - with what each is reached through, read by At and again by SetAt: a call, an index computed, run once
     held mut Vec<Array<I64>&>& = Vec<Array<I64>&>()
     for _ in range nl: held.Push(Array<I64>(0))
+    froms mut Vec<typed.Lvalue?&>& = Vec<typed.Lvalue?&>()
+    for _ in range nl: froms.Push(null)
     for kk in range nl {
         l := nl - 1 - kk
+        from0 :~ c.atRecs[recs[l]].Base
+        froms[l] = c.oncePlace(from0) if kk == 0 else c.heldIndexes(from0)
         args :~ calls[l]
         for st in seqs[l]: c.emit(st)
         hs mut Array<I64>& = Array<I64>(args.Len() - 1)
@@ -21739,6 +21765,7 @@ fn (c mut Checker&) writeBack(sp source.Span, op token.Tok, p typed.Lvalue&, val
         }
         held[l] = hs
     }
+    p ~ c.heldIndexes(p)
     # the SetAt's own indices, then its value at its parameter's type
     pt := p.Type()
     setHeld Vec<I64>
@@ -21810,7 +21837,7 @@ fn (c mut Checker&) writeBack(sp source.Span, op token.Tok, p typed.Lvalue&, val
     for _ in range nl: bases.Push(null)
     for kk in range nl {
         l := nl - 1 - kk
-        base :~ c.atRecs[recs[l]].Base
+        base :~ froms[l]!
         if l + 1 < nl: base ~ c.replaceTemp(base, temps[l + 1])
         bases[l] = base
         hs :~ held[l]
@@ -25543,6 +25570,55 @@ fn (c mut Checker&) stable(p typed.Lvalue&) typed.Lvalue?& {
     }
 }
 
+# place p as one read any number of times gives the same and runs what it reaches through once: stable, and a value with
+# no place of its own (a call's) held by reference
+fn (c mut Checker&) oncePlace(p typed.Lvalue&) typed.Lvalue& {
+    match p {
+        case typed.Lvalue.Field(sp, ty, base, k) { return typed.Lvalue.Field(sp, ty, c.oncePlace(base), k) }
+        case typed.Lvalue.Payload(sp, ty, py) {
+            return typed.Lvalue.Payload(sp, ty, typed.Payload(c.oncePlace(py.Base), py.Tag, py.Checked))
+        }
+        case typed.Lvalue.Elem(sp, ty, e) {
+            b :~ c.oncePlace(e.Base)
+            return typed.Lvalue.Elem(sp, ty, typed.Elem(b, c.once(e.Index), e.Checked))
+        }
+        case typed.Lvalue.Deref(sp, ty, r) { return p if pureRead(r) else typed.Lvalue.Deref(sp, ty, c.onceRef(r)) }
+        case typed.Lvalue.Temp(sp, ty, x, _) {
+            if ty == types.UnknownT or pureRead(x): return p
+            if c.isRef(ty): return typed.Lvalue.Local(sp, ty, typed.LocalId(I32(c.heldRef(sp, ty, x))))
+            rt := c.P.T.Ref(ty, types.Writable)
+            h := c.heldRef(sp, rt, typed.Expr.Borrow(sp, rt, p))
+            return typed.Lvalue.Deref(sp, ty, c.readLocal(sp, h))
+        }
+        case _ { return p }
+    }
+}
+
+fn (c mut Checker&) onceRef(x typed.Expr&) typed.Expr& { return c.readLocal(x.Span(), c.heldRef(x.Span(), typeOf(x), x)) }
+
+# reference x in a hidden local, what is reached through it reached from where x was read (T25c)
+fn (c mut Checker&) heldRef(sp source.Span, t types.TypeId, x typed.Expr&) I64 {
+    h := c.local(source.NameId(0), sp, t, typed.LocalKind.Var, typed.Mark.Infer)
+    c.roLet(h, x)
+    c.emit(typed.Stmt.Let(sp, typed.LocalId(I32(h)), x))
+    return h
+}
+
+# the indexes place p is reached through held, in order, down to the element read through At it starts at (E31b)
+fn (c mut Checker&) heldIndexes(p typed.Lvalue&) typed.Lvalue& {
+    match p {
+        case typed.Lvalue.Field(sp, ty, base, k) { return typed.Lvalue.Field(sp, ty, c.heldIndexes(base), k) }
+        case typed.Lvalue.Payload(sp, ty, py) {
+            return typed.Lvalue.Payload(sp, ty, typed.Payload(c.heldIndexes(py.Base), py.Tag, py.Checked))
+        }
+        case typed.Lvalue.Elem(sp, ty, e) {
+            b :~ c.heldIndexes(e.Base)
+            return typed.Lvalue.Elem(sp, ty, typed.Elem(b, c.once(e.Index), e.Checked))
+        }
+        case _ { return p }
+    }
+}
+
 # x evaluated once: as it is where it is a local's read or a literal, else into a hidden local read where it was
 fn (c mut Checker&) once(x typed.Expr&) typed.Expr& {
     match x {
@@ -28147,7 +28223,12 @@ fn (c mut Checker&) caseCompare(sp source.Span, op token.Tok, xa ast.Expr&, pat 
     }
     base :~ readPlace(x)
     if base is null: base ~ typed.Lvalue.Temp(sp, xt, x, c.site(typed.SiteKind.Temp, sp))
-    r :~ c.caseTest(pat, base!, xt)
+    # (a payload compared reads x again: what x runs, runs once)
+    from := c.stmts.Len()
+    if pat == ast.Expr.Call: base ~ c.oncePlace(base!)
+    pre :~ gather(c.stmts, from)
+    is0 :~ c.caseTest(pat, base!, xt)
+    r :~ is0 if pre.Len() == 0 else typed.Expr.Seq(sp, types.BoolT, typed.Seq(pre, is0))
     return c.negate(sp, r) if op == token.Tok.NotEq else r
 }
 

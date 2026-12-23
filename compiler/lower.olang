@@ -3040,7 +3040,7 @@ fn (ln mut lowering&) hoistSlice(h mut hoistWalk&, sp source.Span, s typed.Slice
     key := spanKey(sp)
     was := try h.spans.Get(key) catch default true
     h.spans.Put(key, false)
-    if not was or not ln.isI64(s.Lo.Type()) or not ln.isI64(s.Hi.Type()) or not ln.fixedBase(h, s.Base): return
+    if not was or not ln.isI64(s.Lo.Type()) or not ln.isI64(s.Hi.Type()) or s.ToEnd or not ln.fixedBase(h, s.Base): return
     lo := try ln.affine(h, s.Lo, 0) catch { return }
     hi := try ln.affine(h, s.Hi, 0) catch { return }
     a1, b1, a2, b2 := lo.A, lo.B, hi.A, hi.B
@@ -8913,10 +8913,10 @@ fn (ln mut lowering&) slice(s typed.Slice&, ty types.TypeId, sp source.Span) mir
     base := ln.place(s.Base)
     ln.viewing = false
     lo := ln.val(s.Lo)
-    hi := ln.val(s.Hi)
+    hi := mir.Operand.None if s.ToEnd else ln.val(s.Hi)
     if ln.dead: return mir.Operand.None
     lo64 := ln.asI64(lo, s.Lo.Type(), sp)
-    hi64 := ln.asI64(hi, s.Hi.Type(), sp)
+    hi64 := ln.prim(typed.PrimOp.Len, mir.I64T, Array<mir.Operand>[mir.Operand.Copy(ln.mk(base))], sp) if s.ToEnd else ln.asI64(hi, s.Hi.Type(), sp)
     if s.Checked != typed.Check.None and not (ln.provenOn and ln.proven.Has(spanKey(sp))) {
         n := ln.prim(typed.PrimOp.Len, mir.I64T, Array<mir.Operand>[mir.Operand.Copy(ln.mk(base))], sp)
         a := ln.prim(typed.PrimOp.Ge, types.BoolT, Array<mir.Operand>[lo64, ln.constI64(0)], sp)

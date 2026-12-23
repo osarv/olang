@@ -45308,3 +45308,22 @@ functions: names, types and what may be null are gone.
 - **Turned down:** `mir.Fn.Dump`'s text, which is for a person: it leaves out types' parts and error lists' numbers.
 - Test: checks' `mirout`.
 
+
+## 2026-12-23: a call sliced with an end left off ran twice (E16a, E31b, E32)
+
+`String(t.Next()[1:])` called `Next` twice: once for the text, once for its length. The checker made the absent end as
+the length of the base's place, and a place that is a call's result runs the call wherever it is read. Nothing said so: a
+call that only computes gave the right answer slowly, one that changes something changed it twice.
+
+- **Every operator that reads its operand's place twice was gone through.** Wrong were: `[lo:]` and `[:]` of anything
+  reached through a call or a computed index (2 to the n runs for n slices of slices), stored through as well; the same of
+  a declared type's `Slice` and `Len`; `f()[i] += v`, `++` and `**=` where the collection has no `RefMut` for the element (read
+  through one call, written back through another); and `f() == Shape.Rect(1, 2)`, one run more per part compared. `[:hi]`,
+  `[lo:hi]`, `in`, `match`, chained comparisons and `==` of whole values were right.
+- **An array's or a text's length** is taken in lowering from the base as it was lowered (`typed.Slice.ToEnd`), so no
+  local is added and nothing about where the slice lives changes. A first version held the base in a hidden reference
+  local: `v[i].View()[1:]` over a Vec of Vecs then kept its copy of the element until the function returned.
+- **The other three** hold the place first (`oncePlace`): a call's reference in a hidden local, its value in a
+  temporary borrowed, each index that may run something. A place with no call and no computed index is read again as
+  before, so code that was right is compiled as it was.
+- Test: tests/callonce.olang counts the calls of each form; eight of its nine tests fail without the fix.
