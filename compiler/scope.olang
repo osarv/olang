@@ -344,6 +344,7 @@ type Scoper struct(P mut generic.Program&, Bodies Vec<mut typed.Body&>) {
     sums Vec<mut summary&>
     ctorOf Map<types.TypeId, I64>  # a type's constructor's body (twin 0)
     dtorOf Map<types.TypeId, I64>  # a type's destructor's body, by its representation
+    ownTypes Map<types.TypeId, I64>        # reachesOwn's answers, by type: 2 no, 3 yes
     stTypes Map<types.TypeId, I64> # storeThrough, once asked: 1 being asked, 2 no, 3 yes
     heldExact Map<pair.Pair<I64, I64>, Bool> # by body and call site: a result bound where its callee holds it exactly (bindResult)
     asTypes Map<pair.Pair<I64, I64>, I64> # admitsAt, by (type, writable): 1 being asked, 2 no, 3 yes
@@ -7136,6 +7137,78 @@ fn (s mut Scoper&) valueArgBy(c typed.Call&, k I64, what I64) Bool {
     return false
 }
 
+# whether a function called through a value may keep argument k's own storage (calleeKeepsSelf): one of its records' may;
+# where not all are known, its type's bound names the parameter (T21c - every obligation of a function it may be is
+# within that), or a parameter shares its scope, or what the parameter reaches could hold a reference to it, which is
+# no obligation (`r.next = r`)
+fn (s mut Scoper&) valueKeepsSelf(c typed.Call&, k I64) Bool {
+    rs := try s.callRecs.Get(I64(c.Site)) catch default fnRecs()
+    if rs.Full: return rs.Recs.View().Some(fn(x): return not s.uses(x.Body, k + 1 if x.Adapter else k, UseOwn))
+    fty := s.calleeType(c)
+    ps :~ s.P.T.Items(s.P.T.Params(fty))
+    if k >= ps.Len() or not s.isRef(ps[k]) or s.P.T.ShareOf(fty, k) >= 0: return true
+    for i in range ps.Len() {
+        if s.P.T.ShareOf(fty, i) == k: return true
+    }
+    for e in s.boundEdges(fty) {
+        if e.First == k or e.Second == k: return true
+    }
+    return s.reachesOwn(s.P.T.Referent(ps[k]))
+}
+
+# whether something a value of type t reaches through references could name the value's own storage, whole or a part of
+# it, by their types - an "any", a function value or a type parameter could name anything
+fn (s mut Scoper&) reachesOwn(t types.TypeId) Bool {
+    had := try s.ownTypes.Get(t) catch default 0
+    if had != 0: return had == 3
+    own Vec<types.TypeId>
+    s.partsDeep(t, own)
+    own.Push(t)
+    seen Map<types.TypeId, Bool>
+    work Vec<types.TypeId>
+    for p in own: work.Push(p)
+    r := false
+    for work.Len() > 0 and not r {
+        x := work.Pop()!
+        if seen.Has(x): continue
+        seen.Put(x, true)
+        match s.P.T.KindOf(x) {
+            case types.Kind.Ref {
+                y := s.P.T.Referent(x)
+                r = own.View().Some(fn(o): return s.mayName(y, o))
+                work.Push(y)
+            }
+            case types.Kind.Func, types.Kind.Var, types.Kind.Any, types.Kind.Unknown { r = true }
+            case types.Kind.ErrVal { if s.holds(x): r = true }
+            case types.Kind.Named {
+                if not s.P.T.HasBody(x) or s.P.T.DeclKindOf(s.P.T.DeclOf(x)) == types.DeclKind.Trait: r = true
+                for p in s.parts(x): work.Push(p)
+            }
+            case _ { for p in s.parts(x): work.Push(p) }
+        }
+    }
+    s.ownTypes.Put(t, 3 if r else 2)
+    return r
+}
+
+# every part of a value of type t held in place, at any depth, into out
+fn (s mut Scoper&) partsDeep(t types.TypeId, out mut Vec<types.TypeId>&) {
+    for p in s.parts(t) {
+        if p in out: continue
+        out.Push(p)
+        s.partsDeep(p, out)
+    }
+}
+
+# whether a reference to a y could name storage of type o: one type, or arrays of one element whatever their lengths
+# (T7c) - types declared over another as that (T29)
+fn (s mut Scoper&) mayName(y types.TypeId, o types.TypeId) Bool {
+    a, b := s.P.T.Repr(y), s.P.T.Repr(o)
+    if a == b: return true
+    if s.P.T.KindOf(a) != types.Kind.Array or s.P.T.KindOf(b) != types.Kind.Array: return false
+    return s.P.T.Repr(s.P.T.Elem(a)) == s.P.T.Repr(s.P.T.Elem(b))
+}
+
 # whether a callee may keep something in what its argument k names
 fn (s mut Scoper&) calleeKeepsArg(c typed.Call&, k I64) Bool {
     match c.Target {
@@ -7467,9 +7540,10 @@ fn (s mut Scoper&) ueStmt(b typed.Body&, st typed.Stmt?&, l I64, mode I64) Bool 
             return true
         }
         case typed.Stmt.Spawn(_, sw) {
-            # a task handed it keeps it past the call
+            # a task handed it keeps it past the call (UseOwn: a task ends before its join does, so before the call - it
+            # keeps what the call it is would keep)
             xs Vec<I64>
-            s.carried(sw.Task, xs)
+            if mode != UseOwn: s.carried(sw.Task, xs)
             if flHas(xs, l): return false
             for p in sw.Targets {
                 if p is null: continue
@@ -7606,7 +7680,7 @@ fn (s mut Scoper&) ueExpr(b typed.Body&, x typed.Expr?&, l I64, mode I64) Bool {
 # same way; for a view also to a read-only reference parameter or a by-value one
 fn (s mut Scoper&) ueCall(b typed.Body&, c typed.Call&, l I64, mode I64) Bool {
     match c.Target {
-        case typed.Callee.Value(f) { if not s.ueExpr(b, f, l, mode): return false }
+        case typed.Callee.Value(f) { if not s.ueLambda(b, f, l, mode) and not s.ueExpr(b, f, l, mode): return false }
         case _ { }
     }
     fty := s.calleeType(c)
@@ -7625,10 +7699,29 @@ fn (s mut Scoper&) ueCall(b typed.Body&, c typed.Call&, l I64, mode I64) Bool {
             continue
         }
         if handed == 0 {
+            if s.capturingLambda(a) and s.transient(callee, k) and s.ueLambda(b, a, l, mode): continue
             if not s.ueExpr(b, a, l, mode): return false
             continue
         }
         if callee < 0 or k >= ps.Len() or not s.ueHanded(callee, k, ps[k], handed, mode): return false
+    }
+    return true
+}
+
+# whether the lambda x, called where it is written or given to a callee keeping nothing of it (D16c), keeps nothing of
+# l's own storage past the call (UseOwn): what it captured of l is used in its body as UseOwn asks
+fn (s mut Scoper&) ueLambda(b typed.Body&, x typed.Expr&, l I64, mode I64) Bool {
+    lb := lambdaBody(x)
+    if mode != UseOwn or lb < 0 or s.Bodies[lb].Gen or not s.judged[lb]: return false
+    if s.logReads: s.readLog.Push(lb)
+    body :~ s.Bodies[lb]
+    for cp in lambdaCaptures(x) {
+        if isParamRead(cp.Outer, l) {
+            if not s.ueBlock(body, body.Root, I64(cp.Inner), mode): return false
+            continue
+        }
+        if flRootExpr(cp.Outer) == l and not s.numberField(cp.Outer, l): return false
+        if not s.ueExpr(b, cp.Outer, l, mode): return false
     }
     return true
 }
@@ -7880,85 +7973,124 @@ fn (s mut Scoper&) onlyCalled(ss Array<typed.Stmt&>&, from I64, l I64) Bool {
     return s.ocStmts(ss, from, l, false)
 }
 
-# whether every use of local l in these statements is a call through it (D16c) - or, where passOn, its being handed
-# straight on to a parameter of a named function keeping nothing of it (transient)
-fn (s mut Scoper&) ocStmts(ss Array<typed.Stmt&>&, from I64, l I64, passOn Bool) Bool {
+# whether every use of local l in these statements is a call through it (D16c), its being handed straight on to a
+# parameter of a named function keeping nothing of it (transient), or a capture used so (ocLambda) - a task's too where
+# given: l is a parameter, whose function was made before any join the body opens
+fn (s mut Scoper&) ocStmts(ss Array<typed.Stmt&>&, from I64, l I64, given Bool) Bool {
     for i in range from, ss.Len() {
-        if not s.ocStmt(ss[i], l, passOn): return false
+        if not s.ocStmt(ss[i], l, given): return false
     }
     return true
 }
 
-fn (s mut Scoper&) ocBlock(b typed.Block?&, l I64, passOn Bool) Bool {
+fn (s mut Scoper&) ocBlock(b typed.Block?&, l I64, given Bool) Bool {
     if b is null: return true
-    return s.ocStmts(b.Stmts, 0, l, passOn)
+    return s.ocStmts(b.Stmts, 0, l, given)
 }
 
-fn (s mut Scoper&) ocStmt(st typed.Stmt?&, l I64, passOn Bool) Bool {
+fn (s mut Scoper&) ocStmt(st typed.Stmt?&, l I64, given Bool) Bool {
     if st is null: return true
     match st {
-        case typed.Stmt.Let(_, _, x) { return s.ocExpr(x, l, passOn) }
-        case typed.Stmt.Assign(_, p, x) { return s.ocPlace(p, l, passOn) and s.ocExpr(x, l, passOn) }
-        case typed.Stmt.Eval(_, x) { return s.ocExpr(x, l, passOn) }
+        case typed.Stmt.Let(_, _, x) { return s.ocExpr(x, l, given) }
+        case typed.Stmt.Assign(_, p, x) { return s.ocPlace(p, l, given) and s.ocExpr(x, l, given) }
+        case typed.Stmt.Eval(_, x) { return s.ocExpr(x, l, given) }
         case typed.Stmt.If(_, i) {
-            return s.ocExpr(i.Test, l, passOn) and s.ocBlock(i.Then, l, passOn) and s.ocBlock(i.Else, l, passOn)
+            return s.ocExpr(i.Test, l, given) and s.ocBlock(i.Then, l, given) and s.ocBlock(i.Else, l, given)
         }
-        case typed.Stmt.Loop(_, body, post) { return s.ocBlock(body, l, passOn) and s.ocBlock(post, l, passOn) }
-        case typed.Stmt.Return(_, x), typed.Stmt.Suspend(_, x) { return s.ocExpr(x, l, passOn) }
-        case typed.Stmt.Assert(_, c, m) { return s.ocExpr(c, l, passOn) and s.ocExpr(m, l, passOn) }
-        case typed.Stmt.Exit(_, _, m) { return s.ocExpr(m, l, passOn) }
-        case typed.Stmt.Block(_, b) { return s.ocBlock(b, l, passOn) }
-        case typed.Stmt.Defer(_, b) { return s.ocBlock(b, l, passOn) }
+        case typed.Stmt.Loop(_, body, post) { return s.ocBlock(body, l, given) and s.ocBlock(post, l, given) }
+        case typed.Stmt.Return(_, x), typed.Stmt.Suspend(_, x) { return s.ocExpr(x, l, given) }
+        case typed.Stmt.Assert(_, c, m) { return s.ocExpr(c, l, given) and s.ocExpr(m, l, given) }
+        case typed.Stmt.Exit(_, _, m) { return s.ocExpr(m, l, given) }
+        case typed.Stmt.Block(_, b) { return s.ocBlock(b, l, given) }
+        case typed.Stmt.Defer(_, b) { return s.ocBlock(b, l, given) }
         case typed.Stmt.Join(_, jn) {
-            if not s.ocBlock(jn.Code, l, passOn): return false
+            if not s.ocBlock(jn.Code, l, given): return false
             for c in jn.Clauses {
-                if not s.ocBlock(c.Code, l, passOn): return false
+                if not s.ocBlock(c.Code, l, given): return false
             }
             return true
         }
         case typed.Stmt.Spawn(_, sw) {
-            # a task calling through it takes it to another thread: a use as a value
-            if taskCallsThrough(sw.Task, l): return false
+            # a task calling through it, or handed it, ends before its join does (P2), so before the call l was given in
+            # returns - but a local's lambda would be made again by a loop's next turn, its last one's task still running
+            if not given and taskTakes(sw.Task, l): return false
             for p in sw.Targets {
                 if p is null: continue
-                if not s.ocPlace(p, l, passOn): return false
+                if not s.ocPlace(p, l, given): return false
             }
-            if not s.ocExpr(sw.Task, l, passOn): return false
+            if not s.ocExpr(sw.Task, l, given): return false
             for c in sw.Clauses {
-                if not s.ocExpr(c.Handler, l, passOn): return false
+                if not s.ocExpr(c.Handler, l, given): return false
             }
             return true
         }
-        case typed.Stmt.Yield(_, x) { return s.ocExpr(x, l, passOn) }
+        case typed.Stmt.Yield(_, x) { return s.ocExpr(x, l, given) }
         case _ { return true }
     }
 }
 
-# whether a task is a call through a function value local l is the root of
-fn taskCallsThrough(tk typed.Expr&, l I64) Bool {
+# whether a task calls through function value local l, or is handed it
+fn taskTakes(tk typed.Expr&, l I64) Bool {
     if not (tk == typed.Expr.Call): return false
-    match tk.c.Target {
-        case typed.Callee.Value(f) { return flRootExpr(f) == l }
-        case _ { }
+    if tk.c.Args.Some(fn(a): return flRootExpr(a) == l): return true
+    return match tk.c.Target {
+        case typed.Callee.Value(f): flRootExpr(f) == l or lambdaCaptures(f).Some(fn(cp): return flRootExpr(cp.Outer) == l)
+        case _: false
     }
-    return false
 }
 
-fn (s mut Scoper&) ocExprs(xs Array<typed.Expr&>&, l I64, passOn Bool) Bool {
-    for x in xs {
-        if not s.ocExpr(x, l, passOn): return false
+# whether every use of local l in the lambda x, one that ends before the call it is written in does (D16c) - called where
+# it is written, a task or not, or given to a parameter whose callee keeps nothing of it - is one ocStmts allows: what a
+# lambda captured of l is a name of its own for it
+fn (s mut Scoper&) ocLambda(x typed.Expr&, l I64) Bool {
+    lb := lambdaBody(x)
+    if lb < 0 or s.Bodies[lb].Gen: return false
+    if s.logReads: s.readLog.Push(lb)
+    for cp in lambdaCaptures(x) {
+        if flRootExpr(cp.Outer) != l {
+            if not s.ocExpr(cp.Outer, l, true): return false
+            continue
+        }
+        if not isParamRead(cp.Outer, l) or not s.ocBlock(s.Bodies[lb].Root, I64(cp.Inner), true): return false
     }
     return true
 }
 
-fn (s mut Scoper&) ocExpr(x typed.Expr?&, l I64, passOn Bool) Bool {
+# the body of the lambda x is, -1 for any other expression
+fn lambdaBody(x typed.Expr&) I64 {
+    return match x {
+        case typed.Expr.Fn(_, _, f): I64(f.body) if f == typed.FnVal.Lambda else -1
+        case typed.Expr.Away(_, _, y): lambdaBody(y)
+        case _: -1
+    }
+}
+
+# what the lambda x is captures, nothing for any other expression
+fn lambdaCaptures(x typed.Expr&) Array<typed.Capture&>& {
+    return match x {
+        case typed.Expr.Fn(_, _, f): f.captures if f == typed.FnVal.Lambda else Array<typed.Capture&>[]
+        case typed.Expr.Away(_, _, y): lambdaCaptures(y)
+        case _: Array<typed.Capture&>[]
+    }
+}
+
+fn (s mut Scoper&) ocExprs(xs Array<typed.Expr&>&, l I64, given Bool) Bool {
+    for x in xs {
+        if not s.ocExpr(x, l, given): return false
+    }
+    return true
+}
+
+fn (s mut Scoper&) ocExpr(x typed.Expr?&, l I64, given Bool) Bool {
     if x is null: return true
     match x {
-        case typed.Expr.Read(_, _, p, _), typed.Expr.Borrow(_, _, p), typed.Expr.Take(_, _, p) { return s.ocPlace(p, l, passOn) }
-        case typed.Expr.Promote(_, _, pr) { return s.ocExpr(pr.X, l, passOn) }
+        case typed.Expr.Read(_, _, p, _), typed.Expr.Borrow(_, _, p), typed.Expr.Take(_, _, p) { return s.ocPlace(p, l, given) }
+        case typed.Expr.Promote(_, _, pr) { return s.ocExpr(pr.X, l, given) }
         case typed.Expr.Call(_, _, c) {
             match c.Target {
-                case typed.Callee.Value(f) { if flRootExpr(f) != l and not s.ocExpr(f, l, passOn): return false }
+                case typed.Callee.Value(f) {
+                    if flRootExpr(f) != l and not s.ocLambda(f, l) and not s.ocExpr(f, l, given): return false
+                }
                 case _ { }
             }
             callee := match c.Target {
@@ -7967,75 +8099,77 @@ fn (s mut Scoper&) ocExpr(x typed.Expr?&, l I64, passOn Bool) Bool {
             }
             for i in range c.Args.Len() {
                 a :~ c.Args[i]
-                if passOn and flRootExpr(a) == l and callee >= 0 and s.transient(callee, i): continue
-                if not s.ocExpr(a, l, passOn): return false
+                if callee >= 0 and (isParamRead(a, l) or s.capturingLambda(a)) and s.transient(callee, i) {
+                    if isParamRead(a, l) or s.ocLambda(a, l): continue
+                }
+                if not s.ocExpr(a, l, given): return false
             }
             return true
         }
-        case typed.Expr.Make(_, _, m) { return s.ocExprs(m.Items, l, passOn) and s.ocExpr(m.Length, l, passOn) }
-        case typed.Expr.Collect(_, _, c) { return s.ocExpr(c.Reserve, l, passOn) and s.ocBlock(c.Loop, l, passOn) }
-        case typed.Expr.Prim(_, _, _, _, args) { return s.ocExprs(args, l, passOn) }
+        case typed.Expr.Make(_, _, m) { return s.ocExprs(m.Items, l, given) and s.ocExpr(m.Length, l, given) }
+        case typed.Expr.Collect(_, _, c) { return s.ocExpr(c.Reserve, l, given) and s.ocBlock(c.Loop, l, given) }
+        case typed.Expr.Prim(_, _, _, _, args) { return s.ocExprs(args, l, given) }
         case typed.Expr.Slice(_, _, sl) {
-            return s.ocPlace(sl.Base, l, passOn) and s.ocExpr(sl.Lo, l, passOn) and s.ocExpr(sl.Hi, l, passOn)
+            return s.ocPlace(sl.Base, l, given) and s.ocExpr(sl.Lo, l, given) and s.ocExpr(sl.Hi, l, given)
         }
         case typed.Expr.Cond(_, _, c) {
-            return s.ocExpr(c.C, l, passOn) and s.ocExpr(c.A, l, passOn) and s.ocExpr(c.B, l, passOn)
+            return s.ocExpr(c.C, l, given) and s.ocExpr(c.A, l, given) and s.ocExpr(c.B, l, given)
         }
-        case typed.Expr.Seq(_, _, q) { return s.ocStmts(q.Stmts, 0, l, passOn) and s.ocExpr(q.X, l, passOn) }
+        case typed.Expr.Seq(_, _, q) { return s.ocStmts(q.Stmts, 0, l, given) and s.ocExpr(q.X, l, given) }
         case typed.Expr.Match(_, _, m) {
-            if not s.ocStmts(m.Held, 0, l, passOn): return false
+            if not s.ocStmts(m.Held, 0, l, given): return false
             for a in m.Arms {
-                if not s.ocArm(a, l, passOn): return false
+                if not s.ocArm(a, l, given): return false
             }
-            return s.ocArm(m.NoMatch, l, passOn)
+            return s.ocArm(m.NoMatch, l, given)
         }
         case typed.Expr.Try(_, _, t) {
-            if not s.ocExpr(t.X, l, passOn): return false
+            if not s.ocExpr(t.X, l, given): return false
             for c in t.Clauses {
-                if not s.ocBlock(c.Code, l, passOn) or not s.ocExprs(c.Defaults, l, passOn): return false
+                if not s.ocBlock(c.Code, l, given) or not s.ocExprs(c.Defaults, l, given): return false
             }
             return true
         }
         case typed.Expr.Fn(_, _, f) {
-            if f == typed.FnVal.Adapter: return s.ocExpr(f.receiver, l, passOn)
+            if f == typed.FnVal.Adapter: return s.ocExpr(f.receiver, l, given)
             if f != typed.FnVal.Lambda: return true
             # a capture of it is a use as a value
             for cp in f.captures {
-                if flRootExpr(cp.Outer) == l or not s.ocExpr(cp.Outer, l, passOn): return false
+                if flRootExpr(cp.Outer) == l or not s.ocExpr(cp.Outer, l, given): return false
             }
             return true
         }
         case typed.Expr.Text(_, _, t) {
             for pc in t.Pieces {
-                if pc == typed.Piece.Render and not s.ocExpr(pc.x, l, passOn): return false
+                if pc == typed.Piece.Render and not s.ocExpr(pc.x, l, given): return false
             }
             return true
         }
-        case typed.Expr.Away(_, _, y) { return s.ocExpr(y, l, passOn) }
+        case typed.Expr.Away(_, _, y) { return s.ocExpr(y, l, given) }
         case _ { return true }
     }
 }
 
-fn (s mut Scoper&) ocArm(a typed.Arm?&, l I64, passOn Bool) Bool {
+fn (s mut Scoper&) ocArm(a typed.Arm?&, l I64, given Bool) Bool {
     if a is null: return true
     for alt in a.Alts {
-        if not s.ocExpr(alt.Test, l, passOn): return false
+        if not s.ocExpr(alt.Test, l, given): return false
         for bd in alt.Binds {
-            if not s.ocExpr(bd.From, l, passOn): return false
+            if not s.ocExpr(bd.From, l, given): return false
         }
     }
-    return s.ocExpr(a.Guard, l, passOn) and s.ocBlock(a.Code, l, passOn) and s.ocExpr(a.Value, l, passOn)
+    return s.ocExpr(a.Guard, l, given) and s.ocBlock(a.Code, l, given) and s.ocExpr(a.Value, l, given)
 }
 
 # a place's uses of l: a place rooted at it is a use as a value
-fn (s mut Scoper&) ocPlace(p typed.Lvalue&, l I64, passOn Bool) Bool {
+fn (s mut Scoper&) ocPlace(p typed.Lvalue&, l I64, given Bool) Bool {
     match p {
         case typed.Lvalue.Local(_, _, id) { return I64(id) != l }
-        case typed.Lvalue.Deref(_, _, r) { return s.ocExpr(r, l, passOn) }
-        case typed.Lvalue.Field(_, _, b, _) { return s.ocPlace(b, l, passOn) }
-        case typed.Lvalue.Elem(_, _, e) { return s.ocPlace(e.Base, l, passOn) and s.ocExpr(e.Index, l, passOn) }
-        case typed.Lvalue.Payload(_, _, pl) { return s.ocPlace(pl.Base, l, passOn) }
-        case typed.Lvalue.Temp(_, _, v, _) { return s.ocExpr(v, l, passOn) }
+        case typed.Lvalue.Deref(_, _, r) { return s.ocExpr(r, l, given) }
+        case typed.Lvalue.Field(_, _, b, _) { return s.ocPlace(b, l, given) }
+        case typed.Lvalue.Elem(_, _, e) { return s.ocPlace(e.Base, l, given) and s.ocExpr(e.Index, l, given) }
+        case typed.Lvalue.Payload(_, _, pl) { return s.ocPlace(pl.Base, l, given) }
+        case typed.Lvalue.Temp(_, _, v, _) { return s.ocExpr(v, l, given) }
         case _ { return true }
     }
 }
@@ -11511,8 +11645,10 @@ fn (s mut Scoper&) fnVal(f typed.FnVal&, d Term, sp source.Span) Val {
             # d, where what it captured outlives that, or where the targets keep the result where its default hands back
             # storage of what it captured (clauseGives): its copies of captured values go with it, a new one each turn of a
             # loop reclaimed with the turn)
+            # (D16e: a spawned lambda, called by its task only, likewise at its join - but where its result may be storage it
+            # captured, a copy of its own included)
             to := s.clauseAt if clause and s.givesCapture(lb) else d
-            if clause and to.Runs() and at == home and s.order(home, to) == Holds: at = to
+            if (clause or spawned and not s.givesCapture(lb)) and to.Runs() and at == home and s.order(home, to) == Holds: at = to
             s.build(site, at)
             s.plan.Pass(site, scopes.ToArray())
             # D16d: it lives no longer than any of its captures - one not shown to outlive the innermost found is a term
@@ -11551,6 +11687,12 @@ fn (s mut Scoper&) fnVal(f typed.FnVal&, d Term, sp source.Span) Val {
             return Val.existing(t)
         }
     }
+}
+
+# whether x adapts an instance (E31) that no Str's receiver holds
+fn (s mut Scoper&) adapterHeld(x typed.Expr&) Bool {
+    r :~ adapterRecv(s.unAway(x))
+    return r is not null and not s.noBuildTerm(s.peekTerm(r))
 }
 
 # a closure site placed in the caller's frame: nothing built anywhere (D16c)
@@ -12299,7 +12441,8 @@ fn (s mut Scoper&) argExisting(c typed.Call&, i I64, owner Array<I64>&, beta Arr
     a :~ c.Args[i]
     # a capturing lambda made for a callee keeping nothing of it lives in this frame (D16c) - a task's not: the task runs
     # on after the spawner's frame moves on, so it lives where what it captured does, at the join's level (P2, R4)
-    if not spawned and s.capturingLambda(a) and s.transient(s.bodyOf(c.Target), i): s.onFrame = true
+    # - and so a Call adapter (E31), but one of a Str's receiver's part, which is lent to none (E11c)
+    if not spawned and (s.capturingLambda(a) or s.adapterHeld(a)) and s.transient(s.bodyOf(c.Target), i): s.onFrame = true
     pk := s.landArgPart(c, i, owner, beta, ev, dest)
     v := s.val(a, Term.None)
     if pk >= 0: s.partDest.Remove(pk)
@@ -12713,6 +12856,7 @@ fn (s mut Scoper&) calleeKeepsSelf(c typed.Call&, k I64) Bool {
     return match c.Target {
         case typed.Callee.Body(id): not s.uses(I64(id), k, UseOwn)
         case typed.Callee.Extern(_), typed.Callee.Helper(_, _): false
+        case typed.Callee.Value(_): s.valueKeepsSelf(c, k)
         case _: true
     }
 }

@@ -906,6 +906,11 @@ fn freeing(r mut report&) ? Failed {
     try r.expect(outOf(dir).EndsWith("flat 200000\n"), "joins kept what its joins made", dir)
     try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=20 joins.olang > out.txt 2>&1") == 0, "joins interpreted", dir)
     try r.expect(outOf(dir) == "flat 200\n", "joins interpreted output", dir)
+    # (tasklambdas: a lambda made for a callee handing it to tasks, and a loop's copy it captured, kept a call and a turn;
+    # each line says "flat" or how far it grew)
+    try r.expect(sh(dir, "\"$OLANG\" tasklambdas.olang > out.txt 2>&1") == 0, "tasklambdas", dir)
+    try r.expect(outOf(dir).Contains("method: flat\n") and not outOf(dir).Contains("grew by"), "tasklambdas kept what its tasks were handed", dir)
+    try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=8 tasklambdas.olang > out.txt 2>&1") == 0, "tasklambdas interpreted", dir)
     try r.expect(sh(dir, "\"$OLANG\" -check tempref.olang > out.txt 2>&1") == 0, "tempref", dir)
     try r.expect(outOf(dir).EndsWith("flat flat 0\n"), "tempref kept its calls' temporaries", dir)
     try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=100 tempref.olang > out.txt 2>&1") == 0, "tempref interpreted", dir)
@@ -3675,7 +3680,7 @@ fn strheld(r mut report&) ? Failed {
 }
 
 # D16c: a capturing lambda held in a local keeps its environment in the frame exactly when every use the checker made of
-# the local is a call through it - one passed on, stored, captured by a later lambda, spawned, compared with "is",
+# the local is a call through it, or its being passed to a function keeping nothing of it - one handed back, stored, captured by a later lambda, spawned, compared with "is",
 # assigned to another local or returned never does (envcheck.olang counts the environments made in a stack slot and in
 # an arena), and each runs clean built, built -s and interpreted
 test "a local lambda only ever called keeps its environment in the frame, and no other" { assert passed("frameenv") }
@@ -3690,8 +3695,8 @@ fn frameenv(r mut report&) ? Failed {
         try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" " + $n + ".olang > out.txt 2>&1") == 0, $n + " -i", dir)
     }
     try r.expect(sh(dir, "\"$OLANG\" build envcheck.olang > out.txt 2>&1") == 0, "envcheck", dir)
-    try r.expect(sh(dir, "./build/envcheck build/frameonly.main.ll > out.txt") == 0 and outOf(dir) == "3 0\n"
-                 "frameonly's three environments in the frame", dir)
+    try r.expect(sh(dir, "./build/envcheck build/frameonly.main.ll > out.txt") == 0 and outOf(dir) == "4 0\n"
+                 "frameonly's four environments in the frame", dir)
     try r.expect(sh(dir, "./build/envcheck build/frameescapes.main.ll > out.txt") == 0 and outOf(dir) == "0 8\n"
                  "no environment of a local that leaves the frame in it", dir)
 }
