@@ -108,6 +108,9 @@ test block cannot make (programs that must fail to compile, whole builds) live i
 - `heldexact.olang` - a writable reference read out of a vector (`b := bs[i]` for a `Vec<mut N&>`) and kept by a
   local lives where the vector does (O25g, O26a): kept outside a block, linked to, pushed into, captured, given to a task;
   read back after an arena churn, decided while compiling beside the run time.
+- `globalthrough.olang` - a writable reference a call hands back - a global's, an argument's - passed straight on to a call
+  that stores through it (O18c): through wrappers, conditionals, matches, tries, function values, a task; read back after
+  an arena churn.
 - `globalview.olang` - a method's local made from its receiver's array field (`d := f.data`) in a program with a mutable
   global of the type (D9h): read in place, the global's or a local's, where nothing its block runs may write a global;
   the copy it means where a call in it may.

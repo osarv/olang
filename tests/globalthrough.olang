@@ -1,0 +1,615 @@
+# A writable reference a call hands back to storage that is there already - a global's, or one of its arguments' - passed
+# straight on to a call that stores through it: what is stored is built where that storage lives (O13, O18c), never in the
+# block the call stands in, which gives it back as it closes. Each form of the call - on its own, through a wrapper, a
+# conditional, a match, a try, a function value, a task - stores into a global from a function of its own, whose
+# storage is written over after it returns.
+
+type Prog struct() {
+    Fns Vec<Vec<I64>>
+    Name String = ""
+    Sub Kid = Kid()
+}
+fn (p mut Prog&) Fill(n I64) { for i in range n: p.Fns.Push(row(i)) }
+fn (p mut Prog&) Me() mut Prog& { return p }
+type Kid struct() { Rows Vec<Vec<I64>> }
+type Wrap struct(P mut Prog&) { P }
+type Missing error { No }
+Whole mut Vec<Prog> = Vec<Prog>()
+One mut Prog = Prog()
+Ref mut Prog& = Prog()
+fn row(i I64) Vec<I64> {
+    v := Vec<I64>()
+    for j in range 10: v.Push(i * 1000 + j)
+    return v
+}
+fn Prog.Make() mut Prog& {
+    if Whole.Len() == 0: Whole.Push(Prog())
+    return Whole.RefMut(0)
+}
+fn Prog.One() mut Prog& { return One }
+fn Prog.Ref() mut Prog& { return Ref }
+fn Prog.TryMake(ok Bool) mut Prog& ? Missing {
+    if not ok: error Missing.No
+    return Prog.Make()
+}
+fn Prog.At(i I64) mut Prog& { return Prog.Make() if i == 0 else Prog.One() }
+fn same(p mut Prog&) mut Prog& { return p }
+fn Kid.Get() mut Kid& { return Prog.Make().Sub }
+fn fns() mut Vec<Vec<I64>>& { return Prog.Make().Fns }
+fn into(out mut Prog&, n I64) { for i in range n: out.Fns.Push(row(i)) }
+fn intoRows(out mut Vec<Vec<I64>>&, n I64) { for i in range n: out.Push(row(i)) }
+fn intoKid(out mut Kid&, n I64) { for i in range n: out.Rows.Push(row(i)) }
+fn into2(a mut Prog&, b mut Prog&, n I64) { for i in range n {
+    a.Fns.Push(row(i))
+    b.Fns.Push(row(i))
+} }
+fn named(out mut Prog&, n I64) { out.Name = "name " + $n + " of a program" }
+fn sumOf(v Vec<Vec<I64>>&) I64 {
+    s := 0
+    for f in v { for x in f: s += x }
+    return s
+}
+fn churn() { for _ in range 20 { for i in range 100: assert row(i).Len() == 10 } }
+fn Prog.Wrapped() mut Prog& { return Prog.Make() }
+fn Prog.If(i I64) mut Prog& {
+    if i == 0: return Prog.Make()
+    return Prog.One()
+}
+fn Prog.Rec(i I64) mut Prog& {
+    if i == 0: return One
+    return Prog.Rec(i - 1)
+}
+fn Prog.RecIn(i I64) mut Prog& {
+    if i == 0: return One
+    into(Prog.RecIn(i - 1), 5)
+    return One
+}
+fn viaParam(q mut Prog&, n I64) { into(q.Me() if n > 5 else q.Me().Me(), n) }
+fn viaParam2(q mut Prog&, n I64) { into(q.Me() if n > 5 else q, n) }
+fn trySame(p mut Prog&, ok Bool) mut Prog& ? Missing {
+    if not ok: error Missing.No
+    return p
+}
+fn viaParam3(q mut Prog&, n I64) { into(try trySame(q, false) catch default q.Me(), n) }
+fn viaFn(f GetP&, n I64) { into(f(), n) }
+type GetP fn() mut Prog&
+type Holder struct(F GetP&) { F }
+type Reader trait { Rows() Vec<Vec<I64>>& }
+type Src struct() { X I64 = 0 }
+fn (s Src&) Get() mut Prog& { return Prog.Make() }
+fn viaGen<T>(g T&, n I64) { into(g.Get(), n) }
+fn Wrap.Get() Wrap { return Wrap(One) }
+fn dflt(n I64, p mut Prog& = Prog.Make()) { into(p, n) }
+fn Prog.Maybe() mut Prog?& { return One }
+fn viaP1(q mut Prog&, n I64) { into(match n { case 1: q.Me() case _: q.Me().Me() }, n) }
+fn viaP2(q mut Prog&, r mut Prog&, n I64) { into(q.Me() if n > 5 else r.Me(), n) }
+fn viaP3(q mut Prog&, n I64) { into(q.Me() if n > 5 else Prog(), n) }
+fn viaP4(q mut Prog&, n I64) { into(try Prog.New(false) catch default q.Me(), n) }
+fn Prog.New(ok Bool) mut Prog& ? Missing {
+    if not ok: error Missing.No
+    return Prog()
+}
+fn viaP5(q mut Prog&, n I64) { into(q.Me() if n > 200 else q.Me() if n > 5 else q.Me(), n) }
+fn viaP6(q mut Prog&, n I64) {
+    l mut Prog& = q.Me() if n > 5 else q.Me().Me()
+    into(l, n)
+}
+fn viaP7(q mut Prog&, n I64) { same(q.Me() if n > 5 else q.Me().Me()).Fill(n) }
+fn viaP8(q mut Prog&, r mut Prog&, n I64) { into(same(q if n > 5 else r), n) }
+fn viaP9(q mut Prog&, r mut Prog&, n I64) { same(q.Me() if n > 5 else r.Me()).Fill(n) }
+fn viaP10(q mut Prog&, r mut Prog&, n I64) { into(try trySame(q, false) catch default r.Me(), n) }
+fn viaP11(q mut Prog&, n I64) {
+    l := Prog()
+    into(l.Me() if n < 5 else q.Me(), n)
+}
+fn viaP12(q mut Prog&, r mut Prog&, n I64) { into2(q.Me() if n > 5 else r.Me(), r, n) }
+
+# a global read through an "any" (T32a: only a writable one is refused, checks/cases/t32aglobalref.olang)
+fn (s Src&) Rows() Vec<Vec<I64>>& { return One.Fns }
+fn rowsOf(r any Reader&) I64 { return r.Rows().Len() }
+
+# what a form stored, read after the storage given back is used again
+fn stays(v Vec<Vec<I64>>&) Bool {
+    a := sumOf(v)
+    churn()
+    return a > 0 and sumOf(v) == a
+}
+
+fn reset() {
+    Whole[0] = Prog()
+    One.Fns = Vec<Vec<I64>>()
+}
+
+fn directF(n I64) {
+    into(Prog.Make(), n)
+}
+
+fn oneF(n I64) {
+    into(Prog.One(), n)
+}
+
+fn refF(n I64) {
+    into(Prog.Ref(), n)
+}
+
+fn tryF(n I64) {
+    into(Prog.TryMake(true)!, n)
+}
+
+fn catchF(n I64) {
+    into(try Prog.TryMake(true) catch { return }, n)
+}
+
+fn trydefF(n I64) {
+    into(try Prog.TryMake(false) catch default Prog.Make(), n)
+}
+
+fn condF(n I64) {
+    into(Prog.Make() if n > 5 else Prog.One(), n)
+}
+
+fn atF(n I64) {
+    into(Prog.At(1), n)
+}
+
+fn nestedF(n I64) {
+    into(same(Prog.Make()), n)
+}
+
+fn nested2F(n I64) {
+    into(same(same(Prog.Make())), n)
+}
+
+fn methodF(n I64) {
+    Prog.Make().Fill(n)
+}
+
+fn methodsF(n I64) {
+    Prog.Make().Me().Fill(n)
+}
+
+fn fieldF(n I64) {
+    intoRows(Prog.Make().Fns, n)
+}
+
+fn fieldkidF(n I64) {
+    intoKid(Prog.Make().Sub, n)
+}
+
+fn kidF(n I64) {
+    intoKid(Kid.Get(), n)
+}
+
+fn kidrowsF(n I64) {
+    intoRows(Kid.Get().Rows, n)
+}
+
+fn fnsF(n I64) {
+    intoRows(fns(), n)
+}
+
+fn pushF(n I64) {
+    for i in range n: fns().Push(row(i))
+}
+
+fn pushfF(n I64) {
+    for i in range n: Prog.Make().Fns.Push(row(i))
+}
+
+fn twoF(n I64) {
+    into2(Prog.Make(), Prog.One(), n)
+}
+
+fn twolocF(n I64) {
+    q mut Prog& = Prog.One()
+    into2(q, Prog.Make(), n)
+}
+
+fn twosameF(n I64) {
+    into2(Prog.Make(), Prog.Make(), n)
+}
+
+fn twolocalF(n I64) {
+    l := Prog()
+    into2(l, Prog.Make(), n)
+}
+
+fn twolocal2F(n I64) {
+    l := Prog()
+    into2(Prog.Make(), l, n)
+}
+
+fn loopF(n I64) {
+    for i in range n: into(Prog.Make(), i % 3)
+}
+
+fn fnvalF(n I64) {
+    f := into
+    f(Prog.Make(), n)
+}
+
+fn getvalF(n I64) {
+    g := Prog.Make
+    into(g(), n)
+}
+
+fn lambdaF(n I64) {
+    h := fn(p mut Prog&) { into(p, n) }
+    h(Prog.Make())
+}
+
+fn wrapF(n I64) {
+    w := Wrap(Prog.Make())
+    into(w.P, n)
+}
+
+fn wrap2F(n I64) {
+    into(Wrap(Prog.Make()).P, n)
+}
+
+fn elemF(n I64) {
+    into(Whole.RefMut(I64(Prog.Make().Name.Len())), n)
+}
+
+fn joinF(n I64) {
+    join: spawn into(Prog.Make(), n)
+}
+
+fn assignk2F(n I64) {
+    Prog.Make().Sub.Rows = [row(1), row(2)].ToVec()
+}
+
+fn wrappedF(n I64) {
+    into(Prog.Wrapped(), n)
+}
+
+fn wrapped2F(n I64) {
+    Prog.Wrapped().Fill(n)
+}
+
+fn iffF(n I64) {
+    into(Prog.If(1), n)
+}
+
+fn recF(n I64) {
+    into(Prog.Rec(3), n)
+}
+
+fn recinnerF(n I64) {
+    Prog.RecIn(3)
+}
+
+fn matchvF(n I64) {
+    into(match n { case 1: Prog.One() case _: Prog.Make() }, n)
+}
+
+fn condnewF(n I64) {
+    into(Prog.Make() if n > 5 else Prog(), n)
+}
+
+fn paramcondF(n I64) {
+    viaParam(One, n)
+}
+
+fn paramcond2F(n I64) {
+    viaParam2(One, n)
+}
+
+fn paramtryF(n I64) {
+    viaParam3(One, n)
+}
+
+fn fnparamF(n I64) {
+    viaFn(Prog.Make, n)
+}
+
+fn fnfieldF(n I64) {
+    h := Holder(Prog.Make)
+    into(h.F(), n)
+}
+
+fn genericF(n I64) {
+    viaGen(Src(), n)
+}
+
+fn wrapvalF(n I64) {
+    into(Wrap.Get().P, n)
+}
+
+fn loclamF(n I64) {
+    g := fn() mut Prog& { return Prog.Make() }
+    into(g(), n)
+}
+
+fn holdF(n I64) {
+    w Wrap = Wrap(Prog.Wrapped())
+    into(w.P, n)
+}
+
+fn defaultargF(n I64) {
+    dflt(n)
+}
+
+fn nameF(n I64) {
+    named(Prog.Make(), n)
+    assert Prog.Make().Name.Len() > 5
+    into(Prog.Make(), n)
+}
+
+fn nullableF(n I64) {
+    p := Prog.Maybe()
+    if p is not null: into(p, n)
+}
+
+fn nullable2F(n I64) {
+    into(Prog.Maybe()!, n)
+}
+
+fn bothlF(n I64) {
+    for _ in range n { l := Prog()
+        into2(Prog.Make(), l, 2) }
+}
+
+fn pc1F(n I64) {
+    viaP1(One, n)
+}
+
+fn pc2F(n I64) {
+    viaP2(One, Prog.Make(), n)
+}
+
+fn pc3F(n I64) {
+    viaP3(One, n)
+}
+
+fn pc4F(n I64) {
+    viaP4(One, n)
+}
+
+fn pc5F(n I64) {
+    viaP5(One, n)
+}
+
+fn pc6F(n I64) {
+    viaP6(One, n)
+}
+
+fn pc7F(n I64) {
+    viaP7(One, n)
+}
+
+fn pc8F(n I64) {
+    viaP8(One, Prog.Make(), n)
+}
+
+fn pc9F(n I64) {
+    viaP9(One, Prog.Make(), n)
+}
+
+fn pc10F(n I64) {
+    viaP10(One, Prog.Make(), n)
+}
+
+fn pc11F(n I64) {
+    viaP11(One, n)
+}
+
+fn pc12F(n I64) {
+    viaP12(One, Prog.Make(), n)
+}
+
+test into "a call handing back a global: what is stored through it lives as the global does" {
+    Prog.Make()
+    directF(100)
+    assert stays(Prog.Make().Fns)
+    reset()
+    oneF(100)
+    assert stays(One.Fns)
+    reset()
+    refF(100)
+    assert stays(Ref.Fns)
+    reset()
+    tryF(100)
+    assert stays(Prog.Make().Fns)
+    reset()
+    catchF(100)
+    assert stays(Prog.Make().Fns)
+    reset()
+    atF(100)
+    assert stays(One.Fns)
+    reset()
+    nestedF(100)
+    assert stays(Prog.Make().Fns)
+    reset()
+    nested2F(100)
+    assert stays(Prog.Make().Fns)
+    reset()
+    methodF(100)
+    assert stays(Prog.Make().Fns)
+    reset()
+    methodsF(100)
+    assert stays(Prog.Make().Fns)
+    reset()
+    fieldF(100)
+    assert stays(Prog.Make().Fns)
+    reset()
+    fieldkidF(100)
+    assert stays(Prog.Make().Sub.Rows)
+    reset()
+    kidF(100)
+    assert stays(Prog.Make().Sub.Rows)
+    reset()
+    kidrowsF(100)
+    assert stays(Prog.Make().Sub.Rows)
+    reset()
+    fnsF(100)
+    assert stays(Prog.Make().Fns)
+    reset()
+    pushF(100)
+    assert stays(Prog.Make().Fns)
+    reset()
+    pushfF(100)
+    assert stays(Prog.Make().Fns)
+    reset()
+    twoF(100)
+    assert stays(One.Fns)
+    reset()
+    twolocF(100)
+    assert stays(Prog.Make().Fns)
+    reset()
+    twosameF(100)
+    assert stays(Prog.Make().Fns)
+    reset()
+    twolocalF(100)
+    assert stays(Prog.Make().Fns)
+    reset()
+    twolocal2F(100)
+    assert stays(Prog.Make().Fns)
+    reset()
+    loopF(100)
+    assert stays(Prog.Make().Fns)
+    reset()
+    wrapF(100)
+    assert stays(Prog.Make().Fns)
+    reset()
+    wrap2F(100)
+    assert stays(Prog.Make().Fns)
+    reset()
+    elemF(100)
+    assert stays(Prog.Make().Fns)
+    reset()
+    assignk2F(100)
+    assert stays(Prog.Make().Sub.Rows)
+    reset()
+    wrappedF(100)
+    assert stays(Prog.Make().Fns)
+    reset()
+    wrapped2F(100)
+    assert stays(Prog.Make().Fns)
+    reset()
+    iffF(100)
+    assert stays(One.Fns)
+    reset()
+    recF(100)
+    assert stays(One.Fns)
+    reset()
+    recinnerF(100)
+    assert stays(One.Fns)
+    reset()
+    wrapvalF(100)
+    assert stays(One.Fns)
+    reset()
+    holdF(100)
+    assert stays(Prog.Make().Fns)
+    reset()
+    defaultargF(100)
+    assert stays(Prog.Make().Fns)
+    reset()
+    nameF(100)
+    assert stays(Prog.Make().Fns)
+    reset()
+    nullableF(100)
+    assert stays(One.Fns)
+    reset()
+    nullable2F(100)
+    assert stays(One.Fns)
+    reset()
+    bothlF(100)
+    assert stays(Prog.Make().Fns)
+    reset()
+}
+
+test into "through a function value, a generic and a task" {
+    Prog.Make()
+    fnvalF(100)
+    assert stays(Prog.Make().Fns)
+    reset()
+    getvalF(100)
+    assert stays(Prog.Make().Fns)
+    reset()
+    lambdaF(100)
+    assert stays(Prog.Make().Fns)
+    reset()
+    joinF(100)
+    assert stays(Prog.Make().Fns)
+    reset()
+    fnparamF(100)
+    assert stays(Prog.Make().Fns)
+    reset()
+    fnfieldF(100)
+    assert stays(Prog.Make().Fns)
+    reset()
+    genericF(100)
+    assert stays(Prog.Make().Fns)
+    reset()
+    loclamF(100)
+    assert stays(Prog.Make().Fns)
+    reset()
+}
+
+test into "a choice of calls: each value lives where its own call says" {
+    Prog.Make()
+    trydefF(100)
+    assert stays(Prog.Make().Fns)
+    reset()
+    condF(100)
+    assert stays(Prog.Make().Fns)
+    reset()
+    matchvF(100)
+    assert stays(Prog.Make().Fns)
+    reset()
+    condnewF(100)
+    assert stays(Prog.Make().Fns)
+    reset()
+    paramcondF(100)
+    assert stays(One.Fns)
+    reset()
+    paramcond2F(100)
+    assert stays(One.Fns)
+    reset()
+    paramtryF(100)
+    assert stays(One.Fns)
+    reset()
+    pc1F(100)
+    assert stays(One.Fns)
+    reset()
+    pc2F(100)
+    assert stays(One.Fns)
+    reset()
+    pc3F(100)
+    assert stays(One.Fns)
+    reset()
+    pc4F(100)
+    assert stays(One.Fns)
+    reset()
+    pc5F(100)
+    assert stays(One.Fns)
+    reset()
+    pc6F(100)
+    assert stays(One.Fns)
+    reset()
+    pc7F(100)
+    assert stays(One.Fns)
+    reset()
+    pc8F(100)
+    assert stays(One.Fns)
+    reset()
+    pc9F(100)
+    assert stays(One.Fns)
+    reset()
+    pc10F(100)
+    assert stays(Prog.Make().Fns)
+    reset()
+    pc11F(100)
+    assert stays(One.Fns)
+    reset()
+    pc12F(100)
+    assert stays(One.Fns)
+    reset()
+}
+
+test rowsOf "a read-only reference to a global through an any" {
+    into(Prog.One(), 7)
+    assert rowsOf(Src()) == 7
+    reset()
+}

@@ -953,7 +953,11 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   what that asks. **A call read a part of on the spot** (`f(x).Efforts`) is a temporary of its statement where nothing
   keeps its own result, not landed where an argument lives (`scope.ownResult`, 2026-12-22, mine). **A getter's writable reference to a global** is the program's scope wherever the call stands: a callee
   whose summary holds its result scope exactly to the program's (and builds nothing there) binds it so (O10c, oann's
-  device.Dev, 2026-11-18), the call asking nothing of its caller.
+  device.Dev, 2026-11-18), the call asking nothing of its caller. Its value is existing storage, never a temporary
+  (O18c, `scope.staticCall`, 2026-12-23, mine), so a call it is passed straight to builds there, and a getter handing on
+  another's, a trait's method among them, holds its own result to the program's too - which makes such a method refused
+  through an `any` (T32a), where it was accepted and what was stored through it freed early. **A choice of calls given as an
+  argument** has each land by its own obligations (`scope.choiceVal`, 2026-12-23, mine).
 - **A kept local is built where it is kept (O28, O17, D9i; item 17, the user's decision 2026-11-03: "creating it at
   the scope of the thing we're storing it in").** A value local kept by reference past its block or turn, or copied
   whole at its last mention into longer-lived storage, has its storage placed where it is kept, a new value each time

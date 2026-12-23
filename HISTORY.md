@@ -45203,3 +45203,28 @@ inference reads. Found by the Eldprov build.
 
 - Test: tests/immut.olang, "a global text links to a read-only one, whichever is checked first": a top-level `assert`
   asks for the function before the global; refused before the fix.
+
+## 2026-12-23: what was stored through a call's reference to a global was freed early (O18c, O17, T32a)
+
+`into(Prog.Make(), n)`, with `Prog.Make` handing back a writable reference to a global, built what `into` stored in the
+block the call stood in: that block closed, the global still held it, and the next read was of storage given back, with no
+error. Naming the reference first worked. Found by the Eldprov build, whose test is the first form of
+tests/globalthrough.olang.
+
+- **Cause.** `bindResult` bound the call's result scope to the program's (O10c, 2026-11-18), but `callValue` still said the
+  value was a temporary (`Val.fresh`), and `isFresh` says the same of every call whose type does not borrow. An argument
+  that is a temporary is built after the scopes are bound, where the call stands, so `into`'s scope variable was the
+  caller's block. The same word lost the fact in a getter that returns another's result: its own summary said nothing of
+  the program's scope, so its callers did not know either. A trait's table calls a method through such a body, so T32a's
+  check never saw the obligation.
+- **Fix.** `staticCall`: such a call is existing storage in the program's scope, in both places. No rule for arguments,
+  conditionals or returns of its own.
+- **The same fault beside it.** `into(q.Me() if c else r.Me(), n)`, with `Me` handing back its argument: a call given alone
+  lands by its obligations (O18c), but one inside a conditional, a match or a `try`'s default did not, and was bound where
+  the choice stood. Each now lands as it would alone (`choiceVal`), the choice then one of several scopes where they differ,
+  looked up as the program runs (O12, O29). A call handing such a choice on, `into(same(q if c else r), n)`, was refused
+  (O10c) and is accepted (`landsInSet`).
+- **Now refused**, where it compiled and read freed storage: a method handing back a writable reference to a global called
+  through an `any` (T32a, T22a; checks/cases/t32aglobalref.olang), and an array literal of such calls (O25c), as the same
+  reference named first always was.
+- Tests: tests/globalthrough.olang, 66 forms each in a function of its own, read back after the storage is used again.

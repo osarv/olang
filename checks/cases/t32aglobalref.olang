@@ -1,0 +1,14 @@
+# check: fail error[T32a, T22a]: Src's 'Get' cannot be called through an 'any Getter&'
+# T32a, T22a: a method handing back a writable reference to a global, called through an "any": the call cannot tell that
+# what is stored through its result lives as the global does - refused, where it built it in the caller's block and
+# the global was read after that gave it back. A read-only result is asked nothing of (tests/globalthrough.olang)
+type P struct() { V Vec<String> }
+One mut P = P()
+type Getter trait { Get() mut P& }
+type Src struct() { X I64 = 0 }
+fn (s Src&) Get() mut P& { return One }
+fn viaAny(g any Getter&) { g.Get().V.Push("a" + $One.V.Len()) }
+fn main() {
+    viaAny(Src())
+    assert One.V.Len() == 1
+}
