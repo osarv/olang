@@ -2228,11 +2228,14 @@ type PrimOp enum {
     SatShl
 }
 
-type Slice struct(Base Lvalue&, Lo Expr&, Hi Expr&, Checked Check) {
+type Slice struct(Base Lvalue&, Lo Expr&, Hi Expr&, Checked Check, ToEnd Bool = false) {
     Base
     Lo
     Hi         # both always present: an absent end is the base's length
     Checked    # Abort for x[lo:hi] (E16b), Try for x.SliceOf(lo, hi) (E16c)
+    # an absent end of a base that runs something - a call, an index computed: the length of the base as Base left it,
+    # never read by a second evaluation; Hi is then a literal nothing reads
+    ToEnd
 }
 
 # a choice of two values; only the one chosen is evaluated
@@ -5519,7 +5522,7 @@ fn (w mut printer&) expr(x Expr?&) String {
         case Expr.Make(_, _, m): "(make " + $short($m.Kind) + " " + $ty + " " + $w.exprs(m.Items) + ")"
         case Expr.Collect(_, _, c): "(collect " + $ty + " site " + $c.Site + ")"
         case Expr.Prim(_, _, op, ck, args): "(" + $short($op) + $(" " + $short($ck) if ck != Check.None and ck != Check.Debug else "") + " " + $ty + " " + $w.exprs(args) + ")"
-        case Expr.Slice(_, _, s): "(slice " + $w.place(s.Base) + " " + $w.expr(s.Lo) + " " + $w.expr(s.Hi) + ")"
+        case Expr.Slice(_, _, s): "(slice " + $w.place(s.Base) + " " + $w.expr(s.Lo) + " " + $("end" if s.ToEnd else $w.expr(s.Hi)) + ")"
         case Expr.Cond(_, _, c): "(cond " + $w.expr(c.C) + " " + $w.expr(c.A) + " " + $w.expr(c.B) + ")"
         case Expr.Seq(_, _, s): "(seq " + $s.Stmts.Len() + " " + $w.expr(s.X) + ")"
         case Expr.Match(_, _, m): "(match " + $m.Arms.Len() + " arms, nomatch " + $m.NoMatch!.Code!.Stmts.Len() + ")"

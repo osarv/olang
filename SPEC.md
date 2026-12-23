@@ -4465,7 +4465,8 @@ judges. A literal-only operand stays E6a's, E8a's and E16's error.
 
 **E16a.** `base "[" [ lo ] ":" [ hi ] "]"` is a **slice**. `base` must be an array, value or reference, of any
 length; `lo` and `hi` must be integer types, and either may be omitted, defaulting to `0` and
-`base.Len()` (E23) respectively. The result is a **borrow** of `base`'s own storage with the pointer and
+`base.Len()` (E23) respectively. `base` is evaluated once, whichever bounds are written: `f()[1:]` calls `f` once and
+takes the length of what it gave. The result is a **borrow** of `base`'s own storage with the pointer and
 length adjusted — never a copy and never an allocation — so its type is a runtime-length reference
 `Array<T>&` whose element type is `base`'s (keeping `base`'s declared type, T29a: a slice of a `String` is a
 `String&`, with every method a `String` has - those it inherits by `extends` included, T29f), tagged (§8) to the
@@ -5084,7 +5085,8 @@ payload's fields - is a **test** of the case the other operand holds, an enum va
 anything, a case written is a nested test of that field (`e == Expr.Add(Expr.Lit(1), _)`), and any other expression is
 compared with the field by `==` - so the test is what `match e { case P: true case _: false }` asks, its parts
 values rather than names to bind. A case written so is never a value of the type, and an `Eq` the enum declares is not
-called for it. A case of another enum, or one the type does not have, is a compile-time error.
+called for it. The other operand is evaluated once, however many parts are compared. A case of another enum, or one the
+type does not have, is a compile-time error.
 
 `as-expr ::= postfix "as" type-ref` (binding as tightly as a postfix, so `-x as T` is `-(x as T)`) gives the payload of
 an **enum value** (T17) - or of what a reference to one names (T17d): `type-ref` names one of its cases, `Shape.Circle`,

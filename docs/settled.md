@@ -383,6 +383,9 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   rows as pairs). Rows held in place stored where rows of a run-time length are held (a field, a `Vec` element, a
   mutable global, a local assigned again, which holds its rows' lengths at run time too) are copied in at the store,
   never refused (T7d, 2026-11-22, review8 F2).
+- **What a place is reached through runs once (E16a, E31, E31b, E32).** An operator that reads its operand more than once -
+  a slice with an end left off, `f()[i] += v` through `At` and `SetAt`, a case compared with its payload - holds what the
+  place's calls and computed indices gave first (`oncePlace`, compiler/check.olang; an array's length `ToEnd`, in lowering).
 - **Indexing is unchecked, slicing checked once per slice (E16, E16a-E16e).** `a[lo:hi]` is a borrow tagged with the
   base's scope and permission; `try a.Get(i)`, `try a.Set(i, v)`, `try a.SliceOf(lo, hi)` fail with
   `ArrayError.OutOfRange`. An out-of-range index, a wrong `extern` prototype and a data race are the three unchecked
