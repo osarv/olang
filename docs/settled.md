@@ -957,7 +957,8 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   (O18c, `scope.staticCall`, 2026-12-23, mine), so a call it is passed straight to builds there, and a getter handing on
   another's, a trait's method among them, holds its own result to the program's too - which makes such a method refused
   through an `any` (T32a), where it was accepted and what was stored through it freed early. **A choice of calls given as an
-  argument** has each land by its own obligations (`scope.choiceVal`, 2026-12-23, mine).
+  argument** has each land by its own obligations (`scope.choiceVal`, 2026-12-23, mine). **A value built by a call that holds
+  such a reference** is built in the program's scope (`scope.heldToProgram`, 2026-12-23, mine).
 - **A kept local is built where it is kept (O28, O17, D9i; item 17, the user's decision 2026-11-03: "creating it at
   the scope of the thing we're storing it in").** A value local kept by reference past its block or turn, or copied
   whole at its last mention into longer-lived storage, has its storage placed where it is kept, a new value each time

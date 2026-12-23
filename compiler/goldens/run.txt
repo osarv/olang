@@ -415,6 +415,7 @@
 | ok - into: a call handing back a global: what is stored through it lives as the global does
 | ok - into: a choice of calls: each value lives where its own call says
 | ok - rowsOf: a read-only reference to a global through an any
+| ok - Mir: a value handed back that holds a global to store through
 | ok - into: through a function value, a generic and a task
 === test tests/globalview.olang
 | status 0

@@ -2717,7 +2717,7 @@ bdc696a7ce5512cf 7d1c01e6268cfb9c compiler/olang.olang
 33a30ddbdf1812c5 0c643b20c77cc1f1 compiler/records.olang
 a862dd715a1b1739 906ebe88f2c6daea compiler/runtime.olang
 2511dd84a1c09780 a2670faf0064a349 compiler/scan.olang
-38c0d9074cc61b0e a1d2ecbe3f05d690 compiler/scope.olang
+cf3841271dfd2c0d 4fbd6a95ea9ffae0 compiler/scope.olang
 d638b1ba43b9acd4 dd5538bb239a645a compiler/session.olang
 5a240fe6da4da6db 59f0b23b4d247b37 compiler/source.olang
 9bee4e94ca053127 882c3c1eac35e714 compiler/spin.olang
@@ -3031,7 +3031,7 @@ f4ebfee9d08f1b94 7b23cbab0f73c6f8 tests/genenums.olang
 c3154015ef1cc50e 1477cf615d58d5df tests/geom/measure.olang
 f4210a439844ee95 81160d5e9014daf4 tests/geom/rect.olang
 6f377ad68087b253 5ba924bc34b786fd tests/globalstart.olang
-7e02382210b607a2 50068b3e3a8edc34 tests/globalthrough.olang
+c26b68ddf2f5d0ec b5d9c4d1e031af0e tests/globalthrough.olang
 4629a1d79f807e5d bcb4b3903615970f tests/globalview.olang
 e5ae6baf96c4a74d dd1c67782dd3805a tests/handover.olang
 258685af1bea4cb8 534cfcc35024ca54 tests/handoverglobal.olang

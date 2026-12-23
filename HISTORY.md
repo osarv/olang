@@ -45227,4 +45227,9 @@ tests/globalthrough.olang.
 - **Now refused**, where it compiled and read freed storage: a method handing back a writable reference to a global called
   through an `any` (T32a, T22a; checks/cases/t32aglobalref.olang), and an array literal of such calls (O25c), as the same
   reference named first always was.
-- Tests: tests/globalthrough.olang, 66 forms each in a function of its own, read back after the storage is used again.
+- **A value holding the global** (`s := Sys.build()`, whose `Plan` does `s.M ~ Mir(Shared())`; checks/cases/o10cglobalgetter)
+  was accepted, and what was stored through `s.M!.d` was freed with the caller's block. With the getter's fact kept it was
+  refused (O10c) as `Mir(opened!)` always was. `bindResult` now builds such a result in the program's scope
+  (`heldToProgram`), as one holding a parameter's reference is built where that argument lives. Its destructor runs when
+  that scope closes, at the program's end.
+- Tests: tests/globalthrough.olang, 71 forms each in a function of its own, read back after the storage is used again.

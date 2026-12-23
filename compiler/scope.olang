@@ -11810,6 +11810,10 @@ fn (s mut Scoper&) bindResult(sp source.Span, ty types.TypeId, c typed.Call&, ft
     # of a system planned through it needed one argument's scope to outlive another's with no argument: O10c)
     cb := s.bodyOf(c.Target)
     if cb >= 0 and s.staticResult(cb, rv): beta[rv] = Term.Program
+    # ... and one built where it lands that keeps such a reference - "fn build() Sys", its value holding the global to
+    # store through - cannot be a block's: what is stored through it later is the global's, so it is built there too, as
+    # one keeping a parameter's is built where that argument's lives. A caller's own scope variable carries it on instead
+    if cb >= 0 and isBlockTerm(beta[rv]) and s.heldToProgram(cb, rv): beta[rv] = Term.Program
     # ... and one it holds exactly to a parameter's - a writable reference read out of what it is given, "b := bs[i]"
     # for a Vec<mut Body&> - lives where that argument's does, wherever it is put, where that outlives the place: bound
     # to where the result goes instead, the callee's exactness would ask the argument's scope to be that place's (the
@@ -11847,7 +11851,12 @@ fn (s mut Scoper&) exactParamOf(callee I64, rv I64) I64 {
 
 # whether callee's summary requires its result's scope variable rv to outlive the program's scope, and builds nothing there
 fn (s mut Scoper&) staticResult(callee I64, rv I64) Bool {
-    if not s.summed(callee) or s.sumBuilds(callee, rv): return false
+    return s.summed(callee) and not s.sumBuilds(callee, rv) and s.heldToProgram(callee, rv)
+}
+
+# whether callee's summary requires its result's scope variable rv to outlive the program's scope
+fn (s mut Scoper&) heldToProgram(callee I64, rv I64) Bool {
+    if not s.summed(callee): return false
     for r in s.sum(callee).Rels {
         if r.Hi == Term.Var(rv) and r.Lo == Term.Program: return true
     }

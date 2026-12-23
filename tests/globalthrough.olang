@@ -613,3 +613,75 @@ test rowsOf "a read-only reference to a global through an any" {
     assert rowsOf(Src()) == 7
     reset()
 }
+
+# a value holding the global to store through, made in a function of its own and handed back: built where the global's
+# storage lives, as one holding a parameter's is, since what is stored through it is the global's (O18b, O18c)
+Opened mut Vec<I64>?& = null
+fn Shared() mut Vec<I64>& {
+    if Opened is null: Opened ~ Vec<I64>()
+    return Opened!
+}
+type Mir unique struct(D mut Vec<I64>&) {
+    D
+    K I64 = 1
+} destruct {
+    K = 0
+}
+type Sys struct() { M mut Mir?& = null }
+fn (s mut Sys&) Plan() { s.M ~ Mir(Shared()) }
+fn (s mut Sys&) PlanDirect() { s.M ~ Mir(Opened!) }
+fn Sys.Build() Sys {
+    s := Sys()
+    s.Plan()
+    return s
+}
+fn Sys.BuildDirect() Sys {
+    s := Sys()
+    s.PlanDirect()
+    return s
+}
+fn Sys.Again() Sys { return Sys.Build() }
+fn push(v mut Vec<I64>&) { for i in range 1000: v.Push(i) }
+fn builtF() {
+    s := Sys.Build()
+    push(s.M!.D)
+}
+fn heldDirectF() {
+    Shared()
+    s := Sys.BuildDirect()
+    push(s.M!.D)
+}
+fn againF() {
+    s := Sys.Again()
+    push(s.M!.D)
+}
+fn plannedF() {
+    s := Sys()
+    s.Plan()
+    push(s.M!.D)
+}
+fn instanceF() {
+    m := Mir(Shared())
+    push(m.D)
+}
+fn kept() Bool {
+    w := Vec<I64>()
+    for _ in range 5000: w.Push(7)
+    t := 0
+    for x in Shared(): t += x
+    Opened ~ null
+    return w.Len() == 5000 and t == 499500
+}
+
+test Mir "a value handed back that holds a global to store through" {
+    builtF()
+    assert kept()
+    heldDirectF()
+    assert kept()
+    againF()
+    assert kept()
+    plannedF()
+    assert kept()
+    instanceF()
+    assert kept()
+}
