@@ -11,14 +11,14 @@ G4. Security finding (documented behaviour, not proved): std/http hands request 
     included. Passing them on curl's standard input (`--config -` or `-H @-`) would close it.
 G5. olang doc bugs: sha256's `Sum` is printed twice with Hasher.Sum's text (`proof pair rows` lists sha256.Sum twice
     as well); tls's HandshakeMs carries Conn.Dial's text; tls.Conn.Fd and http1's Set show two effects lines.
-G6. (Closed by Votum ae5c2f6f: module names take `/`, std items are keyed by import path, `unclaimed` is gone.)
+G6. (Closed by Eldprov ae5c2f6f: module names take `/`, std items are keyed by import path, `unclaimed` is gone.)
 G7. The 37 data-flow promises read SOON: they are UNKNOWN until the Flow check and votumcheck both decide them.
 G8. ed25519 exposes its curve arithmetic publicly (Pt and its builders, D, D2, SqrtM1, Base, Order). Kept in the
     interface for compatibility; making them private would shrink what must be promised.
 G9. D307: under `reaches only`, olang's std is not counted as code the data reaches. With std itself under check that
     would excuse everything, so these promises use `never ... reaches` and doors only.
 G10. (Settled: promises name std modules by import path.)
-G11. (2026-12-12, stops round) Requests to Votum for what is still UNKNOWN after the requires + never fails + finishes
+G11. (2026-12-12, stops round) Requests to Eldprov for what is still UNKNOWN after the requires + never fails + finishes
      lines (the stops design):
      a. chacha.Open, XOpen, x25519.Shared and ed25519.Pt.Decode return an error that depends on the key (forged tag,
         small-order point). That is one real bit, not a stop to drop, so the key flows past their calls stay UNKNOWN.
@@ -38,4 +38,4 @@ G13. `function std/chacha.Poly` promises the struct's builder (its key parameter
      reads that header as the builder, or asks for a rename.
 
 Decision (2026-12-12, option 1): promises and interface name std modules as the program imports them (`std/sha256.Hmac`,
-`module std/tls`), as the claim checker and, since Votum ae5c2f6f, the pair reader resolve them.
+`module std/tls`), as the claim checker and, since Eldprov ae5c2f6f, the pair reader resolve them.

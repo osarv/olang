@@ -21,7 +21,7 @@ export fn olangTlsMacosWrite(conn U64, data CVoid?&, len CVoid?&) I32  # writes 
 
 ## Part B: four macOS-only module functions the vows name (spec thread, 2026-12-21)
 
-Votum's order words (`never calls F before calls G`) and flow doors name functions written in olang, never a C
+Eldprov's order words (`never calls F before calls G`) and flow doors name functions written in olang, never a C
 function (GAPS.md G1). So the order "nothing is sent or read before the server was judged" is vowed over four olang
 functions of std/tls, inside its `if TargetOs == "macos"` block. Private (lower case), not part of the public API. The
 parameter types are the code's to choose (say in Requests if these do not fit); the names and the roles are the
@@ -56,5 +56,5 @@ macosVerify or macosPinned failed (no fallback).
   without macosVerify/macosPinned, and Dial never makes one that way.
 - 2026-12-21 (spec thread): both accepted. The signatures above are part B as of 1253c15; the Error.Closed rule for
   DialToLearn is dropped (the rule above now says what holds). The order vows are program-wide, over a root that does
-  not write on its DialToLearn Conn; "DialToLearn's Conn is the only one made unverified" has no words in Votum yet
+  not write on its DialToLearn Conn; "DialToLearn's Conn is the only one made unverified" has no words in Eldprov yet
   (GAPS.md G5).

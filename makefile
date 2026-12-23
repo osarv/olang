@@ -520,7 +520,7 @@ $(WINDOWS_BUILDS): windowsbuild@%: FORCE
 	@OLANG_EMULATOR=true $(OLANG_ENV) $(OLANG) test -target $(WINDOWS_TARGET) $* > /dev/null || \
 		echo "$* ($(WINDOWS_TARGET))" >> build/failed.txt
 
-# B12f: every module of the compiler a program may embed (Votum's analyzer does) compiled for Windows, not linked - so
+# B12f: every module of the compiler a program may embed (Eldprov's analyzer does) compiled for Windows, not linked - so
 # a POSIX-only header or call in one fails here, not in an embedder's Windows release. WINDOWS_COMPILER_SKIP leaves out
 # the command line's own modules, which have no Windows form yet: the driver (setrlimit), the prompt and its line
 # editor (termios), notebook cells, files and the Jupyter kernel (fork, memfd), the profiler (fork). cross.yml runs it

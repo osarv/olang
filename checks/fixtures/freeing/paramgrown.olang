@@ -1,6 +1,6 @@
 # O26a for a by-value parameter: one the body grows and hands back whole (`fn f(c C) C { c.v.Push(x); return c }`)
 # lives where the result goes, its copy made there as the call is entered. It was built in the frame, so what it grew
-# by was given back as the call returned and read after (Votum's analyzer, 2026-12-13: "out of memory" copying a
+# by was given back as the call returned and read after (Eldprov's analyzer, 2026-12-13: "out of memory" copying a
 # claim, or reading another claim's text, depending on what was allocated meanwhile)
 N I64 = 2000
 

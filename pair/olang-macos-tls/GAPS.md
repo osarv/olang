@@ -1,4 +1,4 @@
-# Gaps: what Votum cannot read or decide for std/tls on macOS (2026-12-21, Votum main c159b4f)
+# Gaps: what Eldprov cannot read or decide for std/tls on macOS (2026-12-21, Eldprov main c159b4f)
 
 G1. **`never calls` and the order words refuse C functions.** `never calls SSLSetEnableCertVerify`,
     `never calls SSLWrite before calls SecTrustEvaluateWithError` are REFUSED ("a C function the program imports, not a
@@ -12,7 +12,7 @@ G2. **Security.framework and CoreFoundation are not in the Effects catalogue.** 
     ("SSLCopyPeerTrust has no known kind"). On Linux the same lines meet OpenSSL's kinds instead. Wanted: catalogue
     entries for the 28 functions std/tls links (.github/macos/frameworks/*.tbd lists them).
 G3. **A planted fault in network code cannot reach DISPROVED.** The skip-verify and fallback twins break the order
-    vow on a real path (Votum: "a path in the program's graph breaks the promise; no run was shown to take it"), but a
+    vow on a real path (Eldprov: "a path in the program's graph breaks the promise; no run was shown to take it"), but a
     run that takes it depends on what C returns (getaddrinfo, SSLHandshake), which no check forces. So they stay
     UNKNOWN - with a different reason from the good twin's, which is the only signal. Wanted: DISPROVED (or a named
     verdict) for a path whose only conditions are results of external calls.
@@ -25,7 +25,7 @@ G5. **No vow on success of a call, per connection, or on a C function's result.*
     self/frontend G3), and are program-wide, not per value. "DialToLearn's Conn is the only one made unverified" needs
     a word over which function made a value (`values of type ... are made only by` exists for types, not for a state).
 G6. **No cross-target word.** "macOS behaves as the OpenSSL path on Linux" is checked by running common.votum on both
-    targets and comparing verdicts line by line; nothing in Votum states it.
+    targets and comparing verdicts line by line; nothing in Eldprov states it.
 G7. **Results and parameters of struct type.** Dial's pin vows are UNKNOWN ("Dial returns Conn; promises about results
     are read for integers, ... structs of them"), Read's length vow too ("parameter c is Conn&").
 G8. **`some X in L:` is read by `proof spec` but its checking function does not build** (it is lowered to
