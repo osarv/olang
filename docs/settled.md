@@ -1452,7 +1452,8 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   `olang lsp` and `olang mcp` keep and take the same front and scope records as `olang test` in their directory. **At a precompiled module's boundary the defining module decides (B3i)**: its decisions from its own
   code, a store of the program's widening its field refused at that store. Compiling the program as one unit:
   declined.
-- **Optimization (B2c-B2e):** `-O3` and full LTO by default (ThinLTO for a program of 32 MB of IR or more, `ThinFrom`,
+- **Optimization (B2c-B2e):** ThinLTO links with `-propagate-attrs=false` (`KeepRead`): LLVM would make a read-only constant
+  private to its object though another declaring it with its value (K2) still names it. `-O3` and full LTO by default (ThinLTO for a program of 32 MB of IR or more, `ThinFrom`,
   raised from 8 MB 2026-11-16: ThinLTO inlined a kernel's helpers in other objects only up to its import limit, oann's
   gemm 3x slower in a 10 MB program, and neither a higher limit nor vectorizing at the link closed it; full LTO did, its
   link 1.4x ThinLTO's on oann's largest program; objects are still cut into parts from 8 MB, `SplitFrom`, and under

@@ -2221,7 +2221,7 @@ ac7bbc48aabae008 d07ceb5856955925 checks/cases/x3address.olang
 be8ad4d232250c0f d9e5a463d0b6875d checks/cases/zeroeffect.olang
 ac0cb24df228eac5 494276e48e18f7fa checks/cases/zerofails.olang
 94ae6b408242df2d 30ea45a10a2424d8 checks/cases/zeroshared.olang
-7dac4e33018455cf a27888a1e6e183c6 checks/checks.olang
+a4afe294deab135d a58288328f5c0e6e checks/checks.olang
 3636f5eb375a6811 737569dbddb4fa8a checks/fixtures/agree/agree.olang
 403c0d2e6952d5d4 efb54136ad6286dc checks/fixtures/agree/bfrand.olang
 7a26040b03756cbb 11ac830c3b4509ca checks/fixtures/agree/math.olang
@@ -2676,7 +2676,7 @@ a01f823c95dae855 d8cb4979e01f787f compiler/agentcard.olang
 1949f8159548a19e 017803e1b22cd281 compiler/api.olang
 35316b4b75116c9f d794179a620708bf compiler/ast.olang
 2f4d2e2c500607c8 aafb760f3bf0bfa1 compiler/bindgen.olang
-dc8a89dbf94759dc 198b84734a7e1713 compiler/build.olang
+63212d639402cc2b 450c3f4bcaf53eb9 compiler/build.olang
 86b0f621e0dc4ecd 59322b5bdf83538c compiler/cabi.olang
 7058f80ed1bd6dff 36ac28ef54ff03e2 compiler/cells.olang
 1986fa54569d0eaa eb3d5dc1c84380ba compiler/check.olang

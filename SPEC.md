@@ -9018,7 +9018,7 @@ half-written goes once it is ten minutes old. Every cache olang keeps for itself
 what the build using it uses or anything used in the last ten minutes: running a file's builds (`run`, 1 GiB, B3g), the
 prompt's (`cells`, 512 MiB, B22), the analyzing tools' projects (`analysis`, 1 GiB, B15a), `olang fix`'s tools (`fix`,
 128 MiB, B17), the translations of C imports (`cimport`, 256 MiB, X17), and a ThinLTO link's cache beside a build's
-objects (`thinlto`, 512 MiB, B2d). A remote repository's checkout (M23a) is kept, never evicted: a build needs it whole
+objects (`thinlto-2`, 512 MiB, B2d). A remote repository's checkout (M23a) is kept, never evicted: a build needs it whole
 and cannot make it again without the network. What goes from a cache is only made again where it is wanted next.
 
 A module whose object is made apart from the program that uses it - by `compile`, or kept as a library of objects - is
