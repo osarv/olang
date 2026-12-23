@@ -45191,3 +45191,15 @@ by the Eldprov work, whose promises about locks rest on this.
   share it as on Linux.
 - Tests: tests/synchold.olang runs itself again for `Get`, `Read`, `Write` and `Update` inside a `Write` (each ends with
   the message and goes no further), and has two readers wait for each other inside `Read`, which hung on Windows.
+
+## 2026-12-23: a text global's type depended on what was checked first (T13a, S6)
+
+`File ~ name`, with `File mut String& = "a"` and `name` a `String&`, was refused with "a String never changes once it is
+made" in a program that compiled without one unrelated import. A `mut` global of a reference to an immut type is a
+binding: its written type loses "writable" (T13a). Only `checkGlobal` took it away; `globalType`, which answers for a
+global read before its own body is checked, handed out the written type as it stood. Which came first follows from the
+imports. The rule now sits in `GlobalStorage` (compiler/generic.olang), which both ask, and so does the type a generic's
+inference reads. Found by the Eldprov build.
+
+- Test: tests/immut.olang, "a global text links to a read-only one, whichever is checked first": a top-level `assert`
+  asks for the function before the global; refused before the fix.

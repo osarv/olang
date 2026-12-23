@@ -2677,7 +2677,7 @@ a01f823c95dae855 04ccf1729c365bf2 compiler/agentcard.olang
 9b11788624541be9 4dedb138fbd2249f compiler/build.olang
 86b0f621e0dc4ecd 18563bad732426e1 compiler/cabi.olang
 7058f80ed1bd6dff 008b9215f8d67d49 compiler/cells.olang
-2a8d9b5977e19a02 6ad07d86238b4dde compiler/check.olang
+2d18cf83d0f9baed 10ccaad39b65dcc8 compiler/check.olang
 872fb31fc94deea3 412bea286ffb4a33 compiler/clib.olang
 adff471e17dc2601 3bffd2e1416d97c2 compiler/cond.olang
 153c4e2daca74910 01734d643f38feea compiler/definit.olang
@@ -2693,7 +2693,7 @@ eefaed92769b2b0a e712b1628a5b4f17 compiler/fetch.olang
 809b03e4153a5407 b79d21443ee8bea3 compiler/fix.olang
 b867c3eb9161cf25 bd548ea420a44ba9 compiler/fmt.olang
 02c09acedd607bd7 7a64be3e6ccdc596 compiler/free.olang
-0de9e326b61ba481 ee9099918c3ebfd4 compiler/generic.olang
+765cbfdd2c1a3467 1038063e61e4b844 compiler/generic.olang
 8f57c76290935ba0 a554549408ca05d0 compiler/interp.olang
 bc528e9270375437 3da1e8a6821848a9 compiler/jupyter.olang
 275831117231eac8 8ff6a7d155c5bb69 compiler/lineedit.olang
@@ -3037,7 +3037,7 @@ e5ae6baf96c4a74d 03a8da7fc561d72d tests/handover.olang
 b92b9f9009878c79 10512059a3af9d68 tests/heldfields.olang
 496840fb19a0d5fb 4037c9bf20289890 tests/imgdec_jpeg.olang
 1b52a5fb0e58e2f1 41183d7a5ce6b15b tests/imgdec_png.olang
-4a198c888b2ff8e9 37043a366ff21d11 tests/immut.olang
+4e8de2b64039fbfd 32f2e347e93a1dde tests/immut.olang
 47259167ff6c4bf7 2597c26849901793 tests/inplace.olang
 088eb892c113e59d 7ad2238e873d4f2e tests/intsweep.olang
 432084bd41b5333d c6954ef6aff36237 tests/intwidths.olang

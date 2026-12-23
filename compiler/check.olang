@@ -4601,9 +4601,6 @@ fn (c mut Checker&) checkGlobal(id I64, mi I64, n source.NameId) {
         want = c.resolve(v.Ty)
         c.globalTop = false
         if want != types.UnknownT { want = c.P.GlobalStorage(generic.Context(mi, -1), v, n) }   # T7d
-        # T13a: a "mut" global holding what never changes (text - "Name mut String&") is a binding that may be
-        # assigned: nothing is ever written through it, so it takes any reference to one, read-only or not
-        if c.isRef(want) and c.P.Immut(c.deref(want)) { want = c.P.T.Ref(c.P.T.Referent(want), c.P.T.PermOf(want) & ~types.Writable) }
     }
     from := c.stmts.Len()
     x typed.Expr?& = null
