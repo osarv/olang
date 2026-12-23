@@ -2221,7 +2221,7 @@ ac7bbc48aabae008 d07ceb5856955925 checks/cases/x3address.olang
 be8ad4d232250c0f d9e5a463d0b6875d checks/cases/zeroeffect.olang
 ac0cb24df228eac5 494276e48e18f7fa checks/cases/zerofails.olang
 94ae6b408242df2d 30ea45a10a2424d8 checks/cases/zeroshared.olang
-6538b62cf45016d9 28021b6f12930468 checks/checks.olang
+6d4c697dd7c1072a 8e34d91b586b019d checks/checks.olang
 3636f5eb375a6811 737569dbddb4fa8a checks/fixtures/agree/agree.olang
 403c0d2e6952d5d4 efb54136ad6286dc checks/fixtures/agree/bfrand.olang
 7a26040b03756cbb 11ac830c3b4509ca checks/fixtures/agree/math.olang
@@ -2328,8 +2328,8 @@ e141c9f76622b90f f45d81ecc95f5fcb checks/fixtures/fix/today.olang
 0ec5c7693ee93eb1 c2228f7e668e4660 checks/fixtures/format/broken.olang
 05e020ca747849d4 96313a3c764062c7 checks/fixtures/format/ugly.olang
 8557d303709cbdb2 e96a345754b9dd4a checks/fixtures/frameenv/envcheck.olang
-509448f185ac76a7 f3d276fa8d5e6245 checks/fixtures/frameenv/frameescapes.olang
-a8cb815d7d5549ec 6e9d5aeab3a79742 checks/fixtures/frameenv/frameonly.olang
+b7eb2f319811b93e 27577d2e1e7d2a7f checks/fixtures/frameenv/frameescapes.olang
+abe300b06881f56a 41157e5fc8cb027f checks/fixtures/frameenv/frameonly.olang
 b6faf622ec8a3aca 1378aa7c38499e41 checks/fixtures/freeing/againkept.olang
 bd7780da5b3ba661 cc2e8f0bb153b8b3 checks/fixtures/freeing/againread.olang
 468dcaabad1046c7 e04fd46998b8de77 checks/fixtures/freeing/anyholders.olang
@@ -2435,6 +2435,7 @@ d66b7ed7488df41e b94be7d9e0fbf589 checks/fixtures/freeing/structelems.olang
 674aa4f8c9316583 c032eef1a8a45a81 checks/fixtures/freeing/taskcaps.olang
 d959bd2a59fafdbe 1d6823771fca1468 checks/fixtures/freeing/taskdefault.olang
 cffd27afe2061ac6 8e0b8e27399c5e8a checks/fixtures/freeing/taskkept.olang
+1370e8a2341f6332 207234626f7bfd3b checks/fixtures/freeing/tasklambdas.olang
 60fc049aa7932f05 532b5f52b403f2af checks/fixtures/freeing/tasks.olang
 29fc85ed2f010c02 148c2b7c7169bf15 checks/fixtures/freeing/taskvals.olang
 6af18dcc15c566e9 0b0919d8a737d718 checks/fixtures/freeing/taskvalue.olang
@@ -3089,6 +3090,7 @@ fedf29f537a70133 7decc0080c26af9c tests/slicehoist.olang
 c452c9cb509c23e1 dca352c6c89a7600 tests/structpat.olang
 dab2cf94aae12611 1b97a30e07fb0bc3 tests/sync_ordering.olang
 4478eadb43f9ae11 5dcafec0e774a07a tests/synchold.olang
+b7b69ab0d1e921b0 af09283eaf6fbf6e tests/tasklambdas.olang
 b043808fc75ce994 65143d47c35f3f5a tests/textfields.olang
 0d4b3ba0fcda27dc f54bfde8d599baa6 tests/textplus.olang
 efa9158973628919 076d42fc92d9a0b8 tests/textslot.olang
