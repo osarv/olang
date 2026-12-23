@@ -114,6 +114,17 @@
 | ok - reflection walks a type's builders
 | ok - the prelude's builders: T.Parse, F64.FromBits, String.FromC
 | ok - the evaluator bakes and decides what the run time computes
+=== test tests/callonce.olang
+| status 0
+| ok - E16a: a text a call gives, sliced with an end left off, is made once
+| ok - E16a: with both ends, or the first left off, as before
+| ok - E16a: a slice of a call that fails
+| ok - E16a: arrays, by value and by reference, and a field or an element of what a call gives
+| ok - E16a: a slice a call's array is written through
+| ok - E16a: in a loop, and only where it is reached
+| ok - E31: a declared type's Slice and Len are called on one receiver
+| ok - E31b: a store through At reads and writes back one receiver
+| ok - E32: a case compared with its payload reads one value
 === test tests/canon.olang
 | status 0
 | ok - an anonymous struct's members, nested once, are the struct's own, where C has them

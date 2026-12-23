@@ -2679,7 +2679,7 @@ a01f823c95dae855 d8cb4979e01f787f compiler/agentcard.olang
 dc8a89dbf94759dc 198b84734a7e1713 compiler/build.olang
 86b0f621e0dc4ecd 59322b5bdf83538c compiler/cabi.olang
 7058f80ed1bd6dff 36ac28ef54ff03e2 compiler/cells.olang
-2d18cf83d0f9baed 6681eb067fadcd22 compiler/check.olang
+1986fa54569d0eaa eb3d5dc1c84380ba compiler/check.olang
 872fb31fc94deea3 53aac29f9a3ed38f compiler/clib.olang
 adff471e17dc2601 918380bf03fece7d compiler/cond.olang
 153c4e2daca74910 29612636717c65ec compiler/definit.olang
@@ -2701,7 +2701,7 @@ bc528e9270375437 25bff070745ed39e compiler/jupyter.olang
 275831117231eac8 b6d71244063fc9c4 compiler/lineedit.olang
 be0a631c6e218907 04f094570df2288a compiler/listing.olang
 1723240d502042ba 761b04bf10db99ae compiler/load.olang
-d7ddeec4670b5dfd 222a658108a12d49 compiler/lower.olang
+0f7d2ced77e59c6a 7018f762ec06b28b compiler/lower.olang
 28fc7bd63c4d50db b4e00092ff8f6fd9 compiler/lsp.olang
 affdbf67fc35d589 2bafffb50e2759ff compiler/mcp.olang
 7c216c1ebf6c50cf 195b69316b42f33e compiler/measure.olang
@@ -2761,7 +2761,7 @@ ab443c0247fa302c 13d711c549105d5b compiler/tools/rungold.olang
 796f41156c2754b9 d516361e44d62070 compiler/tools/seed.olang
 d86081249a28abbf 947c42ea10a19376 compiler/tools/tokdiff.olang
 371afa5e7441940e b8dd089e3a8ef11f compiler/tools/toolkit.olang
-119f479a3c5ba6d3 2d821e34423123c6 compiler/typed.olang
+68c1ef6e88d13c37 d6fcfd0bc7c1b155 compiler/typed.olang
 146e474d7db193c4 074578b024ef4106 compiler/types.olang
 7813a3f0795ea29f 038ab74d3bc4b3af compiler/unparse.olang
 406bc20f5106760a 172073b24853af04 compiler/views.olang
@@ -2989,6 +2989,7 @@ b0a30f43fcdb1650 8382ebbad6d95b14 tests/become.olang
 d1986413c494d127 eb871171bb77c9a9 tests/bench.olang
 f9202c279ae53c5c 68ef6a74b227b917 tests/bf16int.olang
 9845c578bfb1eabe 1240972f73713590 tests/builders.olang
+71f139859055f7c4 925939e627d85d4a tests/callonce.olang
 78834ccb4b3d05a1 f7ed78c0df6041bb tests/canon.olang
 0c21a8c063e13255 8bba32c627b4010c tests/cfnptr.olang
 aac6c5c9da8e5048 e7923e94dd1098d2 tests/cfnptr/table.olang
