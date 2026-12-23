@@ -104,7 +104,7 @@ what it asked of glibc:
 `make windows-build` builds the same tests for Windows without running them (mingw-w64 alone, no Wine); the cross
 check (`.github/workflows/cross.yml`) runs it, and `make macos-build`, on every pull request that changes the
 compiler, std or the tests.
-`make windows-compiler` compiles every module of the compiler that a program may embed (Votum's analyzer reads
+`make windows-compiler` compiles every module of the compiler that a program may embed (Eldprov's analyzer reads
 programs with them) for Windows, one object each, not linked; cross.yml runs it too. `WINDOWS_COMPILER_SKIP` leaves out
 the command line's own modules, which have no Windows form yet: the driver (`olang.olang`, `setrlimit`), the prompt and
 its line editor (`termios`), notebook cells, notebook files and the Jupyter kernel (`fork`, `memfd`) and the profiler

@@ -136,7 +136,7 @@ fn bindings(n I64) I64 {
 }
 
 # a by-value parameter the body grows and hands back whole (O26a for a parameter): its copy is made in the result scope
-# at entry, so what it grew by lives on (it was built in the frame, given back as the call returned: Votum's analyzer
+# at entry, so what it grew by lives on (it was built in the frame, given back as the call returned: Eldprov's analyzer
 # read a claim's text list so, "out of memory" or use after scope by the scope sanitizer)
 type Bag struct(n I64) {
     n

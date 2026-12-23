@@ -758,14 +758,14 @@ fn freeing(r mut report&) ? Failed {
     try late(r, dir, "walkcall", "200", "594 me199\n")
     # (recvroot: a read-only method's view of its parameter's element across the growth of a fresh local list - the
     # push lets go only through its receiver, a contained root (free.instOwned): the rows replaced elsewhere free what
-    # they held - flat, where every Vec<Rat>'s growth in the program kept (161 MB at 4,000 steps); Votum's arithmetic
+    # they held - flat, where every Vec<Rat>'s growth in the program kept (161 MB at 4,000 steps); Eldprov's arithmetic
     # engine, 2026-12-06)
     try r.expect(sh(dir, "\"$OLANG\" build recvroot.olang > out.txt 2>&1") == 0, "recvroot builds", dir)
     try r.expect(sh(dir, "(ulimit -v 8192 && ./build/recvroot) > out.txt 2>&1") == 0 and outOf(dir) == "7252 7\n", "recvroot under 8 MB", dir)
     try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=200 recvroot.olang > out.txt 2>&1") == 0 and outOf(dir) == "7252 7\n", "recvroot interpreted", dir)
     try late(r, dir, "recvroot", "200", "7252 7\n")
     # (paramgrown: a by-value parameter grown and handed back whole lives where the result goes, its copy made there at
-    # entry - built in the frame, what it grew by was given back as the call returned; Votum's analyzer, 2026-12-13;
+    # entry - built in the frame, what it grew by was given back as the call returned; Eldprov's analyzer, 2026-12-13;
     # built, -free late, -sanitize and the evaluator agree)
     try late(r, dir, "paramgrown", "200", "0 65122\n")
     try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" -define N=200 paramgrown.olang > out.txt 2>&1") == 0 and outOf(dir) == "0 65122\n", "paramgrown interpreted", dir)

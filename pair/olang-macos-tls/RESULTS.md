@@ -1,4 +1,4 @@
-# Verdicts (2026-12-21, Votum main c159b4f, olang branch claude/project-thread-5rxzrf)
+# Verdicts (2026-12-21, Eldprov main c159b4f, olang branch claude/project-thread-5rxzrf)
 
 `proof claims FILE root.olang [-target aarch64-macos]`, OLANG_STD the branch's std, the branch's own compiler.
 
@@ -15,12 +15,12 @@
 
 No DISPROVED on the code. No planted twin came out PROVED on a line it breaks, and none came out DISPROVED (GAPS.md
 G3, G4): on the order lines skipverify and fallback get "a path in the program's graph breaks the promise; no run was
-shown to take it", the good twin and ignorehost get "SSLCopyPeerTrust has no known kind" - Votum sees the planted path
+shown to take it", the good twin and ignorehost get "SSLCopyPeerTrust has no known kind" - Eldprov sees the planted path
 but cannot force a run through C's results. ignorehost differs from good under no vow that can be written (G4).
 
 Parity (R7): common.votum differs between the targets on 8 lines, all UNKNOWN on macOS and PROVED on Linux - the 7
 flow lines (tlsout/tlsin/tlspin never reach files, terminal, other programs) and `Conn.Fd never uses network`. The
-cause is Votum's catalogue (G2: no Security.framework or CoreFoundation function has a kind), not a difference the
+cause is Eldprov's catalogue (G2: no Security.framework or CoreFoundation function has a kind), not a difference the
 code shows; nothing is PROVED on one target and DISPROVED on the other.
 
 On the code, the order lines read "a path in the program's graph breaks the promise; no run was shown to take it (a

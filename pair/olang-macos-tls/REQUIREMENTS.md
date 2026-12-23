@@ -2,7 +2,7 @@
 
 Code: osarv/olang, branch claude/project-thread-5rxzrf (PR to master), file std/tls.olang, the block
 `if TargetOs == "macos"`. The spec thread must NOT read function bodies; this file and the interface below are its input.
-Build target for Votum: `-target aarch64-macos` (needs OLANG_SYSROOT: docs/macos.md in olang shows how to make the SDK
+Build target for Eldprov: `-target aarch64-macos` (needs OLANG_SYSROOT: docs/macos.md in olang shows how to make the SDK
 from Zig 0.14.1, plus the two stubs in olang/.github/macos/frameworks/; clang-20 + lld-20).
 
 ## What the module must do (requirements, from the coordinator's brief)
@@ -41,4 +41,4 @@ fn (c Conn&) SetTimeout(d time.Duration)
 export fn olangTlsMacosRead(conn U64, data CVoid?&, len CVoid?&) I32   # reads from socket `conn` only
 export fn olangTlsMacosWrite(conn U64, data CVoid?&, len CVoid?&) I32  # writes to socket `conn` only
 ```
-Write the vows to std/tls.macos.votum (or the name Votum's docs prescribe) in that branch; the code thread never edits it.
+Write the vows to std/tls.macos.votum (or the name Eldprov's docs prescribe) in that branch; the code thread never edits it.
