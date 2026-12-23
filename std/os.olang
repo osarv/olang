@@ -510,10 +510,12 @@ if TargetOs == "linux" or TargetOs == "android" {
         waited := Array<I32>(1)
         set := Array<cpoll.pollfd>(2)
         set[0].fd = I32(unistd.syscall(434, p.pid, 0))     # pidfd_open(2): the same number on every Linux architecture
-        set[1].fd = ceventfd.eventfd(0, I32(ceventfd.EFD_CLOEXEC))
+        # handed on by a name of its own: C writes into set, and no wake writes to a number C gave
+        bell := ceventfd.eventfd(0, I32(ceventfd.EFD_CLOEXEC))
+        set[1].fd = bell
         set[0].events = I16(cpoll.POLLIN)
         set[1].events = I16(cpoll.POLLIN)
-        w := cancel.Park(set[1].fd)
+        w := cancel.Park(bell)
         defer {
             cancel.Done(w)
             for e in set {
