@@ -45277,3 +45277,18 @@ lambda had captured only what lived long.
   whether the value could hold a reference to itself by its type, which is no obligation.
 - Tests: checks/fixtures/freeing/tasklambdas.olang, 29 forms by their growth (26 grew); tests/tasklambdas.olang, what
   such programs do keep, read back after the storage is used again.
+
+## 2026-12-23: a program's LLVM IR written out, with what it was made from (B27)
+
+A checker that reads a program by itself needs the program as the compiler hands it to clang, whole, and needs to know
+that it is of the source in front of it. `build` leaves `.ll` files in `build/`, but beside those of other programs and
+other flags, with nothing saying which belong together or how old they are.
+
+- **`build -llvm DIR FILE`** writes each object's IR to a file of its own and stops there: no clang, no link. A small
+  program takes 2.4 s, the largest tried (1,342 objects) 1 min 47 s and 445 MB.
+- **`sources.txt`** has every module, each embedded file and all that a C import's translation read
+  (`load.TranslatedFrom`), with SHA-256, in `sha256sum`'s format, so `sha256sum -c` checks it. The hash is of the text
+  the compiler read, not of the file read again. It is written last: a directory that has one is complete.
+- **Turned down:** a manifest in `build/` (its files are shared by builds, and an unchanged object keeps an old file), and
+  emptying DIR first (it could be a directory named by mistake; one with IR in it is an error instead).
+- Test: checks' `llvmout`, which compiles the IR written out with clang and runs it.

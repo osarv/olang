@@ -137,6 +137,7 @@ type Program struct() {
     TestWords Vec<String&>   # B7a: the root's tests' targets and descriptions, for a filter naming none
     Spawning Vec<I64>        # B3a, P7: the root's tests that start a task (their places among its tests), where asked
     PartTests I64 = 0        # and how many tests this build runs
+    Sources String& = ""     # B27: the files it was made from, "SHA-256  PATH" a line, where Config.LlvmDir asks
     Named Vec<Code>          # B11d: the code Config.ListName names - each instance's, a generic's in turn
 }
 
@@ -194,6 +195,7 @@ type Config struct() {
     Runs I64 = 0          # -runs N: the program run N times, 0 for once
     Listing Bool = false    # explain -asm/-ir: line tables, LLVM's optimization remarks kept beside each object (B11d)
     ListName String& = ""   # and the function it shows, the front end giving its code's symbols (Program.Named)
+    LlvmDir String& = ""    # -llvm DIR: the objects' LLVM IR written into DIR, nothing compiled (B27); "" for none
     Update Bool = false
     Tests Bool = false
     Checked Bool = false        # interpret's build (B3e): -quick, checked as test and -debug are (E16g), the trace kept (S18d)
@@ -1153,6 +1155,7 @@ fn BuildProgram<F Frontend>(fe mut F&, c mut Config&, file String&, d mut diag.D
         return finish(d)
     }
     try c.ensureDir(d) catch Failed { return finish(d) }
+    if c.LlvmDir != "": return c.writeLlvm(prog, d)
     objs := try c.Objects(prog, d) catch Failed { return finish(d) }
     Phase("compile")
     if c.Library: return c.library(prog, objs, file, d)
@@ -1166,6 +1169,46 @@ fn BuildProgram<F Frontend>(fe mut F&, c mut Config&, file String&, d mut diag.D
     spin.End()
     if not c.Quiet { sayln(c.paint("32", $"built " + $(bin if c.Output != "" else Shown(bin)))) }
     return 0
+}
+
+# build -llvm DIR FILE (B27): each object's LLVM IR in a file of its own in DIR, as clang would be handed it, and
+# DIR/sources.txt last - so a directory with one holds the whole program. DIR may hold no LLVM IR yet: a file left from
+# another program would be read as this one's
+fn (c Config&) writeLlvm(prog Program&, d mut diag.Diagnostics&) I32 {
+    defer: prog.Unspill()
+    dir := c.LlvmDir
+    try os.MkDirAll(dir) catch os.Error { return unwritten(dir, msgs.CannotOpen(), d) }
+    names :~ try os.ReadDir(dir) catch os.Error { return unwritten(dir, msgs.CannotOpen(), d) }
+    for n in names { if n.EndsWith(".ll") or n == "sources.txt": return unwritten($dir + "/" + $n, msgs.LlvmDirUsed(), d) }
+    try writeUnits(prog, dir) catch os.Error { return unwritten(dir, msgs.OutputCannotWrite(), d) }
+    spin.End()
+    if not c.Quiet: sayln(c.paint("32", $"wrote " + $dir))
+    return 0
+}
+
+fn unwritten(path String&, m diagmsg.Msg, d mut diag.Diagnostics&) I32 {
+    fileFatal(path, m, d)
+    return finish(d)
+}
+
+fn writeUnits(prog Program&, dir String&) ? os.Error {
+    taken Map<String, Bool>
+    for u in prog.Units: try writeUnit(dir, $Readable(u.Identity) + $kindSuffix(u.Holds), try u.Text(), taken)
+    if prog.Runtime != "": try writeUnit(dir, "olang_runtime", prog.Runtime, taken)
+    if prog.Dyncall != "": try writeUnit(dir, "olang_dyncall", prog.Dyncall, taken)
+    try os.WriteFile($dir + "/sources.txt", prog.Sources)
+}
+
+# one object's IR in DIR/NAME.ll, NAME-2.ll and on where two objects have one readable name
+fn writeUnit(dir String&, name String&, ir String&, taken mut Map<String, Bool>&) ? os.Error {
+    file := $name
+    n := 1
+    for taken.Has(file) {
+        n++
+        file = $name + "-" + $n
+    }
+    taken.Put(file, true)
+    try os.WriteFile($dir + "/" + $file + ".ll", ir)
 }
 
 # build -library FILE (X14): the objects linked as libNAME.so - NAME the file's base name - showing only the export

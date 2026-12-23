@@ -8663,7 +8663,7 @@ server    ::= "lsp" | "mcp" | "jupyter"
 option    ::= "-output" PATH | "-debug" | "-quick" | "-checked" | "-race" | "-sanitize" | "-target" NAME
             | "-define" NAME "=" VALUE | "-update" | "-check" | "-html" DIR | "-library" | "-memory"
             | "-fuzz" NAME | "-fuzztime" SECONDS | "-caps" | "-asm" | "-ir" | "-bench" | "-runs" COUNT | "-install" | "-continue"
-            | "-free" ( "early" | "late" )
+            | "-free" ( "early" | "late" ) | "-llvm" DIR
 ```
 
 A word ending in `.olang` in the mode's place is a file to run, and one ending in `.ipynb` a notebook to run (B24); any
@@ -8687,6 +8687,7 @@ beginning with `-` that is no option is an error:
 | `-check` | format, fix, scripting mode, build, test, run | B13, B17, B18a |
 | `-html DIR` | doc | B14 |
 | `-library` | build | §11 X14 |
+| `-llvm DIR` | build | B27 |
 | `-memory` | scripting mode, build, test, run | B18 |
 | `-free early`, `-free late` | scripting mode, build, test, run | B18b |
 | `-fuzz NAME`, `-fuzztime SECONDS` | test | B19 |
@@ -9887,6 +9888,14 @@ the text joined with a value that needs `$`, `while` for `for`, an import path's
 declaration, and a case written without its enum's name); `certainty` is `"certain"`. `serve mcp`'s `check` gives the same
 object as its structured content. The status is 1 where there are errors, else 0. The only option is `-define`. `help agent`
 prints the card an agent reads before it writes olang, and `doc` takes a std module as `std/os`, not only a file.
+
+**B27 (a program's LLVM IR).** `build -llvm DIR FILE` analyzes the program as `build` does and writes the LLVM IR of
+each of its objects - every module's, the root's `main`, the instances', the runtime's and each C import's (X20) - into a
+file of its own in DIR, as `build` hands it to clang: no optimization has been made. Nothing is compiled or linked, so
+`-output` and `-library` do not go with it. DIR is made where it is missing, and one that holds LLVM IR already is an
+error. `DIR/sources.txt`, written last, names every file the program was made from - each module, each file one embeds
+(E38), each C header or source an import's translation read (X17) - a line each: the SHA-256 of what the compiler read, two spaces, the full path.
+A tool that reads the IR can so tell whether it is of the source as it stands.
 
 ## 11. External Functions
 
