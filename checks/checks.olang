@@ -46,7 +46,7 @@ Scenarios := Array<String&>["fix", "strheld", "reuseall", "fuzz", "testfuzz", "b
                      "format", "lazytype", "manymods", "k2", "listloop", "typereview", "osexit", "retslot", "readfirst", "protopriv"
                      "s18c", "regions", "manyifs", "enumwords", "twolists", "opvis", "static", "remotebad", "nestdeep"
                      "nestparse", "catchcontinue", "words", "diag", "sidebyside", "cinterop", "embed", "cinputs", "earlyfree", "freeing", "widealign", "definit"
-                     "profile", "apicaps", "listing", "memoryplaced", "scopefind", "twins", "weakmods", "clones", "fieldset"
+                     "profile", "apicaps", "listing", "llvmout", "memoryplaced", "scopefind", "twins", "weakmods", "clones", "fieldset"
                      "agentdiag", "prompt", "promptkeys", "spinner", "jupyter", "notebook", "checkedbuild", "linkinline", "racetests", "dwarf"
                      "nodump", "cdiffer"]
 
@@ -487,6 +487,7 @@ fn scenario(r mut report&, name String&) ? Failed {
         case "definit" { try definit(r) }
         case "profile" { try profiled(r) }
         case "apicaps" { try apicaps(r) }
+        case "llvmout" { try llvmOut(r) }
         case "listing" { try listed(r) }
         case "agentdiag" { try agentdiag(r) }
         case "memoryplaced" { try memoryplaced(r) }
@@ -2222,6 +2223,30 @@ test "olang profile names the hot function, its line and its callers" { assert p
 # B21, B11c: olang api between two directories marks each change breaking or not, its status 1 where one breaks; and
 # explain -caps names what each module may reach
 test "olang api lists a module's interface changes, and explain -caps what each module reaches" { assert passed("apicaps") }
+
+test "olang build -llvm writes a program's LLVM IR and names the files it was made from" { assert passed("llvmout") }
+
+# B27: build -llvm DIR writes each object's IR into DIR and compiles nothing; sources.txt holds the checksum of every
+# file the program was made from - the modules, what one embeds, a C header and what that includes - as sha256sum
+# reads it; a directory that holds IR already is refused, so one never holds two programs'
+fn llvmOut(r mut report&) ? Failed {
+    dir :~ fresh("llvmout")
+    try r.expect(sh(dir, "printf '#define DEEP 5\\n' > deep.h && printf '#include \"deep.h\"\\nstatic inline int hv(void) { return DEEP; }\\n' > a.h && " + $
+                    "printf 'fn Twice(x I64) I64 { return x * 2 }\\n' > lib.olang && printf 'hello' > word.txt && " + $
+                    "printf 'import \"std/io\"\\nimport a \"a.h\"\\nimport lib \"lib\"\\nWord String& = embed(\"word.txt\")\\n" + $
+                    "fn main() ? { try io.PutLn($Word + \" \" + $lib.Twice(I64(a.hv()))) }\\n' > app.olang") == 0, "writing the program", dir)
+    try r.expect(sh(dir, "\"$OLANG\" build -llvm out/ir app.olang > out.txt 2>&1") == 0, "build -llvm", dir)
+    try r.expect(sh(dir, "test ! -e build/app && ! ls build/*.o > /dev/null 2>&1") == 0, "nothing compiled or linked", dir)
+    try r.expect(sh(dir, "grep -q 'define .*@main(' out/ir/*.ll && grep -q 'define .*@lib_2eTwice(' out/ir/lib*.ll && test -s out/ir/olang_runtime.ll") == 0
+                 "the root's main, a module's function and the runtime are there", dir)
+    try r.expect(sh(dir, "for f in app.olang lib.olang word.txt a.h deep.h; do grep -q \"^[0-9a-f]\\{64\\}  .*/$f\" out/ir/sources.txt || exit 1; done") == 0
+                 "every file the program is made of is named", dir)
+    try r.expect(sh(dir, "sha256sum -c --quiet out/ir/sources.txt") == 0, "each checksum is the file's", dir)
+    try r.expect(sh(dir, "clang -w -Wno-override-module out/ir/*.ll -o whole -lm -lpthread && ./whole > run.txt && grep -qx 'hello 10' run.txt") == 0
+                 "the IR is the whole program", dir)
+    try r.expect(sh(dir, "\"$OLANG\" build -llvm out/ir app.olang > out.txt 2>&1") == 1 and outOf(dir).Contains("error[B27]")
+                 "a directory with IR in it refused", dir)
+}
 
 # B11d: explain -asm and -ir show a function's code as build compiles it - the function by its label, the lines of
 # source it comes from between its instructions, LLVM's remarks beneath them (a loop vectorized, a call inlined) - and

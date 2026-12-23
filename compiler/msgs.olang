@@ -141,6 +141,8 @@ type Diag enum {
     ModeFirst
     HelpOneMode
     OutputIsDir
+    LlvmAlone
+    LlvmDirUsed
     OutputNoDir
     OutputCannotWrite
     CannotRun
@@ -1160,6 +1162,8 @@ fn NotASource(text String&) r.Msg { return r.Msg(Diag.NotASource, "B1", "'" + $t
 fn ModeFirst(text String&) r.Msg { return r.Msg(Diag.ModeFirst, "B1", "the mode comes first: 'olang " + $text + "' and then its options") }
 fn HelpOneMode() r.Msg { return r.Msg(Diag.HelpOneMode, "B1", "help takes at most one mode") }
 fn OutputIsDir(text String&) r.Msg { return r.Msg(Diag.OutputIsDir, "B3h", "-output " + $text + " is a directory - name the file to write") }
+fn LlvmAlone(text String&) r.Msg { return r.Msg(Diag.LlvmAlone, "B27", "-llvm compiles nothing: " + $text + " has nothing to write") }
+fn LlvmDirUsed() r.Msg { return r.Msg(Diag.LlvmDirUsed, "B27", "-llvm writes into a directory with no LLVM IR in it: remove this file, or name another directory") }
 fn OutputNoDir(text1 String&, text2 String&) r.Msg { return r.Msg(Diag.OutputNoDir, "B3h", "-output " + $text1 + ": there is no directory " + $text2) }
 fn OutputCannotWrite() r.Msg { return r.Msg(Diag.OutputCannotWrite, "B3h", "cannot write it") }
 fn CannotRun(text String&) r.Msg { return r.Msg(Diag.CannotRun, "B3g", "the program cannot be run: " + $text) }

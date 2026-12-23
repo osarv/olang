@@ -898,6 +898,18 @@ fn cachedTranslation(base String&) String {
     return try os.ReadFile($base + ".olang") catch os.Error default ""
 }
 
+# the files the translation of the C import m was made from: the header or source it names and all it includes (X17)
+fn (l Loader&) TranslatedFrom(m Module&) Vec<String> {
+    files Vec<String>
+    if not m.C or not m.Real.EndsWith(".olang"): return files
+    deps :~ try os.ReadFile($m.Real[:m.Real.Len() - 6] + ".deps") catch os.Error { return files }
+    for line in deps.Lines() {
+        a := try line.FindByte(' ') catch { continue }
+        files.Push($line[a + 1:])
+    }
+    return files
+}
+
 # the most the cache of C imports' translations keeps (bytes): its key names the compiler, so every new compiler
 # translates each C import again
 CImportCacheCap I64 = 256 << 20

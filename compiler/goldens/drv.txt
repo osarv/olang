@@ -323,6 +323,7 @@
 |   -memory            reports the places that keep what they let go of until their scope closes, and why, and the storage built where a view of it is kept (B18)
 |   -checked           builds checked as test and -debug do (redundant with them): an index, a division or a shift the program wrote stops it with FILE:LINE:COLUMN (E16g)
 |   -free MODE         early (the default) or late: late reclaims storage only as its scope closes, no let-go freeing early - an oracle for early freeing, whose output must match (B18b)
+|   -llvm DIR          writes the LLVM IR of every object of the program into DIR, with the checksum of each file it was made from, and compiles nothing (B27)
 | stderr:
 | status 0
 === olang help file
@@ -510,7 +511,7 @@
 | option    ::= "-output" PATH | "-debug" | "-quick" | "-checked" | "-race" | "-sanitize" | "-target" NAME
 |             | "-define" NAME "=" VALUE | "-update" | "-check" | "-html" DIR | "-library" | "-memory"
 |             | "-fuzz" NAME | "-fuzztime" SECONDS | "-caps" | "-asm" | "-ir" | "-bench" | "-runs" COUNT | "-install" | "-continue"
-|             | "-free" ( "early" | "late" )
+|             | "-free" ( "early" | "late" ) | "-llvm" DIR
 | ```
 | 
 | A word ending in `.olang` in the mode's place is a file to run, and one ending in `.ipynb` a notebook to run (B24); any
@@ -534,6 +535,7 @@
 | | `-check` | format, fix, scripting mode, build, test, run | B13, B17, B18a |
 | | `-html DIR` | doc | B14 |
 | | `-library` | build | §11 X14 |
+| | `-llvm DIR` | build | B27 |
 | | `-memory` | scripting mode, build, test, run | B18 |
 | | `-free early`, `-free late` | scripting mode, build, test, run | B18b |
 | | `-fuzz NAME`, `-fuzztime SECONDS` | test | B19 |
