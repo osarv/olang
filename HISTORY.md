@@ -45250,3 +45250,30 @@ release build.
   struct inside a global, a list's element and a reference global. Text and array fields of a global crashed before, none
   does now.
 - Test: tests/globalparts.olang, which ends by a segmentation fault without the fix.
+
+## 2026-12-23: what a call handed its tasks was kept for as long as what it captured (D16d, D16e, O17, P2b)
+
+`for r in t.Rows: sum += use(r)`, with `use` giving `rows` a lambda that reads `r` and `rows` spawning it, kept 24 bytes a
+turn for the table's life. Found by a program that is to run for weeks. By index it kept the closure instead, where the
+lambda had captured only what lived long.
+
+- **Cause.** Three, each keeping something only a call needs.
+  - A lambda lives where what it captured does (D16d) unless its callee keeps nothing of it, and `transient` counted a
+    task calling it as a keep. The closure was built in the captured references' scope, 40 bytes a call; that build made
+    the parameter one something is kept in (O17), and the capture made the parameter's own storage kept, so the caller
+    built the loop's copy there too.
+  - A lambda spawned where it is written lived there likewise.
+  - A closure holds each scope it captured by its keeper, a forwarder made in a task's stand-in (P2b): the stand-in's
+    first chunk, 4 kB, folded into the scope it stood for at each join. A task that itself gives a lambda to tasks kept
+    4 kB a call.
+- **Fix.** A task ends before its join does, which is before the call that opened the join returns. So `transient` lets a
+  task call or be handed the parameter, and follows it into a lambda of the callee's own (`ocLambda`); a lambda held in a
+  local may be handed on so too, but not to a task of the same body, whose loop's next turn would write the frame's
+  closure again. Call adapters are placed as lambdas are. A spawned lambda is built at its join. A closure in the
+  function's own frame or blocks holds the stand-in itself.
+- **What a callee keeps of a lent value's own storage** follows a task and such a lambda into their bodies (`ueLambda`)
+  instead of counting any capture. A call through a value kept it always, so `for r in rows: f(r)` kept a copy a turn: it
+  is asked of the functions the value may be, and where they are not all known of the type's promises (T21c) and of
+  whether the value could hold a reference to itself by its type, which is no obligation.
+- Tests: checks/fixtures/freeing/tasklambdas.olang, 29 forms by their growth (26 grew); tests/tasklambdas.olang, what
+  such programs do keep, read back after the storage is used again.

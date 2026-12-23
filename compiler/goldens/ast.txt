@@ -2221,7 +2221,7 @@ ac7bbc48aabae008 cc1c267b1a99519f checks/cases/x3address.olang
 be8ad4d232250c0f 27a643a2486a0b88 checks/cases/zeroeffect.olang
 ac0cb24df228eac5 f61d05370fb77327 checks/cases/zerofails.olang
 94ae6b408242df2d edd6508fd3a5c47c checks/cases/zeroshared.olang
-03ef9331bcbf0d75 1279eebc3665be26 checks/checks.olang
+6538b62cf45016d9 b9e56b5ccd757d78 checks/checks.olang
 3636f5eb375a6811 bcb9314b919c0940 checks/fixtures/agree/agree.olang
 403c0d2e6952d5d4 75dbd629a7691d6a checks/fixtures/agree/bfrand.olang
 7a26040b03756cbb fa82568af3784ac0 checks/fixtures/agree/math.olang
@@ -2686,7 +2686,7 @@ adff471e17dc2601 3bffd2e1416d97c2 compiler/cond.olang
 8eecc7e6e624f53a d60fad56d190f340 compiler/diagmsg.olang
 8f499e1810ae7e76 9d204be5689c5766 compiler/doc.olang
 c7e9b395076b458f b9a0df438823704f compiler/effects.olang
-722a5caf3fbd8ea6 84a2c55b6cc9dadb compiler/emit.olang
+22f4ad507d76aff3 71baf8a76d017172 compiler/emit.olang
 3136c9a0e8eb5473 f0ca1628a86f50b7 compiler/eval.olang
 70f484aaa14bc8a9 f6b156c802d29759 compiler/explain.olang
 7536a7ec14e38796 7bd65f2a9937b9b0 compiler/facts.olang
@@ -2717,7 +2717,7 @@ bdc696a7ce5512cf cea0f283cdc00ab9 compiler/olang.olang
 33a30ddbdf1812c5 91fe0f9f5d141f66 compiler/records.olang
 a862dd715a1b1739 452e27b9ae6dd79b compiler/runtime.olang
 2511dd84a1c09780 1ce6031eaa59f5c2 compiler/scan.olang
-cf3841271dfd2c0d c5b7be657c84049a compiler/scope.olang
+54e6f14caf14746f 4acf27ec6cca7f92 compiler/scope.olang
 d638b1ba43b9acd4 e0bc8e25383e49b8 compiler/session.olang
 5a240fe6da4da6db e84af040edacca63 compiler/source.olang
 9bee4e94ca053127 837a4be40276ab63 compiler/spin.olang

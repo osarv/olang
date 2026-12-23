@@ -1,0 +1,177 @@
+# D16d, O17, P2b: the other side of checks/fixtures/freeing/tasklambdas.olang - a lambda placed in the frame of the call
+# it is made for, a copy left in its turn, and a scope a closure holds as it is: what a program does keep - the element
+# itself, a lambda wrapped and stored, what tasks build through a lambda's captures - outlives the turn and the tasks
+
+type Node struct(V I64) {
+    V
+    Next Node?& = null
+    T String& = "none"
+}
+type Bag struct() { Fs Vec<fn&(k I64) I64> = Vec<fn&(k I64) I64>(), Ns Vec<Node&> = Vec<Node&>(), Ts Vec<String&> = Vec<String&>() }
+fn churn() I64 {
+    n := 0
+    for i in range 200 {
+        t := "churn " + $i + " and more text to fill what was let go of"
+        v := Vec<I64>()
+        for k in range 40: v.Push(-k)
+        n += t.Len() + v.Len()
+    }
+    return n
+}
+fn rows(f fn&(k I64)) { join { for i in range 4: spawn f(i) } }
+fn seq(f fn&(k I64)) { for i in range 4: f(i) }
+fn call(f fn&(n mut Node&), n mut Node&) { f(n) }
+fn selfish(n mut Node&) { n.Next ~ n }
+fn named(n mut Node&) { n.T ~ "node " + $n.V }
+fn wrapsaved(b mut Bag&, f fn&(k I64) I64) { b.Fs.Push(fn(k I64) I64 { return f(k) + 1 }) }
+fn fillBag(b mut Bag&, x Node&) { wrapsaved(b, fn(k I64) I64 { return x.V + k }) }
+fn gen(f fn&(k I64) I64) Iterator<I64> { for i in range 3: yield f(i) }
+fn mkgen(x Node&) Generator<I64> { return gen(fn(k I64) I64 { return x.V * 10 + k }) }
+
+test "a loop's element kept by a function called through a value" {
+    a mut Array<Node>& = Array<Node>(3, Node(0))
+    for i in range 3: a[i].V = i
+    b := Bag()
+    for i in range 3 {
+        n mut Node& = a[i]
+        call(selfish, n)
+        call(named, n)
+        b.Ns.Push(n)
+    }
+    churn()
+    for i in range 3 {
+        assert b.Ns[i].V == i
+        assert b.Ns[i].Next!.V == i
+        assert b.Ns[i].T == "node " + $i
+    }
+}
+
+test "a local copy keeping itself through a function value" {
+    b := Bag()
+    for i in range 5 {
+        n := Node(i)
+        call(selfish, n)
+        call(named, n)
+        b.Ns.Push(n.Next!)
+    }
+    churn()
+    for i in range 5: assert b.Ns[i].V == i and b.Ns[i].T == "node " + $i
+}
+
+test "a lambda captured by one that is stored" {
+    b := Bag()
+    for i in range 5 {
+        x := Node(i)
+        fillBag(b, x)
+    }
+    churn()
+    for i in range 5: assert b.Fs[i](10) == i + 11
+}
+
+test "a generator calling a lambda it was given" {
+    x := Node(4)
+    n := 0
+    for v in mkgen(x) {
+        churn()
+        n += v
+    }
+    assert n == 123
+}
+
+test "lambdas held in locals of a join's loop" {
+    out := Array<I64>(8)
+    o :~ out
+    join {
+        for i in range 8 {
+            f := fn(k I64) { o[i] = k + i + churn() * 0 }
+            spawn f(100)
+        }
+    }
+    for i in range 8: assert out[i] == 100 + i
+    join {
+        for i in range 2 {
+            f := fn(k I64) { o[i * 4 + k] = 1000 * i + k + churn() * 0 }
+            spawn seq(f)
+        }
+    }
+    for i in range 8: assert out[i] == 1000 * (i / 4) + i % 4
+    join {
+        for i in range 8 {
+            f := fn(k I64) { o[i] = k * i + churn() * 0 }
+            spawn fn() { f(7) }()
+        }
+    }
+    for i in range 8: assert out[i] == 7 * i
+    for i in range 2 {
+        f := fn(k I64) { o[i * 4 + k] = 2000 * i + k }
+        rows(f)
+        seq(f)
+    }
+    for i in range 8: assert out[i] == 2000 * (i / 4) + i % 4
+}
+
+fn build(b mut Array<Bag>&, m I64) {
+    rows(fn(k I64) {
+        for i in range 50 {
+            b[k].Ts.Push("text " + $k + " " + $(m + i))
+            n := Node(k * 1000 + i)
+            b[k].Ns.Push(n)
+            b[k].Fs.Push(fn(j I64) I64 { return n.V + j })
+        }
+    })
+}
+fn buildDeep(b mut Array<Bag>&, m I64) { join { spawn build(b, m) } }
+fn buildIn(b mut Array<Bag>&, m I64) {
+    join { spawn fn() { build(b, m) }() }
+}
+
+test "tasks build into what a frame's lambda captured" {
+    b mut Array<Bag>& = Array<Bag>(4)
+    build(b, 0)
+    buildDeep(b, 50)
+    buildIn(b, 100)
+    join { spawn buildIn(b, 150) }
+    churn()
+    for k in range 4 {
+        assert b[k].Ts.Len() == 200
+        for i in range 200 {
+            assert b[k].Ts[i] == "text " + $k + " " + $i
+            assert b[k].Ns[i].V == k * 1000 + i % 50
+            assert b[k].Fs[i](5) == k * 1000 + i % 50 + 5
+        }
+    }
+}
+fn giveBack(x Node&) Node& { return x }
+
+test "a spawned lambda's result" {
+    b := Bag()
+    for i in range 5 {
+        x := Node(i)
+        y mut Node& = Node(9)
+        t String& = ""
+        join {
+            spawn y = fn() mut Node& { return Node(x.V + 1) }()
+            spawn t = fn() String& { return "r" + $x.V }()
+        }
+        b.Ns.Push(y)
+        b.Ts.Push(t)
+    }
+    churn()
+    for i in range 5: assert b.Ns[i].V == i + 1 and b.Ts[i] == "r" + $i
+}
+fn taskSelf(n mut Node&) { join { spawn selfish(n) } }
+fn lamSelf(n mut Node&) { rows(fn(k I64) { if k == 0: n.Next ~ n }) }
+
+test "a task and a task's lambda keeping the element itself" {
+    b := Bag()
+    for i in range 5 {
+        n := Node(i)
+        taskSelf(n)
+        b.Ns.Push(n.Next!)
+        q := Node(i + 50)
+        lamSelf(q)
+        b.Ns.Push(q.Next!)
+    }
+    churn()
+    for i in range 5: assert b.Ns[2 * i].V == i and b.Ns[2 * i + 1].V == i + 50
+}

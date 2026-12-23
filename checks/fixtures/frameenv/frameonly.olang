@@ -1,5 +1,6 @@
 # D16c: a capturing lambda held in a local whose every use is a call through it - in its block, a nested block, a loop,
-# deferred code, under try - keeps its environment in the frame (three here), and a Str's helper making one builds
+# deferred code, under try - or its being passed to a function that only calls it, in a task too (D16d), keeps its
+# environment in the frame (four here), and a Str's helper making one builds
 # nothing where the receiver lives
 type Node struct(v I64) {
     v
@@ -26,11 +27,20 @@ fn tried(n Node&) I64 ? {
     }
     return try h()
 }
+fn apply(f fn&() I64) I64 {
+    x I64 = 0
+    join { spawn x = f() }
+    return x + f()
+}
+fn passed(n Node&) I64 {
+    f := fn() I64 { return n.v }
+    return apply(f) + f()
+}
 type Bag struct(head Node&) {
     head
 }
-fn (b Bag&) Str() String { return "b" + $peek(b.head) + " " + $looped(b.head) + " " + $(try tried(b.head) catch default 0) }
+fn (b Bag&) Str() String { return "b" + $peek(b.head) + " " + $looped(b.head) + " " + $(try tried(b.head) catch default 0) + " " + $passed(b.head) }
 fn main() ? {
     s := $Bag(Node(4))
-    assert s == "b8 30 4", s
+    assert s == "b8 30 4 12", s
 }

@@ -1,0 +1,88 @@
+import "std/io"
+import "std/os"
+
+# D16d, O17, P2b: a lambda, or an instance with Call, made for a callee that hands it to tasks it joins keeps nothing past
+# the call, nor does a for-in's copy of an element it captured - called through a parameter, a lambda of the callee's own
+# or a task's, held in a local, writing what it captured, spawned where it is written, or in a task that starts tasks.
+# Before, each call kept the closure and each turn the element's copy (56 to 80 bytes), a task of tasks 4 kB
+N I64 = 1000
+
+type Row struct(n I64) {
+    A mut Array<F32>& = Array<F32>(n)
+    B I64 = n
+    L mut Vec<I64>& = Vec<I64>()
+}
+type Reader struct(R Row&) { R }
+fn (o Reader&) Call(k I64) { use(o.R.A[k]) }
+
+fn use(x F32) { if x == F32(77): io.PutLn("77")! }
+
+fn tasks(f fn&(k I64)) { join { for i in range 2: spawn f(i) } }
+fn calls(f fn&(k I64)) { for i in range 2: f(i) }
+fn handed(f fn&(k I64)) { tasks(f) }
+fn wrapped(f fn&(k I64)) { tasks(fn(k I64) { f(k) }) }
+fn inside(f fn&(k I64)) { join { for i in range 2: spawn fn() { f(i) }() } }
+fn given(f fn&(k I64)) { join { spawn calls(f) } }
+fn put(r Row&) {
+    r.L.Push(1)
+    r.L.Truncate(0)
+}
+
+fn viaTasks(r Row&) { tasks(fn(k I64) { use(r.A[k]) }) }
+fn (r Row&) Method() { tasks(fn(k I64) { use(r.A[k]) }) }
+fn viaHanded(r Row&) { handed(fn(k I64) { use(r.A[k]) }) }
+fn viaWrapped(r Row&) { wrapped(fn(k I64) { use(r.A[k]) }) }
+fn viaInside(r Row&) { inside(fn(k I64) { use(r.A[k]) }) }
+fn viaGiven(r Row&) { given(fn(k I64) { use(r.A[k]) }) }
+fn viaLocal(r Row&) {
+    f := fn(k I64) { use(r.A[k]) }
+    tasks(f)
+}
+fn viaOther(r Row&) { viaTasks(r) }
+fn writes(r Row&) { tasks(fn(k I64) { if k == 0: put(r) }) }
+fn spawned(r Row&) { join { spawn fn() { use(r.A[0]) }() } }
+fn taskOfTasks(r Row&) { join { spawn viaTasks(r) } }
+fn taskOfSpawned(r Row&) { join { spawn spawned(r) } }
+fn taskWrites(r Row&) { join { spawn put(r) } }
+
+fn resident() I64 {
+    stat :~ try os.ReadFile("/proc/self/statm") catch default ""
+    return try stat.Split(" ")[1].ParseInt(10) catch default 0
+}
+
+# the pages that run grew by over its second half, after a first that settles the pools
+fn grew(run fn&()) I64 {
+    for _ in range N / 4: run()
+    from := resident()
+    for _ in range N: run()
+    return resident() - from
+}
+
+fn say(name String&, pages I64) { io.PutLn(name + ": " + $("flat" if pages < 12 else "grew by " + $pages + " pages"))! }
+
+fn both(name String&, rows Array<Row>&, f fn&(r Row&)) {
+    say(name + ", by index", grew(fn() { for i in range rows.Len(): f(rows[i]) }))
+    say(name + ", in a loop", grew(fn() { for r in rows: f(r) }))
+}
+
+fn main() {
+    rows := Array<Row>(6, Row(8))
+    both("tasks", rows, viaTasks)
+    both("handed on", rows, viaHanded)
+    both("wrapped", rows, viaWrapped)
+    both("in a task's lambda", rows, viaInside)
+    both("given to a task", rows, viaGiven)
+    both("a local", rows, viaLocal)
+    both("another call", rows, viaOther)
+    both("writes", rows, writes)
+    both("spawned", rows, spawned)
+    both("a task of tasks", rows, taskOfTasks)
+    both("a task of a spawned one", rows, taskOfSpawned)
+    both("a task that writes", rows, taskWrites)
+    say("direct", grew(fn() { for r in rows: viaTasks(r) }))
+    say("method", grew(fn() { for r in rows: r.Method() }))
+    say("nested", grew(fn() { for r in rows { for q in rows: tasks(fn(k I64) { use(r.A[k] + q.A[k]) }) } }))
+    say("pairs", grew(fn() { for i, r in rows: tasks(fn(k I64) { use(r.A[(k + i) % 8]) }) }))
+    reader := Reader(rows[0])
+    say("instance", grew(fn() { for _ in range 6: tasks(reader) }))
+}

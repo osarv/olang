@@ -6770,6 +6770,7 @@ fn (fe mut fnEm&) closure(code mir.FnKey, ty types.TypeId, s mir.ScopeRef, args 
             if fe.viaMem(xt): fe.put(at, xt, x)
             else: fe.store(fe.ty(xt), fe.val(x, xt), at, ", !tbaa !28")
         }
+        own := s == mir.ScopeRef.Frame or s == mir.ScopeRef.Scope
         # where the captures holding references live (D16c): null for the program's, and for each the plan did not say
         for j in range nc {
             sc := "null"
@@ -6786,7 +6787,9 @@ fn (fe mut fnEm&) closure(code mir.FnKey, ty types.TypeId, s mir.ScopeRef, args 
             if sc != "null" {
                 fe.E.runtime("__olang_scope_escape")
                 fe.w("call void @__olang_scope_escape(ptr " + $sc + ")")
-                sc = fe.held(sc)
+                # (P2b: one built in this function's frame or a block of its own is gone before a task calling the function
+                # ends, so before the scopes the task was given are folded: it holds them as they are)
+                if not own: sc = fe.held(sc)
             }
             fe.store("ptr", sc, fe.let("getelementptr " + $et + ", ptr " + $env + ", i32 0, i32 " + $(I64(args.N) + j)), ", !tbaa !28")
         }

@@ -1,17 +1,18 @@
-# D16c: a capturing lambda held in a local is kept in its frame only when every use of the local is a call through it
-# (read off the checked operands, never the tokens) - here each local is also passed on, stored, captured by a later
-# lambda, spawned, compared with "is", assigned to another local or returned, so each environment is built where its
-# capture lives, never on the stack: the closures returned and stored are called after the frames that made them are gone
+# D16c, D16d: a capturing lambda held in a local is kept in its frame only when every use of the local is a call through
+# it, or its being passed to a function keeping nothing of it (read off the checked operands, never the tokens) - here
+# each local is also passed to a function handing it back, stored, captured by a later lambda, spawned, compared with
+# "is", assigned to another local or returned, so each environment is built where its capture lives, never on the stack:
+# the closures returned and stored are called after the frames that made them are gone
 type Node struct(v I64) {
     v
 }
 type Holder struct(f fn&() I64) {
     f
 }
-fn apply(f fn&() I64) I64 { return f() }
+fn handed(f fn&() I64) fn&() I64 { return f }
 fn passed(n Node&) I64 {
     f := fn() I64 { return n.v }
-    return apply(f) + f()
+    return handed(f)() + f()
 }
 fn Holder.stored(n Node&) Holder {
     f := fn() I64 { return n.v + 1 }

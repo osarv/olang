@@ -993,6 +993,12 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   A local declared from a constructor's instance holding a parameter (`w := W(v)`) is no keep by itself (O17c,
   2026-11-18): what is done with it is done with the parameter's region; a lambda capturing it keeps the region (review3).
   A reference converted to `?&` or made an `any` is the reference itself where it is kept (review3).
+  **What a call's tasks are handed is not kept past it (D16d, D16e, O17; 2026-12-23, mine; `transient`, `ocLambda`,
+  `ueLambda`).** A lambda or a Call adapter made for a callee that calls it in tasks it joins, hands it to them or wraps
+  it in a lambda of its own lives in the caller's frame, one spawned where it is written in the join's scope; a value a
+  task or such a lambda uses keeps its own storage only as their bodies do; a call through a value whose functions are not
+  all known keeps the argument's own storage only where its type's bound or the argument's own type could
+  (`valueKeepsSelf`, `reachesOwn`).
 - **Binding halves and moved field bindings (O17, O25g, O25h, O28, O15; review A's over-rejections, 2026-11-09, mine
   within the user's decisions).** A callee keeps a lent value's own storage only by storing, returning, capturing or
   handing on a reference to it or a part of it - a reference local or slice of a part used only so (Vec's room), an
@@ -1066,7 +1072,8 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   can be stored through the parameter.
 - **Scopes belong to one thread (P2, decision 48).** A task's scope arguments are private stand-ins folded at the join. A stand-in is made in the join block's own scope (P2b, 2026-11-17, mine), so a loop of joins keeps nothing; what
   may outlive the join - a closure, a generator, a scope handle - holds its keeper, a forwarder made in the stand-in's
-  storage (handed to the parent at the fold), and regions made in a stand-in become the parent's at the fold.
+  storage (handed to the parent at the fold) - a closure built in the function's own frame or blocks, gone before the
+  task ends, the stand-in itself (`fnEm.closure`, 2026-12-23: a keeper cost 4 kB a task) - and regions made in a stand-in become the parent's at the fold.
 - **Letting go (O8d, round 3 of `docs/memory.md`, 2026-10-18; the user's QAB: "the user should not have to deal with
   it").** Storage a place lets go of while it was its only holder may be reclaimed then rather than at the scope's
   close - the compiler's optimization, unobservable but in memory, never running a destructor early (O15). `own`,

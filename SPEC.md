@@ -2712,10 +2712,14 @@ exactness O25 requires of a reference does not apply to one - but to one held as
 what it is given where it lives (T21c), and which is never kept in a caller's frame. Where the lambda lives is
 unobservable beyond that, so an
 implementation may keep one made as an argument for a callee that can keep nothing of it - no obligation of the
-callee names that parameter's scope, its result does not, no other parameter shares it, no lambda captures it, and every
-read of it as a value is an argument of a direct call to a named function keeping nothing of that parameter (a call
-through a function value, which records no obligation, may keep what it is handed) - in the caller's frame, where its
-captures are seen through: a function value it captured is then known at the call through it.
+callee names that parameter's scope, its result does not, no other parameter shares it, and every read of it as a value
+is an argument of a direct call to a named function keeping nothing of that parameter (a call through a function value,
+which records no obligation, may keep what it is handed), or a capture used so of a lambda called where it is written or
+itself given to such a parameter, a generator's excepted - in the caller's frame, where its
+captures are seen through: a function value it captured is then known at the call through it. A task the callee calls it
+in, or hands it to, is no keep: it ends before the callee's `join` does (P2), and so before the call. One held in a local
+whose every use is such an argument or a call is kept there likewise, but for one a task is handed or calls, which lives
+until the join (P2).
 
 **D16e (spawning a lambda).** `spawn fn() { ... }` starts a task running the lambda's body (§6.8 P1). The lambda
 takes no parameters; its captures are made when the `spawn` runs, so a loop spawning one per iteration hands
@@ -2723,7 +2727,8 @@ each task its own copy of the loop's variables. A lambda called where it is spaw
 the same task with arguments: its captures are made when the `spawn` runs and it lives as the uncalled form does.
 Either way the lambda lives until the join (P2): where D16d would put it in the block it is made in because what it
 captured lives in several scopes, or where a `Str`'s receiver lives, it is built in the join block when each of those
-lasts until the join.
+lasts until the join; and where all it captured outlives the join it is built there too, so a loop of joins keeps none -
+but for one whose result may be storage it captured, its own copy of a value included, which lives where that does.
 
 **D10.** A function's body is a block (D7); control leaving the block without an explicit `return`
 is equivalent to a bare `return` with no value, which is only valid when the function declares no
@@ -8132,7 +8137,10 @@ be stored through the parameter and the callee keeps something in the value (its
 where the references live and the copy itself is built there where the callee may keep its own storage, as for a local -
 `addRef(idBox(seed), v)` building through `b.head` builds the node where `seed`'s nodes are; only where they live in one
 of several scopes is it the error. A callee keeps the lent value's **own storage** only where it stores, returns or
-captures a reference to it or to a part of it, or hands one to a callee that may keep it: a reference local or a slice
+captures a reference to it or to a part of it, or hands one to a callee that may keep it - a task handed it (P2), or a
+lambda capturing it that never leaves the call (below), keeping what its body keeps; a function called through a value,
+what the functions it may be keep, or where they are not all known, what its type's promises let it (T21c) and any
+value whose type could hold a reference to its own storage (`n.next ~ n`): a reference local or a slice
 of a part of it used only so (`Vec`'s growth viewing the buffer it replaces), an element moved out of it or ended in
 place (O15) keeps nothing. And where all the callee asks is that what it stores into the value live exactly where the
 value's references do - the slot's half of a store where something can be stored through (O25g), as `Push` of a value

@@ -1601,6 +1601,16 @@
 === test tests/synchold.olang
 | status 0
 | ok - an RWLock asked for inside its own Write ends the program with a message; readers share it
+=== test tests/tasklambdas.olang
+| status 0
+| ok - a loop's element kept by a function called through a value
+| ok - a local copy keeping itself through a function value
+| ok - a lambda captured by one that is stored
+| ok - a generator calling a lambda it was given
+| ok - lambdas held in locals of a join's loop
+| ok - tasks build into what a frame's lambda captured
+| ok - a spawned lambda's result
+| ok - a task and a task's lambda keeping the element itself
 === test tests/textfields.olang
 | status 0
 | ok - C2a: text and array defaults of a constructor's fields read back as written
