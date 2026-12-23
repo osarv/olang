@@ -45233,3 +45233,20 @@ tests/globalthrough.olang.
   (`heldToProgram`), as one holding a parameter's reference is built where that argument lives. Its destructor runs when
   that scope closes, at the program's end.
 - Tests: tests/globalthrough.olang, 71 forms each in a function of its own, read back after the storage is used again.
+
+## 2026-12-23: a global struct let go of a field's text no region held (O8f)
+
+`assert say(t) and S.text == t`, with `say` storing `S.text`, crashed later, in a call lent `S` whole. Found by the app's
+release build.
+
+- **Cause.** `S.text` keeps what it lets go of: a value of it is in use across the store, so the store builds its text in the
+  program's scope, with no region word before it. The place of `S` itself, given another value elsewhere (`S = Shared()`),
+  was still sole, its storage taken to be one region found through any of its fields, so `S.arm(p)` read the word before that
+  text as a region. A store into a part of an owner place makes the owner keep as changed in place, unless its parts all free
+  by themselves (`partsFree`) - but `reach`, which says what a place is part of, named an owner local's place and never a
+  global's.
+- **Fix.** `reach` gives a global's place as it does an owner local's.
+- **Tried:** 340 programs: seven kinds of field (text, lists, a map, an array, a reference, a struct), in a global, a
+  struct inside a global, a list's element and a reference global. Text and array fields of a global crashed before, none
+  does now.
+- Test: tests/globalparts.olang, which ends by a segmentation fault without the fix.

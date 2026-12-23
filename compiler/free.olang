@@ -5170,6 +5170,13 @@ fn (w mut walker&) reach(p typed.Lvalue&) Vec<I64> {
             }
             return o
         }
+        # (a global's value is its place's, as an owner local's: a store into a part of it changes it in place)
+        case typed.Lvalue.Global(_, _, _, _) {
+            o Vec<I64>
+            k := f.placeOfPlace(p)
+            if k >= 0: addTo(o, orig(OPl, k))
+            return o
+        }
         case _ { return Vec<I64>() }
     }
 }
