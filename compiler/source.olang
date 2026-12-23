@@ -37,6 +37,8 @@ fn (n mut Names&) add(t String&) NameId {
 }
 
 # how a name is spelled
+fn (n Names&) Count() I64 { return n.texts.Len() }
+
 fn (n Names&) Text(id NameId) String& { return n.texts[I64(id)] }
 
 # a source file: its path as written, its text, and where each line starts (line n starts at lines[n - 1])

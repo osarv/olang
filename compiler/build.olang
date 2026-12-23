@@ -196,6 +196,7 @@ type Config struct() {
     Listing Bool = false    # explain -asm/-ir: line tables, LLVM's optimization remarks kept beside each object (B11d)
     ListName String& = ""   # and the function it shows, the front end giving its code's symbols (Program.Named)
     LlvmDir String& = ""    # -llvm DIR: the objects' LLVM IR written into DIR, nothing compiled (B27); "" for none
+    MirDir String& = ""     # -mir DIR: what each function does written into DIR, nothing compiled (B28); "" for none
     Update Bool = false
     Tests Bool = false
     Checked Bool = false        # interpret's build (B3e): -quick, checked as test and -debug are (E16g), the trace kept (S18d)

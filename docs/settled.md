@@ -45,6 +45,9 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
 - **`build -llvm DIR` (B27, 2026-12-23).** Writes the LLVM IR of every object of a program, unoptimized, and
   `sources.txt`, the SHA-256 of every file it was made from (modules, embeds, C headers), and compiles nothing. For a
   tool that checks a program by its IR and must know which source it is of. A directory with IR in it is refused.
+- **`build -mir DIR` (B28, 2026-12-23).** Writes what each function does, step by step (mir.Fn's own lists as `$` renders
+  them), with the types, globals and C functions they name, before early freeing, and `sources.txt` as B27's. For a tool
+  that reads the program apart from the compiler's code (Eldprov's second checker). `compiler/mirtext.olang`.
 - **`explain FILE NAME` (B11b, the user's call 2026-10-24).** Prints one top-level item of FILE as the compiler sees it
   once the program checks: a function's signature with an inferred error set written out and its scope obligations
   (`# scopes: a outlives b`), a generic's instances, a type's constructor, fields and methods, an enum's cases, a

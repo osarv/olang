@@ -46,7 +46,7 @@ Scenarios := Array<String&>["fix", "strheld", "reuseall", "fuzz", "testfuzz", "b
                      "format", "lazytype", "manymods", "k2", "listloop", "typereview", "osexit", "retslot", "readfirst", "protopriv"
                      "s18c", "regions", "manyifs", "enumwords", "twolists", "opvis", "static", "remotebad", "nestdeep"
                      "nestparse", "catchcontinue", "words", "diag", "sidebyside", "cinterop", "embed", "cinputs", "earlyfree", "freeing", "widealign", "definit"
-                     "profile", "apicaps", "listing", "llvmout", "memoryplaced", "scopefind", "twins", "weakmods", "clones", "fieldset"
+                     "profile", "apicaps", "listing", "llvmout", "mirout", "memoryplaced", "scopefind", "twins", "weakmods", "clones", "fieldset"
                      "agentdiag", "prompt", "promptkeys", "spinner", "jupyter", "notebook", "checkedbuild", "linkinline", "racetests", "dwarf"
                      "nodump", "cdiffer"]
 
@@ -488,6 +488,7 @@ fn scenario(r mut report&, name String&) ? Failed {
         case "profile" { try profiled(r) }
         case "apicaps" { try apicaps(r) }
         case "llvmout" { try llvmOut(r) }
+        case "mirout" { try mirOut(r) }
         case "listing" { try listed(r) }
         case "agentdiag" { try agentdiag(r) }
         case "memoryplaced" { try memoryplaced(r) }
@@ -2246,6 +2247,27 @@ fn llvmOut(r mut report&) ? Failed {
                  "the IR is the whole program", dir)
     try r.expect(sh(dir, "\"$OLANG\" build -llvm out/ir app.olang > out.txt 2>&1") == 1 and outOf(dir).Contains("error[B27]")
                  "a directory with IR in it refused", dir)
+}
+
+test "olang build -mir writes what a program's functions do and names the files it was made from" { assert passed("mirout") }
+
+# B28: build -mir DIR writes every function's steps, the program's and std's, with the types they name, and compiles
+# nothing; written again over an earlier one, sources.txt is of the new one; a program with an error leaves none
+fn mirOut(r mut report&) ? Failed {
+    dir :~ fresh("mirout")
+    try r.expect(sh(dir, "printf 'fn Half(x I64) I64 { return x / 2 }\\n' > lib.olang && " + $
+            "printf 'import \"std/io\"\\nimport lib \"lib\"\\nLimit I64 = 40 + 2\\n" + $
+            "fn main() ? { try io.PutLn($lib.Half(Limit)) }\\n' > app.olang") == 0, "writing the program", dir)
+    try r.expect(sh(dir, "\"$OLANG\" build -mir out app.olang > out.txt 2>&1") == 0, "build -mir", dir)
+    try r.expect(sh(dir, "test ! -e build/app && ! ls build/*.o > /dev/null 2>&1") == 0, "nothing compiled or linked", dir)
+    try r.expect(sh(dir, "head -1 out/program.mir | grep -qx 'olang-mir 1' && tail -1 out/program.mir | grep -qx end") == 0, "whole", dir)
+    try r.expect(sh(dir, "grep -A40 '^of fn \"lib.Half\"' out/program.mir | grep -q 'typed.PrimOp.Div'") == 0, "a function's steps", dir)
+    try r.expect(sh(dir, "grep -q '^of fn \"app.main\"' out/program.mir && grep -q '^of fn \"std/io' out/program.mir") == 0, "main and std", dir)
+    try r.expect(sh(dir, "grep -q '^baked .* - b2a00000000000000$' out/program.mir") == 0, "a global's value", dir)
+    try r.expect(sh(dir, "sha256sum -c --quiet out/sources.txt && grep -q '/lib.olang$' out/sources.txt") == 0, "each checksum is the file's", dir)
+    try r.expect(sh(dir, "printf 'fn Half(x I64) I64 { return y }\\n' > lib.olang; \"$OLANG\" build -mir out app.olang > out.txt 2>&1") == 1
+        "a program with an error refused", dir)
+    try r.expect(sh(dir, "! sha256sum -c --quiet out/sources.txt > /dev/null 2>&1") == 0, "and no checksums that fit it", dir)
 }
 
 # B11d: explain -asm and -ir show a function's code as build compiles it - the function by its label, the lines of

@@ -8663,7 +8663,7 @@ server    ::= "lsp" | "mcp" | "jupyter"
 option    ::= "-output" PATH | "-debug" | "-quick" | "-checked" | "-race" | "-sanitize" | "-target" NAME
             | "-define" NAME "=" VALUE | "-update" | "-check" | "-html" DIR | "-library" | "-memory"
             | "-fuzz" NAME | "-fuzztime" SECONDS | "-caps" | "-asm" | "-ir" | "-bench" | "-runs" COUNT | "-install" | "-continue"
-            | "-free" ( "early" | "late" ) | "-llvm" DIR
+            | "-free" ( "early" | "late" ) | "-llvm" DIR | "-mir" DIR
 ```
 
 A word ending in `.olang` in the mode's place is a file to run, and one ending in `.ipynb` a notebook to run (B24); any
@@ -8688,6 +8688,7 @@ beginning with `-` that is no option is an error:
 | `-html DIR` | doc | B14 |
 | `-library` | build | §11 X14 |
 | `-llvm DIR` | build | B27 |
+| `-mir DIR` | build | B28 |
 | `-memory` | scripting mode, build, test, run | B18 |
 | `-free early`, `-free late` | scripting mode, build, test, run | B18b |
 | `-fuzz NAME`, `-fuzztime SECONDS` | test | B19 |
@@ -9896,6 +9897,16 @@ file of its own in DIR, as `build` hands it to clang: no optimization has been m
 error. `DIR/sources.txt`, written last, names every file the program was made from - each module, each file one embeds
 (E38), each C header or source an import's translation read (X17) - a line each: the SHA-256 of what the compiler read, two spaces, the full path.
 A tool that reads the IR can so tell whether it is of the source as it stands.
+
+**B28 (a program's functions, step by step).** `build -mir DIR FILE` checks the program as `build` does and writes, into
+`DIR/program.mir`, what each of its functions does as the compiler lowers it: every function with code - the program's,
+the libraries', each instance of a generic one, each module's initialization and what the compiler makes for them - with
+its locals, its blocks and their steps, and beside them the types, globals, C functions and trait tables the steps name. It
+is the program before early freeing (O8d) and before any LLVM IR. Nothing is compiled or linked, so `-output`,
+`-library` and `-llvm` do not go with it; a FILE with no `main` is written too, its first lines saying `library`. The
+text's form is `compiler/mirtext.olang`'s, and its first line gives its version. `DIR/sources.txt`, written last, is
+B27's: a directory with one holds the whole program, and an earlier one is removed before anything is written. A tool that
+judges what the program does can so read it from the compiler without holding the compiler's code.
 
 ## 11. External Functions
 
