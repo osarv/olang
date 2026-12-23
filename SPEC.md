@@ -8292,6 +8292,15 @@ nested in another - in a catch clause's block, a
 lambda's body - discharges its own obligations at its end and leaves the enclosing statement's to its end, so
 `n := try m.Get(k) catch { error }` lands as `n := try m.Get(k)` does.
 
+A result scope the callee's obligations hold to be the program's -
+a writable reference to a global, `return Whole.RefMut(0)` - is the program's wherever the call stands: given as an
+argument, a value of a conditional, a match or a `try`, or handed back in turn, it is existing storage, never a
+temporary, so what `into(Make(), n)` stores through it is built where the global's storage is. A conditional, a match or
+a `try` with a default given as an argument has each call in it land as that call would alone (O18c): `into(q.Me() if c
+else r.Me(), n)` stores where `q` or `r` lives, whichever was given, found as the program runs where they differ (O29).
+A value a call builds that holds such a reference is built in the program's scope too, its destructor run at the end, as
+one holding a parameter's is built where that argument lives.
+
 **O19.** Binding is per call. In `fn pick(v Vec<I32>&) Point&`, `v`'s scope is determined by the argument
 and the result scope lands: `pick(v)` builds the result where it lands. A scope variable's binding is not a value the program can observe; whether a callee needs the region at
 run time (because it allocates into it, O6) is an implementation matter with no user-visible parameter.

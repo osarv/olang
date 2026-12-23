@@ -504,6 +504,7 @@ type Scoper struct(P mut generic.Program&, Bodies Vec<mut typed.Body&>) {
     retWhole Bool = false                  # ... and whether the local moved there is returned only whole, by value
     landOK Bool = false
     landing Bool = false
+    landEach Bool = false                  # the choice judged next is an argument whose calls land each by its obligations (choiceVal)
     # an argument whose callee may keep something in what it names is judged: a call in it lands where its obligations
     # say, though its result is its own (ownResult)
     argKept Bool = false
@@ -5121,13 +5122,31 @@ fn (s mut Scoper&) landByObligations(c typed.Call&, rv I64, beta Array<Term>&) T
             case Term.Program {
                 if callee < 0 or s.sumBuilds(callee, rv): return Term.None
             }
+            # (one of several, O12: likewise, for a result something can be stored through - it is there already)
+            case Term.Set(_) {
+                if not s.landsInSet(c, callee, rv): return Term.None
+            }
             case _ { return Term.None }
         }
-        if best == Term.None: best = to
+        if best == Term.None or best == to: best = to
         else if s.order(best, to) == Holds: best = to
         else if s.order(to, best) != Holds: return Term.None
     }
     return best
+}
+
+# whether a call given a choice of places (O12) hands back one its caller may store through, building nothing where its
+# result lives: the result is in whichever of them the argument is, found while the program runs (O29)
+fn (s mut Scoper&) landsInSet(c typed.Call&, callee I64, rv I64) Bool {
+    if callee < 0 or rv < 0 or s.sumBuilds(callee, rv): return false
+    return s.namesPlace(s.P.T.Result(s.calleeType(c)))
+}
+
+# whether a value of type ty names storage something can be stored through that is not its own: a writable reference, or
+# a value holding one beside its parts - never a list or a text by value, which is built where it is put
+fn (s mut Scoper&) namesPlace(ty types.TypeId) Bool {
+    if s.isRef(ty): return (s.P.T.PermOf(ty) & types.Writable) != 0
+    return s.P.T.RefsBeyondParts(ty) and s.admitsStores(ty)
 }
 
 # the site of the call a reference argument is read out of a part of the built result of, else -1
@@ -5205,11 +5224,24 @@ fn (s mut Scoper&) callRels(c typed.Call&) Vec<rel> {
 # where a call's result lands by its obligations (O18c), read off its arguments without judging them - an argument that
 # is itself such a call where that one lands ("v.RefMut(i).RefMut(j)": where v lives); None where it does not
 fn (s mut Scoper&) landTerm(a typed.Expr&) Term {
+    arms := s.choiceArms(a)
+    if arms.Len() > 0 and s.namesPlace(a.Type()) {
+        # (a choice: where its values live, one of several where they differ - O12)
+        t := Term.None
+        for x in arms {
+            u := s.peekTerm(x)
+            if u == Term.None: u = s.landTerm(x)
+            if u == Term.None: return Term.None
+            t = u if t == Term.None else s.setOf(t, u)
+        }
+        return t
+    }
     c :~ typed.Call.Of(a)
     if c is null: return Term.None
     fty := s.calleeType(c)
     callee := s.bodyOf(c.Target)
     if callee < 0 or not s.summed(callee): return Term.None
+    if s.staticCall(c, fty): return Term.Program
     # a constructor's instance is built where its parameter is bound, C2d holding it to what it holds (O18b)
     if s.P.T.Role(fty) == types.RoleCtor: return Term.None
     rv := s.resultVarOf(fty)
@@ -10639,14 +10671,23 @@ fn (s mut Scoper&) capturesNothing(caps Array<typed.Capture&>&) Bool {
     return true
 }
 
-# whether a call's result is built (a temporary): a built result holding references, or a constructor's instance
+# whether a call's result is built (a temporary): a built result holding references, or a constructor's instance - not one
+# its callee holds to the program's scope exactly, a writable reference to a global: storage that is there already
 fn (s mut Scoper&) callBuilds(c typed.Call&, ty types.TypeId) Bool {
     if not s.holds(ty): return false
     fty := s.calleeType(c)
     if fty == types.UnknownT: return true
     if s.P.T.Role(fty) == types.RoleCtor: return true
     e := s.P.T.ResultFrom(fty, 0)
-    return e < 0
+    return e < 0 and not s.staticCall(c, fty)
+}
+
+# whether a call gives what its callee holds to the program's scope exactly (staticResult): it refers to what lives there
+# already, wherever the call stands, so what a callee given it stores through it is built there (O17)
+fn (s mut Scoper&) staticCall(c typed.Call&, fty types.TypeId) Bool {
+    cb := s.bodyOf(c.Target)
+    rv := s.resultVarOf(fty)
+    return cb >= 0 and rv >= 0 and s.P.T.Role(fty) != types.RoleCtor and s.staticResult(cb, rv)
 }
 
 # X13a: a call through a C function pointer is an extern call to section 8 (X1a) - it is held to nothing and keeps
@@ -10708,13 +10749,14 @@ fn (s mut Scoper&) val(x typed.Expr?&, dest Term) Val {
         case typed.Expr.Prim(_, ty, op, _, args) { return s.valPrim(ty, op, args, dest) }
         case typed.Expr.Slice(sp, ty, sl) { return s.valSlice(sp, ty, sl, dest) }
         case typed.Expr.Cond(_, _, c) {
+            lands := s.takeLands()
             s.val(c.C, Term.None)
             xs Vec<typed.Expr&>
             xs.Push(c.A!)
             xs.Push(c.B)
             nd := s.choiceDest(xs, dest)
-            a := s.val(c.A, nd)
-            b := s.val(c.B, nd)
+            a := s.choiceVal(c.A, nd, lands)
+            b := s.choiceVal(c.B, nd, lands)
             return s.join(a, b, d)
         }
         case typed.Expr.Seq(_, _, q) {
@@ -10865,7 +10907,8 @@ fn (s mut Scoper&) valText(t typed.Text&, d Term) Val {
 
 # val's try: its value, or its clauses' defaults, each built where the value it stands for lives (R9a, R11)
 fn (s mut Scoper&) valTry(x typed.Expr&, t typed.Try&, dest Term, d Term) Val {
-    v := s.val(t.X, dest)
+    lands := s.takeLands()
+    v := s.choiceVal(t.X, dest, lands)
     # a default is built where the value it stands for lives (R9a, R11)
     dd := v.T if (v.K == ValKind.Existing or v.K == ValKind.Fresh) and v.T.Runs() else dest
     cv := v
@@ -10875,7 +10918,7 @@ fn (s mut Scoper&) valTry(x typed.Expr&, t typed.Try&, dest Term, d Term) Val {
         if c.Caught >= 0 and s.terms[c.Caught] == Term.None: s.terms[c.Caught] = s.blockTerm(s.B!.Locals[c.Caught].In)
         s.block(c.Code)
         for df in c.Defaults {
-            dv := s.val(df, dd)
+            dv := s.choiceVal(df, dd, lands)
             # (the inference's one result form: an existing default of another run-time scope makes the try one of
             # two scopes, judged per member as a conditional's values are, E28 - never built into, never exact)
             infer := dv.K == ValKind.Existing and dv.T.Runs()
@@ -11237,6 +11280,63 @@ fn (s mut Scoper&) choicePeek(x typed.Expr&) Term {
     return s.peekTerm(x)
 }
 
+# whether the choice being judged is an argument whose calls land each where its own obligations say (choiceLands), read once:
+# not one inside it
+fn (s mut Scoper&) takeLands() Bool {
+    l := s.landEach
+    s.landEach = false
+    return l
+}
+
+# one value a choice gives, x: where the choice is an argument (lands), a call handing back storage that lives somewhere
+# already - "into(q.Me() if c else r.Me())" - lands there (O18c), as it would given alone, never where the choice stands
+fn (s mut Scoper&) choiceVal(x typed.Expr?&, dest Term, lands Bool) Val {
+    if not lands or x is null: return s.val(x, dest)
+    if s.choiceArms(x).Len() > 0 {
+        s.landEach = true
+        v := s.val(x, dest)
+        s.landEach = false
+        return v
+    }
+    if not s.isFresh(x) or not s.argLands(x): return s.val(x, dest)
+    s.landing = true
+    v := s.val(x, Term.None)
+    s.landing = false
+    return Val.existing(v.T) if v.K == ValKind.Fresh else v
+}
+
+# the values a choice can give - a conditional's, a value match's, a try's with defaults; none for anything else
+fn (s mut Scoper&) choiceArms(x typed.Expr&) Vec<typed.Expr&> {
+    xs Vec<typed.Expr&>
+    match s.unAway(x) {
+        case typed.Expr.Cond(_, _, c) {
+            xs.Push(c.A!)
+            xs.Push(c.B)
+        }
+        case typed.Expr.Match(_, _, m) {
+            if not m.IsValue: return xs
+            for a in m.Arms {
+                if a.Value is not null: xs.Push(a.Value!)
+            }
+            if m.NoMatch is not null and m.NoMatch!.Value is not null: xs.Push(m.NoMatch!.Value!)
+        }
+        case typed.Expr.Try(_, _, t) {
+            for c in t.Clauses { for d in c.Defaults: xs.Push(d) }
+            if xs.Len() > 0 and t.X is not null: xs.Push(t.X!)
+        }
+        case _ { }
+    }
+    return xs
+}
+
+# whether an argument is a choice one of whose values is a call landing by its obligations (choiceVal)
+fn (s mut Scoper&) choiceLands(x typed.Expr&) Bool {
+    for a in s.choiceArms(x) {
+        if s.choiceLands(a) or s.isFresh(a) and s.argLands(a): return true
+    }
+    return false
+}
+
 # two values a choice can give, joined (E28, O12): one term where they agree, a set where they do not
 fn (s mut Scoper&) join(a Val, b Val, d Term) Val {
     if a.K == ValKind.Plain: return b
@@ -11275,6 +11375,7 @@ fn (s mut Scoper&) addToSet(xs mut Vec<Term>&, t Term) {
 }
 
 fn (s mut Scoper&) match(m typed.Match&, dest Term) Val {
+    lands := s.takeLands()
     s.stmts(m.Held)
     if m.IsValue {
         xs Vec<typed.Expr&>
@@ -11291,18 +11392,18 @@ fn (s mut Scoper&) match(m typed.Match&, dest Term) Val {
     v := Val.plain()
     first := true
     for a in m.Arms {
-        av := s.arm(a, dest)
+        av := s.arm(a, dest, lands)
         if m.IsValue {
             v = av if first else s.join(v, av, d)
             first = false
         }
     }
-    nv := s.arm(m.NoMatch, dest)
+    nv := s.arm(m.NoMatch, dest, lands)
     if m.IsValue and m.NoMatch is not null and m.NoMatch!.Value is not null: v = s.join(v, nv, d)
     return v
 }
 
-fn (s mut Scoper&) arm(a typed.Arm?&, dest Term) Val {
+fn (s mut Scoper&) arm(a typed.Arm?&, dest Term, lands Bool) Val {
     if a is null: return Val.plain()
     bound Vec<I64>
     for alt in a.Alts {
@@ -11340,10 +11441,10 @@ fn (s mut Scoper&) arm(a typed.Arm?&, dest Term) Val {
     if a.Code is not null {
         s.blocks.Push(a.Code!.Id)
         s.stmts(a.Code!.Stmts)
-        v = s.val(a.Value, dest)
+        v = s.choiceVal(a.Value, dest, lands)
         try s.blocks.Pop() catch { }
     } else {
-        v = s.val(a.Value, dest)
+        v = s.choiceVal(a.Value, dest, lands)
     }
     return v
 }
@@ -11709,6 +11810,10 @@ fn (s mut Scoper&) bindResult(sp source.Span, ty types.TypeId, c typed.Call&, ft
     # of a system planned through it needed one argument's scope to outlive another's with no argument: O10c)
     cb := s.bodyOf(c.Target)
     if cb >= 0 and s.staticResult(cb, rv): beta[rv] = Term.Program
+    # ... and one built where it lands that keeps such a reference - "fn build() Sys", its value holding the global to
+    # store through - cannot be a block's: what is stored through it later is the global's, so it is built there too, as
+    # one keeping a parameter's is built where that argument's lives. A caller's own scope variable carries it on instead
+    if cb >= 0 and isBlockTerm(beta[rv]) and s.heldToProgram(cb, rv): beta[rv] = Term.Program
     # ... and one it holds exactly to a parameter's - a writable reference read out of what it is given, "b := bs[i]"
     # for a Vec<mut Body&> - lives where that argument's does, wherever it is put, where that outlives the place: bound
     # to where the result goes instead, the callee's exactness would ask the argument's scope to be that place's (the
@@ -11746,7 +11851,12 @@ fn (s mut Scoper&) exactParamOf(callee I64, rv I64) I64 {
 
 # whether callee's summary requires its result's scope variable rv to outlive the program's scope, and builds nothing there
 fn (s mut Scoper&) staticResult(callee I64, rv I64) Bool {
-    if not s.summed(callee) or s.sumBuilds(callee, rv): return false
+    return s.summed(callee) and not s.sumBuilds(callee, rv) and s.heldToProgram(callee, rv)
+}
+
+# whether callee's summary requires its result's scope variable rv to outlive the program's scope
+fn (s mut Scoper&) heldToProgram(callee I64, rv I64) Bool {
+    if not s.summed(callee): return false
     for r in s.sum(callee).Rels {
         if r.Hi == Term.Var(rv) and r.Lo == Term.Program: return true
     }
@@ -11921,6 +12031,8 @@ fn (s mut Scoper&) callValue(c typed.Call&, ty types.TypeId, callee I64, fty typ
         }
         return Val.existing(Term.Untraced)
     }
+    # ... and one its callee holds to the program's scope exactly (bindResult), there already too
+    if s.staticCall(c, fty): return Val.existing(Term.Program)
     # ... and one its callee holds exactly to a parameter's, building nothing there (bindResult): what that argument
     # refers to already, never storage the call makes
     if rv >= 0 and s.heldExact.Has(pair.Pair<I64, I64>(s.Id, I64(c.Site))): return Val.existing(beta[rv])
@@ -12126,6 +12238,12 @@ fn (s mut Scoper&) argVal(c typed.Call&, i I64, fty types.TypeId, owner Array<I6
         }
         if v.K == ValKind.Fresh: v = Val.existing(v.T)
         return v
+    }
+    if pr is null and s.namesPlace(a.Type()) and s.choiceLands(a) {
+        # a choice of calls handing back storage that is there already: each where it lives, what the callee stores
+        # through it built there - found while the program runs where they differ (O12, O29)
+        landed[i] = true
+        return s.choiceVal(a, Term.None, true)
     }
     if s.isFresh(a) and s.argLands(a) {
         s.landing = true
@@ -12814,6 +12932,8 @@ fn (s mut Scoper&) dischargeRels(sp source.Span, rels Vec<rel>&, callee I64, bet
         hi := s.through(r.Hi, beta, c, true)
         lo := s.through(r.Lo, beta, c, false)
         if hi == Term.None or lo == Term.None: continue
+        # (a result landed in the one of several places its argument is in - the same one, whichever that is: landsInSet)
+        if hi == lo and hi == Term.Set and s.landsInSet(c, callee, s.resultVarOf(s.calleeType(c))): continue
         k := s.judgeOut(hi, lo)
         if k == Holds: continue
         # the inference: an argument whose local's claim is too short for what the callee keeps of it whole proposes a

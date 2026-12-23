@@ -8116,6 +8116,13 @@ t31noreturnmeets.olang:8:11: note: 'Quit' is declared here, with another signatu
     8 | fn (q Q&) Quit() { os.Exit(1) }
       |           ^~~~
 compilation failed with 1 error
+=== t32aglobalref.olang
+t32aglobalref.olang:12:12: error[T32a, T22a]: Src's 'Get' cannot be called through an 'any Getter&'
+   12 |     viaAny(Src())
+      |            ^~~~~
+t32aglobalref.olang:12:12: note: it ties where what it is given lives to what it keeps or gives back, which a call through an 'any' cannot check
+t32aglobalref.olang:12:12: help: call it directly, or through generic code
+compilation failed with 1 error
 === t32anybaretrait.olang
 t32anybaretrait.olang:9:8: error[T30, T32]: aShape& is a trait, not a type
     9 | fn f(x aShape&) { }
