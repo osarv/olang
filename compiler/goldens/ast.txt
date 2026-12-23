@@ -2693,7 +2693,7 @@ c7e9b395076b458f b9a0df438823704f compiler/effects.olang
 eefaed92769b2b0a e712b1628a5b4f17 compiler/fetch.olang
 809b03e4153a5407 b79d21443ee8bea3 compiler/fix.olang
 b867c3eb9161cf25 bd548ea420a44ba9 compiler/fmt.olang
-1108af1300d5b98d 7a64be3e6ccdc596 compiler/free.olang
+837a7bd699048353 9dd41bac6730fb86 compiler/free.olang
 765cbfdd2c1a3467 1038063e61e4b844 compiler/generic.olang
 8f57c76290935ba0 a554549408ca05d0 compiler/interp.olang
 bc528e9270375437 3da1e8a6821848a9 compiler/jupyter.olang
@@ -3030,6 +3030,7 @@ f4ebfee9d08f1b94 8ab2ea8ad0cc809c tests/genenums.olang
 48ecba8b0b70506c df4273bbc259ce59 tests/generators.olang
 c3154015ef1cc50e e1777a72e9172179 tests/geom/measure.olang
 f4210a439844ee95 64594afbcc5ce1a2 tests/geom/rect.olang
+33569e4b19a598e3 1838d7d8ccc22d0c tests/globalparts.olang
 6f377ad68087b253 efcc42b94e7d08e5 tests/globalstart.olang
 c26b68ddf2f5d0ec 18a6aabfd64f7174 tests/globalthrough.olang
 4629a1d79f807e5d 1b4cb213b9b5fa45 tests/globalview.olang

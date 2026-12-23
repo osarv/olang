@@ -111,6 +111,8 @@ test block cannot make (programs that must fail to compile, whole builds) live i
 - `globalthrough.olang` - a writable reference a call hands back - a global's, an argument's - passed straight on to a call
   that stores through it (O18c): through wrappers, conditionals, matches, tries, function values, a task; read back after
   an arena churn.
+- `globalparts.olang` - a global struct whose text and array fields are stored one at a time while in use, and which is
+  given another value whole (O8f): what one field keeps is no region the struct lets go of.
 - `globalview.olang` - a method's local made from its receiver's array field (`d := f.data`) in a program with a mutable
   global of the type (D9h): read in place, the global's or a local's, where nothing its block runs may write a global;
   the copy it means where a call in it may.

@@ -410,6 +410,10 @@
 | status 0
 | ok - a mutable global starts at the value its initializer gives, and is written as any
 | ok - the evaluator computes the initializer as the run time would
+=== test tests/globalparts.olang
+| status 0
+| ok - Shared: a global's text field in use across its store
+| ok - Sized: a global's array field in use across its store
 === test tests/globalthrough.olang
 | status 0
 | ok - into: a call handing back a global: what is stored through it lives as the global does

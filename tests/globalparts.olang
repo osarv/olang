@@ -1,0 +1,82 @@
+# A struct a mutable global holds by value, whose text and arrays are stored one at a time while it is also given another
+# value whole: where one of its fields keeps what it lets go of (a value of it in use across the store), what that field
+# holds is in no region, so the struct lets go of nothing as a whole either (O8f) - it read the field's storage as a
+# region's and ended the program with a segmentation fault.
+
+type Shared struct() {
+    N I64 = 0
+    Prompt String = ""
+    Text String = ""
+}
+type Sized struct() {
+    N I64 = 0
+    Prompt String = ""
+    Nums Array<I64> = fill(0)
+}
+
+S mut Shared = Shared()
+Z mut Sized = Sized()
+
+fn fill(n I64) Array<I64> {
+    a := Array<I64>(n)
+    for i in range n: a[i] = i
+    return a
+}
+fn words(t String&) String {
+    w := Vec<String>()
+    for p in t.Split(" ") { if p.Len() > 0: w.Push(String(p)) }
+    return w.Join(" ")
+}
+fn look(a String&, b Bool) Bool { return b and a.Len() >= 0 }
+
+fn (s mut Shared&) arm(prompt String&) {
+    s.N++
+    s.Prompt = String(prompt)
+}
+fn (s mut Sized&) arm(prompt String&) {
+    s.N++
+    s.Prompt = String(prompt)
+}
+
+fn say(t String&, cancel Bool) Bool {
+    S.Text = "" if cancel else words(words(t).Trim())
+    return S.N > 0
+}
+fn listen(p String&) Bool {
+    S.arm(p)
+    return true
+}
+fn count(n I64, cancel Bool) Bool {
+    Z.Nums = fill(0) if cancel else fill(n)
+    return Z.N > 0
+}
+fn listenZ(p String&) Bool {
+    Z.arm(p)
+    return true
+}
+
+test Shared "a global's text field in use across its store" {
+    S = Shared()
+    for k in range 5 {
+        assert listen("prompt " + $k)
+        assert say("dropped words", false) and S.Text == "dropped words"
+        assert look(S.Text, say("other  words", false)) and S.Text == "other words"
+        S.Text = ""
+        assert S.Text == "" and listen("")
+        assert say("dropped words", true) and S.Text == ""
+        assert listen("again") and S.Prompt == "again"
+    }
+}
+
+test Sized "a global's array field in use across its store" {
+    Z = Sized()
+    for k in range 5 {
+        assert listenZ("prompt " + $k)
+        assert count(13, false) and Z.Nums.Len() == 13
+        for x in Z.Nums { if x == 5: count(20, false) }
+        assert Z.Nums.Len() == 20 and Z.Nums[19] == 19
+        Z.Nums = fill(0)
+        assert listenZ("") and count(3, true) and Z.Nums.Len() == 0
+        assert listenZ("again") and Z.Prompt == "again"
+    }
+}
