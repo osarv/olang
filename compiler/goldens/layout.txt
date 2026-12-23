@@ -4792,7 +4792,7 @@ compiler/typed:Seq&	8 8	ptr	-	-
 compiler/typed:SiteId	4 4	i32	-	-
 compiler/typed:SiteInfo	12 4	%"compiler/typed:SiteInfo"	{ i32, %"compiler/source:Span" }	fields 0,4
 compiler/typed:SiteKind	4 4	i32	-	-
-compiler/typed:Slice	32 8	%"compiler/typed:Slice"	{ ptr, ptr, ptr, i32 }	fields 0,8,16,24
+compiler/typed:Slice	32 8	%"compiler/typed:Slice"	{ ptr, ptr, ptr, i32, i1 }	fields 0,8,16,24,28
 compiler/typed:Slice&	8 8	ptr	-	-
 compiler/typed:Spawn	48 8	%"compiler/typed:Spawn"	{ { i64, ptr }, ptr, { i64, ptr }, i32 }	fields 0,16,24,40
 compiler/typed:Spawn&	8 8	ptr	-	-
