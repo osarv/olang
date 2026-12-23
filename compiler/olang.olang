@@ -340,6 +340,7 @@ fn CommandLine.Parse(args Array<String&>&, c mut build.Config&, d mut diag.Diagn
             if o == 22 {
                 if v != "early" and v != "late": try usage(d, msgs.FreeNotMode(v))
                 c.Late = v == "late"
+                c.Early = v == "early"
             }
             if o == 21 {
                 n := try v.ParseInt(10) catch default -1

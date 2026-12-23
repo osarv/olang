@@ -9904,7 +9904,8 @@ A tool that reads the IR can so tell whether it is of the source as it stands.
 `DIR/program.mir`, what each of its functions does as the compiler lowers it: every function with code - the program's,
 the libraries', each instance of a generic one, each module's initialization and what the compiler makes for them - with
 its locals, its blocks and their steps, and beside them the types, globals, C functions and trait tables the steps name. It
-is the program before early freeing (O8d) and before any LLVM IR. Nothing is compiled or linked, so `-output`,
+is the program before any LLVM IR, and before early freeing (O8d); with `-free early` (B18b) written out it is the program
+as early freeing leaves it, with what the build decides of each place. Nothing is compiled or linked, so `-output`,
 `-library` and `-llvm` do not go with it; a FILE with no `main` is written too, its first lines saying `library`. The
 text's form is `compiler/mirtext.olang`'s, and its first line gives its version. `DIR/sources.txt`, written last, is
 B27's: a directory with one holds the whole program, and an earlier one is removed before anything is written. A tool that
