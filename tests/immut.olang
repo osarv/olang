@@ -101,3 +101,20 @@ test "text built by reassignment holds what it was given, its old values freed" 
     for i in range 300: Built = Built + $(i % 10)
     assert Built.Len() == 300 and Built[290:300] == "0123456789"
 }
+
+# T13a: a mut global holding text is a binding, so it links to a read-only reference - also where the function that
+# links it is checked before the global is (the assert below asks for it first)
+fn immutNoted(s String&) I64 {
+    if s == "": return 0
+    ImmutNote ~ s
+    return ImmutNote.Len()
+}
+
+assert immutNoted("") == 0
+
+ImmutNote mut String& = ""
+
+test "a global text links to a read-only one, whichever is checked first" {
+    assert immutNoted("hello") == 5
+    assert ImmutNote == "hello"
+}

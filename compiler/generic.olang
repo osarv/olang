@@ -2023,9 +2023,16 @@ fn (p mut Program&) anyReadsLocal(c Context&, xs Array<ast.Expr&>&) Bool {
     return false
 }
 
+# T13a: a "mut" global holding what never changes (text - "Name mut String&") is a binding that may be assigned: nothing
+# is ever written through it, so it takes any reference to one, read-only or not
+fn (p mut Program&) boundType(t types.TypeId) types.TypeId {
+    if not p.T.IsRef(t) or not p.Immut(p.T.Referent(t)): return t
+    return p.T.Ref(p.T.Referent(t), p.T.PermOf(t) & ~types.Writable)
+}
+
 # a typed global's type (T7d): its written type, an immutable one's taking a known length from its initializer
 fn (p mut Program&) GlobalStorage(gc Context&, v ast.VarDecl&, n source.NameId) types.TypeId {
-    t := p.Resolve(gc, v.Ty)
+    t := p.boundType(p.Resolve(gc, v.Ty))
     if mutableGlobal(v): return t
     for k in range v.Names.Len() {
         if v.Names[k] == n and k < v.Values.Len(): return p.StorageOf(gc, t, v.Values[k])
