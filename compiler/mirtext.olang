@@ -1,0 +1,324 @@
+# mirtext - a program's typed control flow (mir.olang) written out as text: build -mir DIR FILE (B28).
+#
+# DIR/program.mir holds every function the program is made of as lowering makes it, before early freeing and
+# before any LLVM IR: what the compiler takes each line of the program to do. A tool that reads the text knows what the
+# program does without the compiler's own code, and holds what another tool says of the program against it.
+# DIR/sources.txt, written last, names the files the program was made from, as build -llvm writes it (B27).
+#
+# The text is lines, a word saying what each holds first; names and texts stand in quotes, with \" \\ and \n written so.
+# What a function holds is written as "$" renders mir.Fn's own lists (mir.Stmt.Assign(...)): mir.olang says what each
+# part means.
+
+import "mir"
+import "typed"
+import "types"
+import "source"
+import "lower"
+import "scope"
+import "interp"
+import "eval"
+import "load"
+import "build"
+import "diag"
+import typecheck "check"
+import "std/os"
+import "std/pair"
+
+# the text's version: another one is another format
+Version I64 = 1
+
+type writer struct(C mut typecheck.Checker&, Lw mut lower.Lowerer&) {
+    C
+    Lw
+    b mut StringBuilder& = StringBuilder()
+    seen Map<String, Bool> # the functions written, by key
+    at I64 = 0             # how many of the lowerer's Wanted are looked at
+    values Vec<mir.FnKey>  # the code of the function values made
+}
+
+# the program at root, checked, written to DIR/program.mir
+fn Write(l mut load.Loader&, cfg build.Config&, dir String&, d mut diag.Diagnostics&) ? build.Failed, os.Error {
+    c mut typecheck.Checker& = interp.Analyze(l, false)
+    library := c.P.FnNamed(l.Root, l.Names.Intern("main")) < 0
+    if not library: c.CheckMain()
+    asserts mut Map<pair.Pair<I64, I64>, Bool>& = Map<pair.Pair<I64, I64>, Bool>()
+    if d.Errors() == 0: interp.DecideValues(c)
+    interp.DecideAsserts(c, asserts)
+    if d.Errors() > 0: error build.Failed.Reported
+    for g in c.Gaps: build.Unbuildable($d.Locate(g.File, I64(g.Sp.Start)) + ": it does not check " + $g.What + " yet")
+    if c.Gaps.Len() > 0: error build.Failed.Unbuilt
+    sc mut scope.Scoper& = scope.Scoper(c.P, c.Bodies)
+    sc.Run()
+    if d.Errors() > 0: error build.Failed.Reported
+    lw mut lower.Lowerer& = lower.Lowerer(c.P, c.Bodies)
+    lw.AssertsTrue = asserts
+    lw.Checked = cfg.Checked
+    lw.Plans = sc.Plans
+    out os.File& = try os.File.Create($dir + "/program.mir")
+    w mut writer& = writer(c, lw)
+    w.b.Push("olang-mir " + $Version + "\n")
+    w.b.Push("target " + quote(cfg.Target.Triple if cfg.Target.Triple != "" else cfg.Target.Arch + "-unknown-" + cfg.Target.Os) + "\n")
+    if library: w.b.Push("library\n")
+    w.b.Push("root " + $l.Root + "\n")
+    for i, m in l.Mods: w.b.Push("module " + $i + " " + quote(m.Identity) + "\n")
+    try w.functions(out)
+    missed := false
+    for g in lw.Gaps {
+        if g.What.StartsWith("an unknown type"): continue # (a body the checker left unfinished)
+        build.Unbuildable($d.Locate(g.File, I64(g.Sp.Start)) + ": it does not lower " + $g.What + " yet")
+        missed = true
+    }
+    if missed: error build.Failed.Unbuilt
+    w.names()
+    w.externs()
+    w.tables()
+    w.globals(interp.Bake(c))
+    # last: lowering makes types of its own
+    w.lists()
+    w.types()
+    w.b.Push("end\n")
+    try w.flush(out, 0)
+}
+
+# the text so far written to the file, where it is longer than n
+fn (w mut writer&) flush(out os.File&, n I64) ? os.Error {
+    if w.b.Len() <= n: return
+    text := w.b.ToString()
+    try out.Write(text) catch { error os.Error.Failed("program.mir") }
+    w.b.Clear()
+}
+
+# a text in quotes, its own quotes, backslashes and line ends written \" \\ \n
+fn quote(s String&) String {
+    out := StringBuilder()
+    out.PushChar('"')
+    for c in s {
+        if c == '"' or c == '\\': out.PushChar('\\')
+        if c == '\n': out.Push("\\n") else: out.PushChar(c)
+    }
+    out.PushChar('"')
+    return out.ToString()
+}
+
+# ---- the functions ----
+
+# every body with code, each module's initialization, and what lowering made for them (a helper, an adapter)
+fn (w mut writer&) functions(out os.File&) ? os.Error {
+    for i in range w.C.Bodies.Len() {
+        if not w.Lw.HasCode(i): continue
+        f mir.Fn& = w.Lw.Lower(i)
+        if not w.Lw.Gapped: try w.function(out, f, w.bodyOf(i))
+    }
+    for m in w.Lw.InitModules(): w.Lw.Want(mir.FnKey.Init(m))
+    try w.wanted(out)
+    # the code of a function value nothing else names (a copying wrapper)
+    for k := 0, k < w.values.Len(), k++ {
+        w.Lw.Want(w.values[k])
+        try w.wanted(out)
+    }
+}
+
+# what lowering asked for and is not written yet, each lowered in its turn
+fn (w mut writer&) wanted(out os.File&) ? os.Error {
+    for w.at < w.Lw.Wanted.Len() {
+        key := w.Lw.Wanted[w.at]
+        w.at++
+        if w.seen.Has($key): continue
+        f mir.Fn& = w.Lw.LowerKey(key)
+        if not w.Lw.Gapped: try w.function(out, f, "made")
+    }
+}
+
+# what body i is, beside its key: an instance's text, module, declared name and whether it is an export; else its kind
+fn (w mut writer&) bodyOf(i I64) String {
+    b :~ w.C.Bodies[i]
+    return match b.Of {
+        case typed.BodyOf.Fn(inst): w.instance(inst)
+        case typed.BodyOf.Global(m, name): "global " + $m + " " + quote(w.C.P.L.Names.Text(name))
+        case typed.BodyOf.Lambda(parent): "lambda " + $I64(parent)
+        case typed.BodyOf.Ctor(t, _): "constructor " + $I64(t)
+        case typed.BodyOf.Dtor(t): "destructor " + $I64(t)
+        case typed.BodyOf.Test(n): "test " + $n
+        case typed.BodyOf.Thunk(table, slot): "slot " + $table + " " + $slot
+        case _: "other"
+    }
+}
+
+fn (w mut writer&) instance(inst I64) String {
+    f := w.C.P.InstanceFn(inst)
+    fd :~ w.C.P.FnDecl(f)
+    return "fn " + quote(w.C.P.InstanceText(inst)) + " " + $w.C.P.FnModule(f) + " " + quote(w.C.P.L.Names.Text(fd.Name)) + (" export" if fd.Export else " -")
+}
+
+fn (w mut writer&) function(out os.File&, f mir.Fn&, what String&) ? os.Error {
+    w.seen.Put($f.Of, true)
+    w.b.Push("fn " + quote($f.Of) + "\n")
+    w.b.Push("of " + what + "\n")
+    w.b.Push("at " + quote(w.C.P.L.Diags.Locate(f.File, I64(f.Sp.Start))) + "\n")
+    w.b.Push("type " + $I64(f.Ty) + "\n")
+    if f.Gen: w.b.Push("generator " + $f.GenEnd + "\n")
+    w.row("params", $f.Params)
+    w.row("captures", $f.Captures)
+    w.row("vars", $f.Vars)
+    w.row("scopes", $f.Scopes.Len())
+    for x in f.Locals: w.b.Push("local " + $I64(x.Ty) + " " + quote(w.C.P.L.Names.Text(x.Name)) + "\n")
+    w.row("projs", $f.Projs)
+    w.row("ops", $f.Ops)
+    w.row("refs", $f.Refs)
+    w.row("places", $f.Places)
+    w.row("calls", $f.Calls)
+    w.row("cases", $f.Cases)
+    w.row("tasks", $f.Tasks)
+    w.row("clauses", $f.Clauses)
+    w.row("consts", $f.Consts)
+    w.row("items", $f.ConstItems)
+    if f.Bytes.Len() > 0: w.b.Push("bytes " + hex(f.Bytes) + "\n")
+    for i, x in f.Blocks {
+        w.b.Push("block " + $i + "\n")
+        for s in x.Stmts {
+            w.b.Push($s + "\n")
+            match s {
+                case mir.Stmt.Assign(_, _, mir.Rvalue.Closure(code, _, _, _, _)) { w.values.Push(code) }
+                case _ { }
+            }
+        }
+        w.b.Push($x.T + "\n")
+    }
+    w.b.Push("end\n")
+    try w.flush(out, 1 << 20)
+}
+
+# one of a function's lists, where it holds anything
+fn (w mut writer&) row(name String&, text String&) {
+    if text.EndsWith("[]"): return
+    w.b.Push(name + " " + text + "\n")
+}
+
+fn hex(bytes Vec<U8>&) String {
+    digits := "0123456789abcdef"
+    out := StringBuilder()
+    for x in bytes {
+        out.PushChar(digits[I64(x >> 4)])
+        out.PushChar(digits[I64(x & 15)])
+    }
+    return out.ToString()
+}
+
+# ---- what the functions name ----
+
+# every name the functions give by number (a global's)
+fn (w mut writer&) names() {
+    for i in range w.C.P.L.Names.Count(): w.b.Push("name " + $i + " " + quote(w.C.P.L.Names.Text(source.NameId(I32(i)))) + "\n")
+}
+
+# each C function an extern fn names: its index, its name and the module declaring it
+fn (w mut writer&) externs() {
+    for f in range w.C.P.FnCount() {
+        fd :~ w.C.P.FnDecl(f)
+        if w.C.P.FnIsExtern(f): w.b.Push("extern " + $f + " " + quote(w.C.P.L.Names.Text(fd.Name)) + " " + $w.C.P.FnModule(f) + "\n")
+    }
+}
+
+# each table a run-time trait value carries: the type its instance has, the trait, the type it is stored as
+fn (w mut writer&) tables() {
+    for i, t in w.C.P.AnyTables: w.b.Push("table " + $i + " " + $I64(t.Concrete) + " " + $I64(t.Trait) + " " + $I64(t.Stored) + "\n")
+}
+
+# each global whose value evaluation made while compiling (K2): its module and its name's number, whether the program may write it, and
+# its storage - blob after blob, the bytes in hex, then AT>BLOB+OFFSET for each reference among them (-1 another global's)
+fn (w mut writer&) globals(images Map<I64, eval.Image>&) {
+    for i in range w.C.Bodies.Len() {
+        img :~ try images.Ref(i) catch { continue }
+        match w.C.Bodies[i].Of {
+            case typed.BodyOf.Global(m, name) {
+                w.b.Push("baked " + $m + " " + $I64(name) + (" mut" if img.Mutable else " -"))
+                for x in img.Blobs: w.blob(x)
+                w.b.Push("\n")
+            }
+            case _ { }
+        }
+    }
+}
+
+fn (w mut writer&) blob(x eval.Blob&) {
+    w.b.Push(" b" + hex(x.Bytes))
+    for k, at in x.At: w.b.Push("," + $at + ">" + $x.To[k] + "+" + $x.Off[k])
+}
+
+# every list of types by its number; an error list's entries are renumbered by it (mir.Rvalue.Recode)
+fn (w mut writer&) lists() {
+    t :~ w.C.P.T
+    for i in range t.ListCount(): w.b.Push("list " + $i + ids(t.Items(types.ListId(I32(i)))) + "\n")
+}
+
+fn ids(a Array<types.TypeId>&) String {
+    out := StringBuilder()
+    for x in a: out.Push(" " + $I64(x))
+    return out.ToString()
+}
+
+# every type by its number: "type N REPR SAME ERROR KIND "name" DROP" and what its kind holds. REPR is the type its values are
+# laid out as, SAME one number for each two that are one type, ERROR the error type an error list's entry names, DROP the
+# key of the function that ends a value of it ("" for none)
+fn (w mut writer&) types() {
+    t :~ w.C.P.T
+    dtors := Map<I64, I64>()
+    for i in range w.C.Bodies.Len() {
+        match w.C.Bodies[i].Of {
+            case typed.BodyOf.Dtor(x) { dtors.Put(I64(x), i) }
+            case _ { }
+        }
+    }
+    n := t.TypeCount()
+    for i in range n {
+        id := types.TypeId(I32(i))
+        r := t.Repr(id)
+        w.b.Push("type " + $i + " " + $I64(r) + " " + $I64(t.Plain(id)) + " " + $I64(t.ErrOf(id)) + " " + kindName(t.KindOf(r)) + " " + quote(w.C.Ty(id)))
+        w.b.Push(" " + quote(dropKey(t, id, try dtors.Get(i) catch default -1)))
+        w.parts(t, r)
+        w.b.Push("\n")
+    }
+}
+
+fn dropKey(t types.Table&, id types.TypeId, dtor I64) String {
+    key := try mir.FnKey.DropFn(t, id, dtor) catch { return "" }
+    return $key
+}
+
+fn kindName(k types.Kind) String {
+    text := $k
+    return $text[5:] if text.StartsWith("Kind.") else text
+}
+
+# what the type r, one that represents itself, is made of
+fn (w mut writer&) parts(t types.Table&, r types.TypeId) {
+    match t.KindOf(r) {
+        case types.Kind.Ref {
+            w.b.Push(" to " + $I64(t.Referent(r)) + (" write" if (t.PermOf(r) & types.Writable) != 0 else " read") + (" null" if t.IsNullable(r) else " -"))
+            return
+        }
+        case types.Kind.Array {
+            len := t.Length(r)
+            w.b.Push(" of " + $I64(t.Elem(r)) + " " + $(t.B(len) if t.KindOf(len) == types.Kind.Const else 0))
+            return
+        }
+        case types.Kind.Func {
+            w.b.Push(" gives " + $I64(t.Result(r)) + " fails " + $I64(t.Errors(r)) + " takes" + ids(t.Items(t.Params(r))))
+            return
+        }
+        case _ { }
+    }
+    if t.IsInt(r) {
+        w.b.Push((" unsigned " if t.IsUnsigned(r) else " signed ") + $t.Bits(r))
+        return
+    }
+    if mir.HasCases(t, r) {
+        w.b.Push(" cases" + ids(t.Items(mir.CasesOf(t, r))))
+        return
+    }
+    if not mir.HasFields(t, r): return
+    w.b.Push(" fields" + ids(t.Items(mir.FieldsOf(t, r))))
+    if t.KindOf(r) == types.Kind.Tuple: return
+    w.b.Push(" named")
+    for x in w.C.P.FieldNames(r): w.b.Push(" " + quote(w.C.P.L.Names.Text(x)))
+}

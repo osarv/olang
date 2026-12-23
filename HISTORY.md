@@ -45292,3 +45292,19 @@ other flags, with nothing saying which belong together or how old they are.
 - **Turned down:** a manifest in `build/` (its files are shared by builds, and an unchanged object keeps an old file), and
   emptying DIR first (it could be a directory named by mistake; one with IR in it is an error instead).
 - Test: checks' `llvmout`, which compiles the IR written out with clang and runs it.
+
+## 2026-12-23: a program's functions written out step by step (B28)
+
+Eldprov proves promises on the compiler's MIR, which its analyzer reads by holding the compiler's own modules. Its second
+checker must read the program without that code, and LLVM IR (B27) is too far from the source for promises about single
+functions: names, types and what may be null are gone.
+
+- **`build -mir DIR FILE`** writes `program.mir`: mir.Fn's lists as `$` renders them, one line each, so a new step or
+  field appears in the text without anyone writing it there; types, globals, C functions and names are lines of their
+  own. Lowered as a program is before early freeing (section 8's plans, no regions), checked operations tested with
+  `-checked`.
+- **A pass of its own** (`mirtext.Write`), not a branch of `Passes.Analyze`: that one takes kept summaries of unchanged
+  modules and would hold no bodies for them.
+- **Turned down:** `mir.Fn.Dump`'s text, which is for a person: it leaves out types' parts and error lists' numbers.
+- Test: checks' `mirout`.
+

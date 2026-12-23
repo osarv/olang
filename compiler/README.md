@@ -44,6 +44,7 @@ which builds the optimized one); `make fixedpoint` checks that compiler builds i
 | `effects.olang` | what each body may do - writes, storage, C and what it reaches, waits, tasks, loops, recursion - read off the typed core and settled over the call graph, on demand: explain's `# effects:` line (B11b), `explain -caps` (B11c) and the function facts (G42) |
 | `records.olang` | what the front end keeps of a module between builds (B3i): module keys, the facts checking read, the front records (W3a) and the scope pass's records (W3b), read and written by a build and by the language server's analysis alike |
 | `facts.olang` | the program's table of whole-program facts (B3i): a pass decides each by a stable name, code reads it only through the table, which records the read against the reading module, so a module's record is taken only where every fact it read holds |
+| `mirtext.olang` | `olang build -mir DIR` (B28): every function of a program as lowered, its steps, types, globals and C functions as text, for a tool that reads the program apart from this code |
 | `listing.olang` | `olang explain -asm` and `-ir` (B11d): a function's code as the link generated it (build.ListingCode), each run of instructions headed by its source line, LLVM's optimization remarks read from YAML beneath |
 | `needs.olang` | what a generic's body asks of each type variable, read off its text: explain's `# T needs:` line (B11b, G18a) |
 | `api.olang` | `olang api OLD NEW PATH` (B21): two versions' exported interfaces compared, each change breaking or not |

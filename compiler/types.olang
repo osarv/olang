@@ -357,6 +357,8 @@ fn (t mut Table&) List(xs Array<TypeId>&) ListId {
 
 fn (t mut Table&) List1(a TypeId) ListId { return t.List(Array<TypeId>[a]) }
 
+fn (t Table&) ListCount() I64 { return t.lists.Len() }
+
 # the types of a list
 fn (t Table&) Items(l ListId) Array<TypeId>& { return t.lists[I64(l)] }
 
