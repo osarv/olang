@@ -2644,6 +2644,9 @@ be856bc705f92dce 034dee2b3170a5cd checks/fixtures/testends/spawnbanged.olang
 ca40217e40998f26 4402730b83f96d5d checks/fixtures/testends/why.olang
 dcd96f8fece58d0e 18d1ac07cd449596 checks/fixtures/testfuzz/parse.olang
 b0cea2bca92878e1 f3fa262ab0745670 checks/fixtures/testfuzz/planted.olang
+9f70b28768c789e7 31175421ea42e30e checks/fixtures/thinlink/k.olang
+07286888a0a49ce8 b74235e23cc80b10 checks/fixtures/thinlink/m.olang
+b20212e9049eb205 ab1d9f7ad267b19a checks/fixtures/thinlink/thin.olang
 5c1cde4dad91fd6d 1db8296c92d4b771 checks/fixtures/ttolerant/t1.olang
 5b4da7dda1da1653 1db8296c92d4b771 checks/fixtures/ttolerant/t2.olang
 08a48b6a845d1aea b78e5c27f8676828 checks/fixtures/twolists/io.olang
