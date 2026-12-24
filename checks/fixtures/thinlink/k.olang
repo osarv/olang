@@ -1,0 +1,10 @@
+type Span struct(Ok Bool, Lo I64, Hi I64, Any Bool) {
+    Ok
+    Lo
+    Hi
+    Any
+}
+
+Huge Span = Span(false, 0, 0, true)
+
+fn Span.Pick(n I64) Span { return Huge if n % 3 == 0 else Span(true, n, n, false) }

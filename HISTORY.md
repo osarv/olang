@@ -45327,3 +45327,18 @@ call that only computes gave the right answer slowly, one that changes something
   temporary borrowed, each index that may run something. A place with no call and no computed index is read again as
   before, so code that was right is compiled as it was.
 - Test: tests/callonce.olang counts the calls of each form; eight of its nine tests fail without the fix.
+
+## 2026-12-24: a large program's constant undefined at the link (B2d, K2)
+
+Eldprov's analyzer, built without `-quick`, failed at the link: a constant of one of its modules was an undefined
+reference in another. The object of its module defined it.
+
+- **Cause:** ThinLTO makes a global that is only read private to its own object, once each object it imports it into
+  holds a copy. An object that already declares the constant with its value (`available_externally`, K2) imports
+  nothing, so it isn't counted, though a load of the whole struct may still name the constant when its code is
+  generated. It takes a constant struct with padding, given back by value, and a third module taking in a function that reads it.
+- **Fix:** the link runs with LLVM's `-propagate-attrs=false`, which is that step alone. Its cache's keys name no such
+  option, so the cache has a new name (`thinlto-2`), and the old directory is removed.
+- **Turned down:** declaring constants without their value under ThinLTO, which would lose what each module's own
+  optimization folds with them.
+- Test: checks' `thinlink`; full LTO, `-quick` and programs under 32 MB of IR were never hit.

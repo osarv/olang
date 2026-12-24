@@ -48,7 +48,7 @@ Scenarios := Array<String&>["fix", "strheld", "reuseall", "fuzz", "testfuzz", "b
                      "nestparse", "catchcontinue", "words", "diag", "sidebyside", "cinterop", "embed", "cinputs", "earlyfree", "freeing", "widealign", "definit"
                      "profile", "apicaps", "listing", "llvmout", "mirout", "memoryplaced", "scopefind", "twins", "weakmods", "clones", "fieldset"
                      "agentdiag", "prompt", "promptkeys", "spinner", "jupyter", "notebook", "checkedbuild", "linkinline", "racetests", "dwarf"
-                     "nodump", "cdiffer"]
+                     "nodump", "cdiffer", "thinlink"]
 
 # what runs side by side: every scenario, a scenario with parts as its parts ("strheld/order") and then itself, which
 # runs what is left of it. A scenario passes when all of it does
@@ -462,6 +462,7 @@ fn scenario(r mut report&, name String&) ? Failed {
         case "reuseall" { }
         case "records" { try records(r) }
         case "embed" { try embedded(r) }
+        case "thinlink" { try thinlink(r) }
         case "cinputs" { try cinputs(r) }
         case "interp" { try interp(r) }
         case "interpbuilt" { try interpbuilt(r) }
@@ -1738,6 +1739,19 @@ fn records(r mut report&) ? Failed {
     try r.expect(sh(dir, build) == 0 and not outOf(dir).Contains("olang: lowered deep") and
                  outOf(dir).Contains("modules reused, every object the same"), "the build after two at once", dir)
     try r.expect(sh(dir, $"grep -qx '" + $run + "' run.txt") == 0, "the run after two builds at once", dir)
+}
+
+# B2d, K2: a program of enough IR to link by ThinLTO (an embedded file of 12 MB) where one module gives back a constant of
+# another by value, and a third takes in a function reading it: the constant stays there for both - the link failed with
+# an undefined reference
+test "a large program's constant read from several modules links" { assert passed("thinlink") }
+
+fn thinlink(r mut report&) ? Failed {
+    dir :~ fresh("thinlink")
+    os.Run("cp checks/fixtures/thinlink/* " + $os.Quote(dir))
+    try r.expect(sh(dir, "head -c 12000000 /dev/zero > pad.bin && \"$OLANG\" build thin.olang > out.txt 2>&1") == 0, "the build", dir)
+    try r.expect(sh(dir, "ls -d build/thinlto-2 > /dev/null") == 0, "not linked by ThinLTO", dir)
+    try r.expect(sh(dir, "./build/thin > out.txt") == 0 and outOf(dir) == "406 21 12000000", "the output", dir)
 }
 
 # E38, B3i: an embedded file is part of what its module's object is made from - a build after it changes makes that

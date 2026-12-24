@@ -1,0 +1,16 @@
+import "k"
+import "m"
+import "std/os"
+
+Pad String = embed "pad.bin"
+
+fn over(n I64) k.Span { return k.Huge if n % 2 == 0 else k.Span.Pick(n) }
+
+fn main() {
+    n := os.Args().Len()
+    v := Vec<k.Span>()
+    for i in range n + 5: v.Push(over(i))
+    s := 0
+    for p in v: s += p.Hi + (100 if p.Any else 0)
+    Print($s + " " + $m.Sum(n + 4) + " " + $Pad.Len())
+}

@@ -2221,7 +2221,7 @@ ac7bbc48aabae008 cc1c267b1a99519f checks/cases/x3address.olang
 be8ad4d232250c0f 27a643a2486a0b88 checks/cases/zeroeffect.olang
 ac0cb24df228eac5 f61d05370fb77327 checks/cases/zerofails.olang
 94ae6b408242df2d edd6508fd3a5c47c checks/cases/zeroshared.olang
-7dac4e33018455cf 937d0e7883f28e14 checks/checks.olang
+a4afe294deab135d 96d8a10310b64f64 checks/checks.olang
 3636f5eb375a6811 bcb9314b919c0940 checks/fixtures/agree/agree.olang
 403c0d2e6952d5d4 75dbd629a7691d6a checks/fixtures/agree/bfrand.olang
 7a26040b03756cbb fa82568af3784ac0 checks/fixtures/agree/math.olang
@@ -2644,6 +2644,9 @@ be856bc705f92dce 034dee2b3170a5cd checks/fixtures/testends/spawnbanged.olang
 ca40217e40998f26 4402730b83f96d5d checks/fixtures/testends/why.olang
 dcd96f8fece58d0e 18d1ac07cd449596 checks/fixtures/testfuzz/parse.olang
 b0cea2bca92878e1 f3fa262ab0745670 checks/fixtures/testfuzz/planted.olang
+9f70b28768c789e7 31175421ea42e30e checks/fixtures/thinlink/k.olang
+07286888a0a49ce8 b74235e23cc80b10 checks/fixtures/thinlink/m.olang
+b20212e9049eb205 ab1d9f7ad267b19a checks/fixtures/thinlink/thin.olang
 5c1cde4dad91fd6d 1db8296c92d4b771 checks/fixtures/ttolerant/t1.olang
 5b4da7dda1da1653 1db8296c92d4b771 checks/fixtures/ttolerant/t2.olang
 08a48b6a845d1aea b78e5c27f8676828 checks/fixtures/twolists/io.olang
@@ -2676,7 +2679,7 @@ a01f823c95dae855 04ccf1729c365bf2 compiler/agentcard.olang
 1949f8159548a19e fe279d2b543d60f3 compiler/api.olang
 35316b4b75116c9f cc899a55e2e5853d compiler/ast.olang
 2f4d2e2c500607c8 5478984c01ac2c96 compiler/bindgen.olang
-dc8a89dbf94759dc 560005392b40eb1c compiler/build.olang
+63212d639402cc2b b4173a1cae269a0b compiler/build.olang
 86b0f621e0dc4ecd 18563bad732426e1 compiler/cabi.olang
 7058f80ed1bd6dff 008b9215f8d67d49 compiler/cells.olang
 1986fa54569d0eaa a0b0226263b9edf6 compiler/check.olang

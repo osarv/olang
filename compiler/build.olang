@@ -245,6 +245,16 @@ SplitFrom I64 = 8 << 20
 # 120 s and the front end 5-10% longer), and a program below ThinFrom - every benchmark - does not link by ThinLTO
 ImportLimit I64 = 70
 
+# ThinLTO makes a global that is only read private to its own object once every object it imports it into has a copy. An
+# object that declares a constant with its value (K2, available_externally) imports nothing, isn't counted, and may
+# still name the constant when its code is generated: the link then failed with an undefined reference. This switches
+# that step off; a constant is as foldable without it
+KeepRead String = "-propagate-attrs=false"
+
+# the cache's directory in build/. Its keys name no option of the linker's LLVM, so a new option (KeepRead) takes a new
+# name: what "thinlto" holds was made without it, and one object of it links with none made with it
+ThinCache String = "thinlto-2"
+
 # the most a ThinLTO link's cache keeps (bytes), its oldest files going first (LLVM's own default: three quarters of the
 # disk's free space)
 ThinCacheCap I64 = 512 << 20
@@ -888,20 +898,24 @@ fn (c mut Config&) Link(objs Vec<String&>&, bin String&, dyncall Bool, links Vec
     for f in c.ModeFlags(): args.Push(f)
     # ThinLTO's link keeps each module's code generated, keyed by what it was made from, so a relink after an edit
     # generates only what the edit changed (the linker's LLVM plugin's cache, within ThinCacheCap: B3i's caps)
+    if c.Thin: try os.RemoveAll($c.Dir + "/thinlto") catch { }
     if c.Thin and (c.Target.Os == "windows" or c.Target.Os == "android") {
         # B12f: lld names the same three its own way: its MinGW driver takes no -plugin-opt, and the NDK's ld.lld (the
         # linker of every Android build, B12e) refuses -plugin-opt's cache options
-        args.Push($"-Wl,--thinlto-cache-dir=" + $c.Dir + "/thinlto")
+        args.Push($"-Wl,--thinlto-cache-dir=" + $c.Dir + "/" + ThinCache)
         args.Push($"-Wl,--thinlto-cache-policy=cache_size_bytes=" + $(ThinCacheCap >> 20) + "m")
         args.Push($"-Wl,-mllvm,-import-instr-limit=" + $ImportLimit)
+        args.Push($"-Wl,-mllvm," + $KeepRead)
     } else if c.Thin and c.Target.Os == "macos" {
         # B12g: ld64.lld's own spellings of the cache and the import limit
-        args.Push($"-Wl,-cache_path_lto," + $c.Dir + "/thinlto")
+        args.Push($"-Wl,-cache_path_lto," + $c.Dir + "/" + ThinCache)
         args.Push($"-Wl,-mllvm,-import-instr-limit=" + $ImportLimit)
+        args.Push($"-Wl,-mllvm," + $KeepRead)
     } else if c.Thin {
-        args.Push($"-Wl,-plugin-opt,cache-dir=" + $c.Dir + "/thinlto")
+        args.Push($"-Wl,-plugin-opt,cache-dir=" + $c.Dir + "/" + ThinCache)
         args.Push($"-Wl,-plugin-opt,cache-policy=cache_size_bytes=" + $(ThinCacheCap >> 20) + "m")
         args.Push($"-Wl,-plugin-opt,-import-instr-limit=" + $ImportLimit)
+        args.Push($"-Wl,-plugin-opt," + $KeepRead)
     }
     if exports is not null {
         # X14: a shared library showing its export fns' entries and nothing else
@@ -1852,7 +1866,10 @@ fn (c mut Config&) listLink(objs Vec<String&>&, prog Program&, dir String&, ir B
     args Vec<String&>
     args.Push(c.Clang)
     for f in c.ModeFlags(): args.Push(f)
-    if c.Thin: args.Push($"-Wl,-plugin-opt,-import-instr-limit=" + $ImportLimit)
+    if c.Thin {
+        args.Push($"-Wl,-plugin-opt,-import-instr-limit=" + $ImportLimit)
+        args.Push($"-Wl,-plugin-opt," + $KeepRead)
+    }
     if c.Target.Os == "windows" and ir {
         # B12f: lld's MinGW driver takes no -plugin-opt: the COFF linker's own save-temps, and no remarks (-asm's
         # listing of its --lto-emit-asm output is not read yet: it stays refused)
