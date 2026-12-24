@@ -707,7 +707,7 @@ fn writeMir(fe mut Passes&, c mut build.Config&, root String&, d mut diag.Diagno
 fn mirInto(fe mut Passes&, c mut build.Config&, root String&, given mut diag.Diagnostics&) ? build.Failed, os.Error {
     # (diagnostics of its own, as Passes.Analyze's: the passes made here are this frame's. A Lowerer living in the
     # caller's scope has no place of its own for each function it lowers, and every Lowerer of the compiler then keeps
-    # them all - gigabytes in a build of a large program; tools/lowerkeep holds it)
+    # them all - gigabytes in a build of a large program; checks' frontmem holds it)
     d mut diag.Diagnostics& = diag.Diagnostics(given.Color)
     d.SetFrom(given)
     defer: given.SetFrom(d)

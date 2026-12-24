@@ -48,7 +48,7 @@ Scenarios := Array<String&>["fix", "strheld", "reuseall", "fuzz", "testfuzz", "b
                      "nestparse", "catchcontinue", "words", "diag", "sidebyside", "cinterop", "embed", "cinputs", "earlyfree", "freeing", "widealign", "definit"
                      "profile", "apicaps", "listing", "llvmout", "mirout", "memoryplaced", "scopefind", "twins", "weakmods", "clones", "fieldset"
                      "agentdiag", "prompt", "promptkeys", "spinner", "jupyter", "notebook", "checkedbuild", "linkinline", "racetests", "dwarf"
-                     "nodump", "cdiffer", "thinlink"]
+                     "nodump", "cdiffer", "thinlink", "frontmem"]
 
 # what runs side by side: every scenario, a scenario with parts as its parts ("strheld/order") and then itself, which
 # runs what is left of it. A scenario passes when all of it does
@@ -463,6 +463,7 @@ fn scenario(r mut report&, name String&) ? Failed {
         case "records" { try records(r) }
         case "embed" { try embedded(r) }
         case "thinlink" { try thinlink(r) }
+        case "frontmem" { try frontmem(r) }
         case "cinputs" { try cinputs(r) }
         case "interp" { try interp(r) }
         case "interpbuilt" { try interpbuilt(r) }
@@ -1752,6 +1753,49 @@ fn thinlink(r mut report&) ? Failed {
     try r.expect(sh(dir, "head -c 12000000 /dev/zero > pad.bin && \"$OLANG\" build thin.olang > out.txt 2>&1") == 0, "the build", dir)
     try r.expect(sh(dir, "ls -d build/thinlto-2 > /dev/null") == 0, "not linked by ThinLTO", dir)
     try r.expect(sh(dir, "./build/thin > out.txt") == 0 and outOf(dir) == "406 21 12000000", "the output", dir)
+}
+
+# build memory: the front end keeps no function it has lowered and one plan a body, not a copy for each judging - by what
+# the compiler's resident memory grows by over a program of 3000 functions, in each phase (OLANG_TIMES)
+test "the compiler lets go of each function as it is written" { assert passed("frontmem") }
+
+fn frontmem(r mut report&) ? Failed {
+    dir :~ fresh("frontmem")
+    b := StringBuilder()
+    b.Push("type Item struct(A I64, B String&) {\n    A\n    B\n}\n")
+    for i in range 3000 {
+        b.Push("\nfn work" + $i + "(v mut Vec<Item>&, n I64) I64 {\n    s I64 = " + $i + "\n    for k in range n {\n" + $
+               "        t := $\"item \" + $k + \" of " + $i + "\"\n        v.Push(Item(k * " + $(i % 97 + 1) + ", $t))\n" + $
+               "        if k % 3 == 0 { s += v[k].A }\n        else { s -= t.Len() }\n" + $
+               "        if s > 100000: s = s % 1000 + v.Len()\n    }\n    for x in v: s += x.A + x.B.Len()\n    return s\n}\n")
+    }
+    b.Push("\nfn main() {\n    v Vec<Item>\n    s I64 = 0\n")
+    for i in range 3000: b.Push("    s += work" + $i + "(v, 2)\n")
+    b.Push("    Print($s)\n}\n")
+    try os.WriteFile($dir + "/many.olang", b.ToString()) catch os.Error { try r.failed("many.olang not written", dir) }
+    try r.expect(sh(dir, "OLANG_TIMES=front \"$OLANG\" build -quick many.olang > out.txt 2>&1") == 0, "the build", dir)
+    out :~ outOf(dir)
+    checked := residentAt(out, "evaluate")
+    scoped := residentAt(out, "scope")
+    lowered := residentAt(out, "lower+emit")
+    try r.expect(checked > 0 and scoped > 0 and lowered > 0, "the phases' memory in out.txt", dir)
+    # (62 and 68 MB; 127 with a plan copied for each judging, 355 with the functions kept)
+    try r.expect(scoped - checked < 95, "the scope pass kept " + $(scoped - checked) + " MB", dir)
+    try r.expect(lowered - scoped < 180, "lowering kept " + $(lowered - scoped) + " MB", dir)
+}
+
+# the resident memory in MB OLANG_TIMES gave as the phase named ended ("olang: PHASE N ms, M MB resident ..."), -1 where
+# it gave none
+fn residentAt(out String&, phase String&) I64 {
+    for l in out.Lines() {
+        if not l.StartsWith("olang: " + $phase + " "): continue
+        rest :~ l[7 + phase.Len() + 1:]
+        if not rest.Contains(" ms, ") or rest.FindByte(' ')! != rest.Find(" ms, ")!: continue
+        at := rest.Find(" ms, ")! + 5
+        n :~ rest[at:]
+        return try n[:n.FindByte(' ')!].ParseInt(10) catch default -1
+    }
+    return -1
 }
 
 # E38, B3i: an embedded file is part of what its module's object is made from - a build after it changes makes that
