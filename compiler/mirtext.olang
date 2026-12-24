@@ -14,15 +14,12 @@ import "typed"
 import "types"
 import "source"
 import "lower"
-import "scope"
 import "interp"
 import "eval"
-import "load"
 import "build"
 import "diag"
 import typecheck "check"
 import "std/os"
-import "std/pair"
 
 # the text's version: another one is another format
 Version I64 = 1
@@ -36,24 +33,10 @@ type writer struct(C mut typecheck.Checker&, Lw mut lower.Lowerer&) {
     values Vec<mir.FnKey>  # the code of the function values made
 }
 
-# the program at root, checked, written to DIR/program.mir
-fn Write(l mut load.Loader&, cfg build.Config&, dir String&, d mut diag.Diagnostics&) ? build.Failed, os.Error {
-    c mut typecheck.Checker& = interp.Analyze(l, false)
-    library := c.P.FnNamed(l.Root, l.Names.Intern("main")) < 0
-    if not library: c.CheckMain()
-    asserts mut Map<pair.Pair<I64, I64>, Bool>& = Map<pair.Pair<I64, I64>, Bool>()
-    if d.Errors() == 0: interp.DecideValues(c)
-    interp.DecideAsserts(c, asserts)
-    if d.Errors() > 0: error build.Failed.Reported
-    for g in c.Gaps: build.Unbuildable($d.Locate(g.File, I64(g.Sp.Start)) + ": it does not check " + $g.What + " yet")
-    if c.Gaps.Len() > 0: error build.Failed.Unbuilt
-    sc mut scope.Scoper& = scope.Scoper(c.P, c.Bodies)
-    sc.Run()
-    if d.Errors() > 0: error build.Failed.Reported
-    lw mut lower.Lowerer& = lower.Lowerer(c.P, c.Bodies)
-    lw.AssertsTrue = asserts
-    lw.Checked = cfg.Checked
-    lw.Plans = sc.Plans
+# the program checker c checked and lw lowers, a library where its root has no main, written to DIR/program.mir
+fn Write(c mut typecheck.Checker&, lw mut lower.Lowerer&, library Bool, cfg build.Config&, dir String&
+    d mut diag.Diagnostics&) ? build.Failed, os.Error {
+    l :~ c.P.L
     out os.File& = try os.File.Create($dir + "/program.mir")
     w mut writer& = writer(c, lw)
     w.b.Push("olang-mir " + $Version + "\n")

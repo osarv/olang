@@ -249,7 +249,7 @@ type Free struct(P mut generic.Program&, Bodies Vec<mut typed.Body&>, Sc mut sco
     P
     Bodies
     Sc
-    Plans Vec<typed.Plan>     # the scope pass's, with the regions written in (Decide)
+    Plans Vec<mut typed.Plan&>     # the scope pass's, with the regions written in (Decide)
     passes I64 = 0
     holdsOf Vec<I64>          # by type: 0 not asked, 1 holds no reference, 2 holds one (HoldsRefs, asked once)
     wk mut walker?&             # the one walker, made again for each walk (newWalker) - its lists reused, not grown
@@ -917,7 +917,7 @@ fn (f mut Free&) ownCode(b I64) Bool {
 
 # the whole analysis, at a program's root: candidates, summaries to a fixed point, the final pass's events, the
 # decisions, and the regions written into the plans. With no root (a module compiled on its own) nothing is decided
-fn (f mut Free&) Decide(plans Vec<typed.Plan>, root I64) {
+fn (f mut Free&) Decide(plans Vec<mut typed.Plan&>&, root I64) {
     f.Plans = plans
     f.Root = root
     n := f.Bodies.Len()
@@ -2135,7 +2135,7 @@ fn (f mut Free&) feedStore(b I64, l I64, init typed.Expr&, cs I64, p typed.Lvalu
         case _ { }
     }
     if k < 0 or not f.owner[k] or f.topSite(init) < 0: return
-    pl :~ f.Plans.Ref(b)
+    pl :~ f.Plans[b]
     at := f.siteScope(b, init)
     dest := pl.Built[cs]
     if not runs(at) or not runs(dest) or pl.Stored[l] != at and not (pl.Stored[l] == typed.Scope.Frame and isBlock(at)): return
@@ -2190,7 +2190,7 @@ fn (f mut Free&) feedFits(fc feedCall) Bool {
     fd := f.feeds[fc.Feed]
     u := f.paramVar(fc.Callee, fc.Param)
     if u < 0: return true
-    at := f.Plans.Ref(fc.Body).Passed(typed.SiteId(I32(fc.Site)), u)
+    at := f.Plans[fc.Body].Passed(typed.SiteId(I32(fc.Site)), u)
     if at != fd.At: return not fc.Writes
     call :~ f.callAt(fc.Body, fc.Site)
     if call is null: return not fc.Writes
@@ -2203,7 +2203,7 @@ fn (f mut Free&) writeFeedCalls() {
     for fc in f.feedCalls {
         fd := f.feeds[fc.Feed]
         if fd.Site < 0 or f.decided[fc.Body] and not f.Sole[fd.PlaceId]: continue
-        pl :~ f.Plans.RefMut(fc.Body)
+        pl :~ f.Plans[fc.Body]
         if pl.RegionKind[fd.Site] != 1: continue
         u := f.paramVar(fc.Callee, fc.Param)
         if u < 0: continue
@@ -2895,7 +2895,7 @@ fn (w mut walker&) blockFillOf(x typed.Expr&) I64 {
         case typed.Expr.Make(_, _, m): I64(m.Site) if m.Kind == typed.MakeKind.Fill else -1
         case _: -1
     }
-    pl := w.F.Plans[w.Id]
+    pl :~ w.F.Plans[w.Id]
     if site < 0 or site >= pl.Built.Len() or not isBlock(pl.Built[site]) or pl.RegionKind[site] != 0: return -1
     return site
 }
@@ -5901,7 +5901,7 @@ fn (f mut Free&) destructs(ty types.TypeId) Bool {
 # whether a call passes one of body b's scope variables for one of its callee's
 fn (f mut Free&) passesVar(b I64, c typed.Call&, b2 I64) Bool {
     if c.Site < typed.SiteId(0): return false
-    pl :~ f.Plans.Ref(b)
+    pl :~ f.Plans[b]
     for i in range f.Bodies[b2].Vars.Len() {
         if isVar(pl.Passed(c.Site, i)): return true
     }
@@ -8182,7 +8182,7 @@ fn (f mut Free&) ownJudge(oc ownCall) I64 {
     if f.splitHeld(f.keyTy[oc.PlaceId]) or f.parSumOf(b2, oc.Param) != SumOk: return OwnNo
     u := f.paramVar(b2, oc.Param)
     if u < 0: return OwnNo
-    if not f.Plans.Ref(b2).MayBuild[u]: return OwnNone
+    if not f.Plans[b2].MayBuild[u]: return OwnNone
     set := f.ownRegion(oc, u)
     return set if set >= 0 else OwnNo
 }
@@ -8194,7 +8194,7 @@ fn (f mut Free&) ownJudge(oc ownCall) I64 {
 fn (f mut Free&) ownRegion(oc ownCall, u I64) I64 {
     # (never a slot place's: its value's word before it names no region)
     if f.SlotPlace(oc.PlaceId) or f.regOut[oc.Callee] and not f.dtorVal[oc.PlaceId]: return -1
-    at := f.Plans.Ref(oc.Body).Passed(typed.SiteId(I32(oc.Site)), u)
+    at := f.Plans[oc.Body].Passed(typed.SiteId(I32(oc.Site)), u)
     if not runs(at) or at == typed.Scope.Found or at == typed.Scope.Passed or f.siteClaimed(oc): return -1
     call :~ f.callAt(oc.Body, oc.Site)
     if call is null: return -1
@@ -8232,7 +8232,7 @@ fn (f mut Free&) writeOwnCalls() {
         set := f.ownSets[i] if i < f.ownSets.Len() else OwnNo
         if set < 0 or f.decided[oc.Body] and not f.Sole[oc.PlaceId]: continue
         u := f.paramVar(oc.Callee, oc.Param)
-        pl :~ f.Plans.RefMut(oc.Body)
+        pl :~ f.Plans[oc.Body]
         # (siteClaimed kept every other claim off this site; ownSets judged it before any region was written)
         if pl.RegionKind[oc.Site] != 0: continue
         site := typed.SiteId(I32(oc.Site))
@@ -8740,7 +8740,7 @@ fn (f Free&) outerFirst() Vec<I64> {
 # the scope a site is built in, as the plan says: a temporary's, an array's, a text's, a comprehension's (Built) - a
 # call's built result or a constructor's instance (Passed, its result variable)
 fn (f mut Free&) siteScope(b I64, x typed.Expr&) typed.Scope {
-    pl :~ f.Plans.Ref(b)
+    pl :~ f.Plans[b]
     return match x {
         case typed.Expr.Promote(_, _, pr): pl.Built[I64(pr.Site)]
         case typed.Expr.Make(_, _, m): pl.Built[I64(m.Site)] if m.Site >= typed.SiteId(0) else typed.Scope.Unset
@@ -8840,7 +8840,7 @@ fn ctorCall(x typed.Expr&) typed.Call?& {
 fn (f mut Free&) varsFit(b I64, c typed.Call&, b2 I64, at typed.Scope, v I64) I64 {
     if v < 0 or v >= 63: return -1
     if f.copiedPlain(c, b2): return I64(1) << v
-    pl :~ f.Plans.Ref(b)
+    pl :~ f.Plans[b]
     set := I64(1) << v
     for j in range c.Args.Len() {
         u := f.paramVar(b2, j)
@@ -8857,7 +8857,7 @@ fn (f mut Free&) varsFit(b I64, c typed.Call&, b2 I64, at typed.Scope, v I64) I6
 # whatever region takes it in), the scope that region is made in
 fn (f mut Free&) builtAt(b I64, x typed.Expr&) typed.Scope {
     top := f.topSite(x)
-    pl :~ f.Plans.Ref(b)
+    pl :~ f.Plans[b]
     if top >= 0 and (pl.RegionKind[top] == 1 or pl.RegionKind[top] == 3): return pl.RegionParent[top]
     return f.siteScope(b, x)
 }
@@ -8901,7 +8901,7 @@ fn (f mut Free&) writePlans() {
         x :~ st.X!
         top := f.topSite(x)
         if top < 0: continue
-        pl :~ f.Plans.Ref(st.Body)
+        pl :~ f.Plans[st.Body]
         if pl.RegionKind[top] != 0: continue
         at := f.siteScope(st.Body, x)
         # O29: a value built where its place's storage is found at run time is built there, never in a region of its own
@@ -8929,7 +8929,7 @@ fn (f mut Free&) writePlans() {
         if f.decided[os.Body] and not f.Sole[os.PlaceId] or f.SlotPlace(os.PlaceId): continue
         top := f.topSite(os.X)
         if top < 0: continue
-        pl :~ f.Plans.Ref(os.Body)
+        pl :~ f.Plans[os.Body]
         at := f.siteScope(os.Body, os.X)
         if not runs(at) and pl.RegionKind[top] == 0: continue
         if pl.RegionKind[top] == 1 {
@@ -8952,7 +8952,7 @@ fn (f mut Free&) writePlans() {
     # (never one of a slot place's: its value's word before it names no region)
     for oc in f.ors {
         if f.decided[oc.Body] and not f.Sole[oc.PlaceId] or f.SlotPlace(oc.PlaceId): continue
-        pl :~ f.Plans.RefMut(oc.Body)
+        pl :~ f.Plans[oc.Body]
         if pl.RegionKind[oc.Site] != 0: continue
         v := f.paramVar(oc.Callee, oc.Param)
         if v < 0: continue
@@ -8990,7 +8990,7 @@ fn (f mut Free&) writePlans() {
 # - -1 where the callee's obligations ask more
 fn (f mut Free&) orVars(b I64, c typed.Call&, b2 I64, at typed.Scope, v I64) I64 {
     if v < 0 or v >= 63: return -1
-    pl :~ f.Plans.Ref(b)
+    pl :~ f.Plans[b]
     set := I64(1) << v
     for j in range c.Args.Len() {
         u := f.paramVar(b2, j)
@@ -9127,7 +9127,7 @@ fn (f mut Free&) topSite(x typed.Expr&) I64 {
 # through a temporary's value, an array's items, a constructor's arguments - so the region holds them; never through
 # a branch or a call that is not a constructor's
 fn (f mut Free&) redirect(b I64, x typed.Expr&, top I64, at typed.Scope, self Bool, copied Bool = false) {
-    pl :~ f.Plans.RefMut(b)
+    pl :~ f.Plans[b]
     region := typed.Scope.Region(typed.SiteId(I32(top)))
     # a part with a region of its own (another place's value, written first) is a kid of this one
     ps := f.topSite(x)
@@ -9200,7 +9200,7 @@ fn (f mut Free&) adopt(b I64, x typed.Expr&, region typed.Scope, at typed.Scope)
 }
 
 fn (f mut Free&) adoptPart(b I64, x typed.Expr&, region typed.Scope, at typed.Scope) {
-    pl :~ f.Plans.RefMut(b)
+    pl :~ f.Plans[b]
     ps := f.topSite(x)
     if ps >= 0 and (pl.RegionKind[ps] == 1 or pl.RegionKind[ps] == 3) {
         if pl.RegionParent[ps] == at: pl.RegionParent[ps] = region
@@ -9588,7 +9588,7 @@ fn (w mut walker&) handedAtWait(s typed.Spawn&, p typed.Lvalue&, tc typed.Call?&
         case typed.Lvalue.Local(_, _, _) { }
         case _ { return false }
     }
-    pl :~ w.F.Plans.Ref(w.Id)
+    pl :~ w.F.Plans[w.Id]
     b2 := typed.CalleeBody(tc)
     if b2 < 0: return false
     n := w.T().ScopeVarsOf(w.F.Bodies[b2].Ty).Len()
@@ -9609,7 +9609,7 @@ fn (w mut walker&) defaultHanded(s typed.Spawn&, tc typed.Call&) Bool {
     if b < 0: return false
     at := w.T().ResultVarAt(w.F.Bodies[b].Ty)
     if at < 0: return false
-    return match w.F.Plans.Ref(w.Id).Passed(tc.Site, at) {
+    return match w.F.Plans[w.Id].Passed(tc.Site, at) {
         case typed.Scope.Block(_), typed.Scope.Var(_): true
         case _: false
     }
@@ -10094,7 +10094,7 @@ fn (f mut Free&) plainDefault(h typed.Expr&) Bool {
 # whether what is built at site of body b - a call's value, or what its callee cb builds where the call passes - is in a
 # region early freeing made, or in a scope found while the program runs (taskCopied)
 fn (f mut Free&) regionAt(b I64, site I64, cb I64) Bool {
-    pl :~ f.Plans.Ref(b)
+    pl :~ f.Plans[b]
     if site < 0 or site >= pl.RegionKind.Len() or pl.RegionKind[site] != 0: return true
     if inRegion(pl.Built[site]): return true
     if cb < 0: return true
@@ -11378,7 +11378,7 @@ fn mayRead(x typed.Expr?&) Bool {
 
 # whether body b's local l lives where the result goes (the plan's Stored: O26a's returned local)
 fn (f mut Free&) storedInResult(b I64, l I64) Bool {
-    pl :~ f.Plans.Ref(b)
+    pl :~ f.Plans[b]
     v := f.resultVar(b)
     return v >= 0 and l < pl.Stored.Len() and pl.Stored[l] == typed.Scope.Var(v)
 }
