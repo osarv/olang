@@ -1,7 +1,7 @@
 # mirtext - a program's typed control flow (mir.olang) written out as text: build -mir DIR FILE (B28).
 #
-# DIR/program.mir holds every function the program is made of as lowering makes it, before early freeing and
-# before any LLVM IR: what the compiler takes each line of the program to do. A tool that reads the text knows what the
+# DIR/program.mir holds every function the program is made of as lowering makes it, before early freeing (after it where
+# -free early is written out) and before any LLVM IR: what the compiler takes each line of the program to do. A tool that reads the text knows what the
 # program does without the compiler's own code, and holds what another tool says of the program against it.
 # DIR/sources.txt, written last, names the files the program was made from, as build -llvm writes it (B27).
 #
@@ -15,6 +15,7 @@ import "types"
 import "source"
 import "lower"
 import "scope"
+import "free"
 import "interp"
 import "eval"
 import "load"
@@ -54,11 +55,15 @@ fn Write(l mut load.Loader&, cfg build.Config&, dir String&, d mut diag.Diagnost
     lw.AssertsTrue = asserts
     lw.Checked = cfg.Checked
     lw.Plans = sc.Plans
+    soles := early(c, sc, lw, l.Root) if cfg.Early else Vec<Bool>()
     out os.File& = try os.File.Create($dir + "/program.mir")
     w mut writer& = writer(c, lw)
     w.b.Push("olang-mir " + $Version + "\n")
     w.b.Push("target " + quote(cfg.Target.Triple if cfg.Target.Triple != "" else cfg.Target.Arch + "-unknown-" + cfg.Target.Os) + "\n")
     if library: w.b.Push("library\n")
+    if cfg.Checked: w.b.Push("checked\n")
+    if cfg.Early: w.b.Push("early\n")
+    for i, x in soles: w.b.Push("sole " + $i + (" yes" if x else " no") + "\n")
     w.b.Push("root " + $l.Root + "\n")
     for i, m in l.Mods: w.b.Push("module " + $i + " " + quote(m.Identity) + "\n")
     try w.functions(out)
@@ -78,6 +83,29 @@ fn Write(l mut load.Loader&, cfg build.Config&, dir String&, d mut diag.Diagnost
     w.types()
     w.b.Push("end\n")
     try w.flush(out, 0)
+}
+
+# early freeing decided for the program at root and handed to lowering, as a build does it (O8d): what each of mir.Rvalue.Sole's
+# places is, by number
+fn early(c mut typecheck.Checker&, sc mut scope.Scoper&, lw mut lower.Lowerer&, root I64) Vec<Bool> {
+    fr mut free.Free& = free.Free(c.P, c.Bodies, sc)
+    fr.Keeps = fn(b I64, k I64): return lw.Preserves(b, k)
+    fr.Hands = fn(b I64, k I64): return lw.HandsOnly(b, k)
+    fr.Decide(sc.Plans, root)
+    lw.Plans = fr.Plans
+    for t in range fr.Sc.TwinCount() {
+        lw.TwinPlans.Push(fr.Sc.TwinPlan(t))
+        lw.TwinOwn.Push(fr.Sc.TwinOwn(t))
+        lw.TwinBodies.Push(fr.Sc.TwinBody(t))
+        lw.TwinStable.Push(fr.Sc.TwinStable(t))
+    }
+    lw.DecideDerived()
+    lw.DecideBuilds(fr.Spawned())
+    lw.DecideExclusive()
+    lw.DecideGen()
+    lw.DecideWrites()
+    lw.Free ~ fr
+    return fr.Sole
 }
 
 # the text so far written to the file, where it is longer than n

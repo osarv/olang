@@ -181,6 +181,7 @@ type Config struct() {
     San Bool = false
     Memory Bool = false # -memory: the early-free report printed after the build (B18)
     MemoryCheck Bool = false    # -check beside -memory: a let-go early freeing does not follow fails the build (B18a)
+    Early Bool = false  # -free early written out: -mir writes the functions as early freeing leaves them (B28)
     Late Bool = false   # -free late: nothing reclaimed before its scope closes - early freeing off, the reviews' oracle (B18b)
     Library Bool = false    # -library: a shared library of the export fns, and its C header (X14)
     WinInclude String& = "" # B12f: std/runtime/windows, read before mingw-w64's headers - the runtime's pthread.h
