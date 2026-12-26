@@ -636,6 +636,13 @@ to grow into them, (c) a hand-off at the join. (c) is built:
   owns the storage built where it lives all the same. A declaration's value stays as it was (the Let's copy, kept by the
   rule where it is existing storage). checks' freeing textagain (`limited`), kept's textsAgain; the review's w1walkesc
   and w2bindesc flat (64.8 MB at 1,000,000 before).
+- **A by-value text parameter assigned to a global or a local (closed 2026-12-26).** `fn set(t String) { Name = t }`:
+  lowering copies the parameter's text at the store (T7b), but the free pass judged the store at the callers, by what
+  they built for the argument - new text there made `Name` sole, while the copy was built in the program's scope with no
+  region of its own, so the next `Name = ""` released what no region held (a crash, or memory given back twice). The
+  store is now judged where it is (`walker.copiedParam`), and `copyStore` covers globals as it does locals: the copy is
+  made in a region of its own in the program's scope and released at the next value. A field or an element was never hit:
+  the checker makes its copy a value of its own. checks' freeing paramcopies, case o8fparamview.
 - **A constructor's value in an element reported for a false reason (review 1125b finding 6, closed by wt-revfix3).**
   old/twoowners and ctorwrite said "'rows[i % 10]' keeps ... its new value is existing storage: 'S2.mk(i)'" while flat
   at 200,000 turns: the store into a struct held in place judged its leaves' new value by the call - a constructor's

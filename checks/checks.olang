@@ -649,7 +649,7 @@ fn freeing(r mut report&) ? Failed {
     # given new values each turn and walked - the fill's text built in slots by the Vec's Copy helper; textagain: text
     # locals given existing text each turn - an element, a reference, a local, a walk's name, a slice - each copy made for
     # the local, a function's new instance stored into an element, and references a call builds pushed onto a Vec that
-    # only grows)
+    # only grows; paramcopies: by-value text parameters assigned to globals and a local, each the store's own copy)
     limited := Array<String&>["append", "global", "arrays", "fields", "elements", "mapvalues", "unset", "vecelems", "mapcopy"
                               "returned", "vectexts", "vecvecs", "mapelems", "views", "copytext", "ownerelems", "soleelems"
                               "structelems", "copyelems", "fillelems", "elemcopies", "fillread", "ownerpair", "fillreturn", "nestedowners", "ownervecs"
@@ -660,7 +660,7 @@ fn freeing(r mut report&) ? Failed {
                               "mapfill", "mapcopies", "assignkept", "ctorkept", "zerofill", "litstores", "againkept"
                               "litlocal", "globalinit", "againread", "rettext", "gaps19", "growkept", "viewother", "gaps17b", "gaps17"
                               "ctormaps", "fnvalfield", "secondval", "twoowners", "copyreads", "heldrefs", "keptargs", "copyown"
-                              "deferends", "closurekept", "fillwalk", "textagain"]
+                              "deferends", "closurekept", "fillwalk", "textagain", "paramcopies"]
     full := Array<String&>["88890 88890 15288890\n", "88890\n", "220049997\n", "88890 88890 20000 20000\n"
                     "name 319993 value 319993\n", "1 10 value 99993 padded out to some length .........................\n"
                     "19999 20000\n", "401980000 100 100\n", "5980000 7\n", "80001000000 4\n", "1346674 19998 20\n"
@@ -696,7 +696,8 @@ fn freeing(r mut report&) ? Failed {
                     "12200000 s1 s6\n", "40019800000 200000 s200001 7799961\n"
                     "6180000 103 103\n"
                     "22397780 r0.................................................................................................. n19999 19999 n0------------------------------------------------------------------------------\n"
-                    "40977775 t199999----------------------- s200001................................. s200001................................. s1999 m199999 padded out to some length\n"]
+                    "40977775 t199999----------------------- s200001................................. s200001................................. s1999 m199999 padded out to some length\n"
+                    "12577783 name 199999 note 199999\n"]
     part := Array<String&>["490 490 148890\n", "490\n", "220494\n", "490 490 200 200\n", "name 193 value 193\n"
                     "1 10 value 193 padded out to some length .........................\n", "199 200\n", "59800 100 100\n", "59800 7\n"
                     "20500 4\n", "12272 198 20\n", "66300 5 30\n"
@@ -726,7 +727,8 @@ fn freeing(r mut report&) ? Failed {
                     "59800 200 s201... 7761\n"
                     "61800 103 103\n"
                     "223180 r0.................................................................................................. n199 199 n0------------------------------------------------------------------------------\n"
-                    "39778 t199-------------------------- s201.................................... s201.................................... s199. m199 padded out to some length\n"]
+                    "39778 t199-------------------------- s201.................................... s201.................................... s199. m199 padded out to some length\n"
+                    "9583 name 199 note 199\n"]
     for i in range limited.Len() {
         p :~ limited[i]
         try r.expect(sh(dir, "\"$OLANG\" build -memory -check " + $p + ".olang > out.txt 2>&1") == 0, $p + " -memory -check", dir)
