@@ -1730,6 +1730,8 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
 ### Codegen and runtime
 
 - **The runtime is `std/runtime/*.ll`, compiled once per configuration and linked once (B3, X7).**
+- **On Windows a chunk's slot is committed only as far as the chunk reaches (O29, 2026-12-26).** Windows charges what is
+  committed; a whole 128KB per 4KB chunk was gigabytes in the Odysx PC app.
 - **Cold paths, inferred (survey2 item 9, the user's decision 2026-10-27).** No syntax. What ends the program or a test
   calls `cold noreturn` runtime functions; a call's error edge carries weights.
 - **No per-operation run-time checks (the user's rule).** Checks are per construction (slice bounds, array length) or

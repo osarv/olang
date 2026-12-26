@@ -1,0 +1,55 @@
+# O29 on Windows: a slot (128KB) is committed only as far as its chunk reaches. Windows charges a process for what it
+# commits, so 2,000 scopes holding a little each were charged 256MB (the Odysx PC app's gigabytes, 2026-12-26)
+
+if TargetOs == "windows" {
+    extern {
+        fn VirtualQuery(at U64, out mut Array<U64>&, size U64) U64
+    }
+}
+
+# the private memory the process has committed, region by region (MEMORY_BASIC_INFORMATION: RegionSize the fourth word,
+# State and Type the low halves of the fifth and sixth), 0 elsewhere. Not PagefileUsage, which Wine does not charge
+fn committed() U64 {
+    if TargetOs == "windows" {
+        region := Array<U64>[0, 0, 0, 0, 0, 0]
+        at U64 = 0
+        total U64 = 0
+        for VirtualQuery(at, region, 48) != 0 {
+            if region[4] % 4294967296 == 4096 and region[5] % 4294967296 == 131072: total += region[3]
+            at = region[0] + region[3]
+        }
+        return total
+    }
+    return 0
+}
+
+# each call holds a small array of its own while the deeper ones run; the charge is read at the bottom
+fn deep(n I64) U64, I64 {
+    held := [n + i for i in range 1024 + n % 2]                 # a chunk of its own: a scope's first, 12KB of the 128KB
+    if n == 0: return committed(), held[0]
+    charged, sum := deep(n - 1)
+    return charged, sum + held[7]
+}
+
+test "scopes holding little are charged little" {
+    before := committed()
+    charged, sum := deep(2000)
+    assert sum == 2015000
+    if TargetOs == "windows": assert charged - before < 67108864
+}
+
+# more than the pool keeps (256MB), twice over: the slots given back are decommitted and committed again, and what
+# grows past its chunk inside a slot is committed as it grows
+fn wide(n I64) I64 {
+    held := [n + i for i in range 12000 + n % 2]
+    grown := Vec<I64>()
+    for i in range 64 + n % 7 * 200: grown.Push(n + i)
+    if n == 0: return held[11999] + grown[63]
+    sum := wide(n - 1)
+    return sum + held[11999] - held[11998] + grown[63] - grown[62]
+}
+
+test "slots given back are used again, and grow" {
+    assert wide(3000) == 18062
+    assert wide(3000) == 18062
+}

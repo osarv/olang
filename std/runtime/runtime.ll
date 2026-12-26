@@ -569,7 +569,9 @@ done:
 ; system grants it, down to 4GB: MAP_NORESERVE, or, where the system refuses that - strict overcommit - PROT_NONE with
 ; each slot made writable as it is first carved) and carved into SLOTS of 128KB (G), each G-aligned. Every chunk of a
 ; class below 128KB is placed at the start of a slot of its own - the pages it never touches cost address space only -
-; so p & ~(G - 1) is the header of the chunk p is in, and that header's owner names its scope. A slot given back to
+; so p & ~(G - 1) is the header of the chunk p is in, and that header's owner names its scope. Windows charges what is
+; committed, so there a slot is committed only as far as its chunk reaches (windows.ll, the four __olang_slot_ functions
+; below __olang_slot_take's). A slot given back to
 ; the system is madvise(MADV_DONTNEED)d and kept on a list for the next chunk, never unmapped. A larger chunk (a class
 ; from 128KB up) is mapped as before and entered in the LARGE TABLE, a sorted array of (start, end) behind a lock, as is
 ; a chunk taken from aligned_alloc where slots run out; a region's first blocks are carved from SLABS - a slot holding
@@ -1397,7 +1399,8 @@ inslot:
 slotted:
   %st1 = add i64 %total0, 4095
   %stotal = and i64 %st1, -4096
-  br label %got
+  %committed = call i1 @__olang_slot_commit(ptr %slot, i64 %stotal)
+  br i1 %committed, label %got, label %other
   ; D13c: a mapped chunk comes zeroed, which __olang_scope_alloc_zeroed relies on to skip clearing it again
   ; -s: every chunk is mapped, whatever its size, so that a closed scope's can be protected while it is quarantined
   ; (__olang_san_quarantine) - and one the system will not map is taken from aligned_alloc after all, poisoned only
@@ -1973,12 +1976,7 @@ cut:
   ; the slot's pages in a core dump again, as storage the program uses (the range was left out, __olang_slot_reserve);
   ; once per slot carved - a slot given back and reused keeps the mark
   %du = call i32 @madvise(ptr %s, i64 131072, i32 17) ; MADV_DODUMP
-  %rw = load i64, ptr @__olang_slot_rw
-  %protect = icmp ne i64 %rw, 0
-  br i1 %protect, label %open, label %give
-open:
-  %r = call i32 @mprotect(ptr %s, i64 131072, i32 3)
-  %ok = icmp eq i32 %r, 0
+  %ok = call i1 @__olang_slot_open(ptr %s)
   br i1 %ok, label %give, label %out
 give:
   call i32 @pthread_mutex_unlock(ptr @__olang_slot_lock)
@@ -1988,10 +1986,44 @@ out:
   ret ptr null
 }
 
+; a slot just carved made usable: where the range could only be reserved unreadable (strict mode) it is opened whole.
+; windows.ll replaces it and the three below: Windows charges what is committed, so only what a chunk holds is
+define i1 @__olang_slot_open(ptr %s) {
+entry:
+  %rw = load i64, ptr @__olang_slot_rw
+  %protect = icmp ne i64 %rw, 0
+  br i1 %protect, label %open, label %yes
+open:
+  %r = call i32 @mprotect(ptr %s, i64 131072, i32 3)
+  %ok = icmp eq i32 %r, 0
+  ret i1 %ok
+yes:
+  ret i1 true
+}
+
+; the first bytes of an opened slot about to be used: nothing to do where pages come as they are touched
+define i1 @__olang_slot_commit(ptr %s, i64 %bytes) {
+entry:
+  ret i1 true
+}
+
+; a slot's chunk about to grow to bytes (header included): the capacity it then has, 0 where it cannot
+define i64 @__olang_slot_widen(ptr %s, i64 %bytes) {
+entry:
+  ret i64 131008
+}
+
+; a slot's pages given back, zero when next used
+define void @__olang_slot_drop(ptr %c) {
+entry:
+  %r = call i32 @madvise(ptr %c, i64 131072, i32 4) ; MADV_DONTNEED
+  ret void
+}
+
 ; a slot's chunk back to the system: its pages given back (zero when next touched), the slot kept for the next chunk
 define void @__olang_slot_give(ptr %c) noinline {
 entry:
-  %r = call i32 @madvise(ptr %c, i64 131072, i32 4) ; MADV_DONTNEED
+  call void @__olang_slot_drop(ptr %c)
   call i32 @pthread_mutex_lock(ptr @__olang_slot_lock)
   %f = load ptr, ptr @__olang_slot_free
   store ptr %f, ptr %c
@@ -3778,7 +3810,10 @@ cut:
 newslab:
   %s = call ptr @__olang_slot_take()
   %noslot = icmp eq ptr %s, null
-  br i1 %noslot, label %fresh, label %init
+  br i1 %noslot, label %fresh, label %whole
+whole:
+  %committed = call i1 @__olang_slot_commit(ptr %s, i64 131072)
+  br i1 %committed, label %init, label %fresh
 init:
   %sused = getelementptr %olang.chunk, ptr %s, i32 0, i32 1
   %first = add i64 %bbytes, 64
@@ -4381,7 +4416,12 @@ slot:
   %sfits = icmp ule i64 %nend, 131008
   br i1 %sfits, label %slotwide, label %no
 slotwide:
-  store i64 131008, ptr %capp
+  %send = add i64 %nend, 64
+  %scap = call i64 @__olang_slot_widen(ptr %h, i64 %send)
+  %wide = icmp ne i64 %scap, 0
+  br i1 %wide, label %slotgrown, label %no
+slotgrown:
+  store i64 %scap, ptr %capp
   br label %grow
 mapped:
   %mapp = getelementptr %olang.chunk, ptr %h, i32 0, i32 3
