@@ -81,7 +81,7 @@ The runtime (std/runtime/runtime.ll) is the x86-64 one with a Windows part (std/
 what it asked of glibc:
 
 - memory is reserved and committed with VirtualAlloc (Windows has no lazily committed mapping, so the slot range is
-  reserved and each slot committed as it is carved);
+  reserved and each slot committed only as far as its chunk reaches, the rest of a free slot decommitted);
 - threads are CreateThread's, and pthread's mutexes, condition variables and read-write locks are SRW locks and
   condition variables - each one word, a read-write lock one more for the thread that writes, zero when ready. A C import of `pthread.h` in a Windows build reads the runtime's
   own header (std/runtime/windows/pthread.h), which declares exactly these. Readers share a read-write lock, and a

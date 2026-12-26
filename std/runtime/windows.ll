@@ -102,6 +102,44 @@ fail:
   ret i32 -1
 }
 
+;  A slot (128KB) is committed only as far as its chunk reaches, to the page: committing it whole charged the process
+; 128KB for a chunk of 4KB (the Odysx PC app's gigabytes, 2026-12-26). Its first page stays committed while it is free,
+; holding the free list's link
+
+define i1 @__olang_slot_open(ptr %s) {
+entry:
+  %c = call ptr @VirtualAlloc(ptr %s, i64 4096, i32 4096, i32 4) ; MEM_COMMIT, PAGE_READWRITE
+  %ok = icmp ne ptr %c, null
+  ret i1 %ok
+}
+
+define i1 @__olang_slot_commit(ptr %s, i64 %bytes) {
+entry:
+  %up = add i64 %bytes, 4095
+  %pages = and i64 %up, -4096
+  %c = call ptr @VirtualAlloc(ptr %s, i64 %pages, i32 4096, i32 4)
+  %ok = icmp ne ptr %c, null
+  ret i1 %ok
+}
+
+define i64 @__olang_slot_widen(ptr %s, i64 %bytes) {
+entry:
+  %up = add i64 %bytes, 4095
+  %pages = and i64 %up, -4096
+  %ok = call i1 @__olang_slot_commit(ptr %s, i64 %pages)
+  %cap = sub i64 %pages, 64
+  %got = select i1 %ok, i64 %cap, i64 0
+  ret i64 %got
+}
+
+define void @__olang_slot_drop(ptr %c) {
+entry:
+  %rest = getelementptr i8, ptr %c, i64 4096
+  %d = call i32 @VirtualFree(ptr %rest, i64 126976, i32 16384) ; MEM_DECOMMIT
+  call void @llvm.memset.p0.i64(ptr %c, i8 0, i64 4096, i1 false)
+  ret void
+}
+
 ; madvise(2): MADV_DONTNEED (4) gives the pages back, zero when next touched and still usable - decommitted and
 ; committed again; a core dump's marks mean nothing here
 define internal i32 @madvise(ptr %p, i64 %len, i32 %advice) {

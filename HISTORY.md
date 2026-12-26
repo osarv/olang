@@ -45390,3 +45390,13 @@ room nobody had written to.
   With `group = true` it leads a process group (posix_spawn SETPGROUP, `__olang_spawn_group`), Kill ends the group,
   and Wait ends whatever the leader left in it. Windows has no such form there and behaves as before.
   Test: tests/osdisk.olang "a program in a group of its own takes what it started with it".
+
+## O29 on Windows: a slot committed only as far as its chunk reaches (2026-12-26)
+
+The Odysx PC app held 2.85 GB of private memory while idle, 1.7 GB of it one block: the slot range. On Linux a slot's
+untouched pages cost nothing, but Windows has no lazy commit, so windows.ll committed each slot's 128KB whole as it was
+carved, for a chunk that is often 4 to 12KB (working set was only 668 MB). `runtime.ll` now asks four small functions
+(`__olang_slot_open`, `_commit`, `_widen`, `_drop`) that do what it did before and that `windows.ll` replaces: the first
+page committed at carving, the chunk's pages when it is made, more when it grows in place, and all but the first page
+decommitted when the slot is given back. `tests/wincommit.olang`: 2,000 scopes holding 8KB each were charged 262 MB
+before and 25 MB after (measured under Wine by walking the committed regions; Wine does not charge PagefileUsage).
