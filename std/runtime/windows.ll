@@ -885,6 +885,11 @@ fail:
 }
 
 ; __olang_spawn_as (B19b's measuring, the evaluator's runs): the compiler's own, never on Windows
+; os.Process.Start's group has no Windows form, and std/os never calls this there
+define i32 @__olang_spawn_group(ptr %args, i64 %count, i32 %in, i32 %out, i32 %err, ptr %dir) {
+  ret i32 -1
+}
+
 define i32 @__olang_spawn_as(ptr %path, ptr %args, i64 %count, i32 %in, i32 %out, i32 %err, ptr %dir) {
 entry:
   %ep = call ptr @_errno()

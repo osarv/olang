@@ -43,6 +43,7 @@ extern {
     fn __olang_dir(path Array<U8>, buf Array<U8>, cap I64) I64
     fn __olang_realpath(path Array<U8>, buf Array<U8>, cap I64) I64
     fn __olang_spawn(args Array<U8>, count I64, stdin I32, stdout I32, stderr I32, dir Array<U8>) I32
+    fn __olang_spawn_group(args Array<U8>, count I64, stdin I32, stdout I32, stderr I32, dir Array<U8>) I32
     fn __olang_exec(path Array<U8>, args Array<U8>, count I64) I32
     fn __olang_mkdtemp(template mut Array<U8>&) I32
     fn __olang_run_on_stack(bytes I64, f fn&())
@@ -318,6 +319,7 @@ type Process struct(pid I32, out I32, errs I32, capture Bool) {
     errs
     capture
     waited Bool = false
+    group Bool = false  # Start's group: Kill and Wait end every process of it
     wakes I64 = 0       # how often WaitUntil's wait woke: what its tests count to see it blocks, not polls
 }
 
@@ -327,7 +329,7 @@ fn (p Process&) Pid() I32 { return p.pid }
 # starts the program args[0] as Exec does - its command line, input, capture and directory alike - and gives it back
 # running, without waiting for it: a program to run beside this one (a server a test talks to, several commands at
 # once), or one to give up on. Fails as Exec does when it cannot be started
-fn Process.Start(args ...String&, input Array<U8>& = "", capture Bool = true, dir String& = "") Process ? Error {
+fn Process.Start(args ...String&, input Array<U8>& = "", capture Bool = true, dir String& = "", group Bool = false) Process ? Error {
     line := try commandLine(args, dir)
     feed := try feedFor(input, args[0])
     defer: unistd.close(feed)
@@ -339,7 +341,7 @@ fn Process.Start(args ...String&, input Array<U8>& = "", capture Bool = true, di
         if e < 0: try closeAndRaise(out, __olang_err(), "")
         errs = e
     }
-    pid := startProgram(args, line, feed, out, errs, $dir + "\0")
+    pid := startGroup(args, line, feed, out, errs, $dir + "\0") if group else startProgram(args, line, feed, out, errs, $dir + "\0")
     if pid < 0 {
         code := __olang_err()
         if capture {
@@ -348,7 +350,9 @@ fn Process.Start(args ...String&, input Array<U8>& = "", capture Bool = true, di
         }
         try raise(code, args[0])
     }
-    return Process(pid, out, errs, capture)
+    p := Process(pid, out, errs, capture)
+    p.group = group
+    return p
 }
 
 # the program args[0] with args as its command line, as Exec runs it, its standard input the null device and its output
@@ -404,6 +408,15 @@ fn startProgram(args Array<String&>&, line Array<U8>&, feed I32, out I32, errs I
     }
 }
 
+# startProgram with the program leading a process group of its own; Windows has none, and there it is startProgram
+fn startGroup(args Array<String&>&, line Array<U8>&, feed I32, out I32, errs I32, dir String&) I32 {
+    if TargetOs == "windows" {
+        return startProgram(args, line, feed, out, errs, dir)
+    } else {
+        return __olang_spawn_group(line, args.Len(), feed, out, errs, dir)
+    }
+}
+
 # B12f: args as one Windows command line, NUL-terminated: each as msvcrt's startup takes a command line apart - as it
 # is where it holds no space, tab or quote and is not empty, else quoted, a quote in it escaped by a backslash and the
 # backslashes before a quote doubled
@@ -455,6 +468,7 @@ fn (p mut Process&) Wait() Output ? Error {
 # a wait that failed: there is no program left to wait for - its descriptors closed, and the failure named
 fn (p mut Process&) lost(code I32) ? Error {
     p.waited = true
+    if TargetOs != "windows" and p.group { csignal.kill(-p.pid, 9) }    # what the program started goes with it
     if p.capture {
         unistd.close(p.out)
         unistd.close(p.errs)
@@ -552,13 +566,14 @@ fn (p mut Process&) Kill() {
     if TargetOs == "windows" {
         __olang_win_kill(p.pid)
     } else {
-        csignal.kill(p.pid, 9)
+        csignal.kill(-p.pid if p.group else p.pid, 9)
     }
 }
 
 # what the program did, from its wait status, its descriptors closed after what it wrote is read back
 fn (p mut Process&) ended(waitStatus I32) Output ? Error {
     p.waited = true
+    if TargetOs != "windows" and p.group { csignal.kill(-p.pid, 9) }    # what the program started goes with it
     status I32 = (waitStatus >> 8) & 0xFF
     if (waitStatus & 0x7F) != 0 { status = 128 + (waitStatus & 0x7F) }      # ended by a signal
     if not p.capture: return Output(status, "", "")

@@ -2389,7 +2389,7 @@ fileNames := Array<String&>["open", "openat", "creat", "fopen", "mkdir", "rmdir"
     "__olang_stat", "__olang_lstat", "__olang_idname", "__olang_dir", "__olang_realpath", "__olang_mkdtemp"]
 netNames := Array<String&>["socket", "connect", "bind", "listen", "accept", "accept4", "getaddrinfo"]
 procNames := Array<String&>["fork", "vfork", "execv", "execve", "execvp", "posix_spawn", "posix_spawnp", "system", "kill"
-    "waitpid", "__olang_spawn", "__olang_exec"]
+    "waitpid", "__olang_spawn", "__olang_spawn_group", "__olang_exec"]
 envNames := Array<String&>["getenv", "setenv", "unsetenv", "putenv", "__olang_env"]
 
 # C functions known to return at once, never waiting: the runtime's queries, memory and text helpers, clocks, unlocking

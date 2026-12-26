@@ -5544,6 +5544,10 @@ declare i32 @posix_spawn_file_actions_adddup2(ptr, i32, i32)
 declare extern_weak i32 @posix_spawn_file_actions_addchdir_np(ptr, ptr)
 declare i32 @posix_spawnp(ptr, ptr, ptr, ptr, ptr, ptr)
 declare i32 @posix_spawn(ptr, ptr, ptr, ptr, ptr, ptr)
+declare i32 @posix_spawnattr_init(ptr)
+declare i32 @posix_spawnattr_destroy(ptr)
+declare i32 @posix_spawnattr_setflags(ptr, i16)
+declare i32 @posix_spawnattr_setpgroup(ptr, i32)
 @environ = external global ptr
 @__olang_sh = constant [8 x i8] c"/bin/sh\00"
 @__olang_sh_c = constant [3 x i8] c"-c\00"
@@ -5599,6 +5603,20 @@ entry:
 ; first argument is the program, found on PATH as posix_spawnp finds it)
 define i32 @__olang_spawn_as(ptr %path, ptr %args, i64 %count, i32 %in, i32 %out, i32 %err, ptr %dir) {
 entry:
+  %r = call i32 @__olang_spawn_flags(ptr %path, ptr %args, i64 %count, i32 %in, i32 %out, i32 %err, ptr %dir, i32 0)
+  ret i32 %r
+}
+
+; os.Process.Start with group: the program leads a process group of its own (posix_spawn's SETPGROUP, pgroup 0)
+define i32 @__olang_spawn_group(ptr %args, i64 %count, i32 %in, i32 %out, i32 %err, ptr %dir) {
+entry:
+  %r = call i32 @__olang_spawn_flags(ptr null, ptr %args, i64 %count, i32 %in, i32 %out, i32 %err, ptr %dir, i32 1)
+  ret i32 %r
+}
+
+define internal i32 @__olang_spawn_flags(ptr %path, ptr %args, i64 %count, i32 %in, i32 %out, i32 %err, ptr %dir, i32 %group) {
+entry:
+  %attrs = alloca [512 x i8], align 16
   %fa = alloca [@@SPAWN_FILE_ACTIONS_BYTES@@ x i8], align 16
   %pid = alloca i32
   %none = icmp slt i64 %count, 1
@@ -5628,6 +5646,14 @@ step:
 built:
   %end = getelementptr ptr, ptr %argv, i64 %count
   store ptr null, ptr %end
+  %ai = call i32 @posix_spawnattr_init(ptr %attrs)
+  %grouped = icmp ne i32 %group, 0
+  br i1 %grouped, label %lead, label %led
+lead:
+  %af = call i32 @posix_spawnattr_setflags(ptr %attrs, i16 2) ; POSIX_SPAWN_SETPGROUP
+  %ag = call i32 @posix_spawnattr_setpgroup(ptr %attrs, i32 0)
+  br label %led
+led:
   %fi = call i32 @posix_spawn_file_actions_init(ptr %fa)
   %hasIn = icmp sge i32 %in, 0
   br i1 %hasIn, label %dupIn, label %doneIn
@@ -5661,7 +5687,7 @@ chdir:
   %dc = call i32 @posix_spawn_file_actions_addchdir_np(ptr %fa, ptr %dir)
   br label %direct
 direct:
-  %rc1 = call i32 @posix_spawnp(ptr %pid, ptr %prog, ptr %fa, ptr null, ptr %argv, ptr %env)
+  %rc1 = call i32 @posix_spawnp(ptr %pid, ptr %prog, ptr %fa, ptr %attrs, ptr %argv, ptr %env)
   br label %spawned
 viaShell:
   %n5 = add i64 %count, 5
@@ -5677,12 +5703,13 @@ viaShell:
   %s4 = getelementptr ptr, ptr %argv5, i64 4
   call void @llvm.memcpy.p0.p0.i64(ptr %s4, ptr %argv, i64 %bytes, i1 false)
   store ptr %prog, ptr %s4
-  %rc2 = call i32 @posix_spawn(ptr %pid, ptr @__olang_sh, ptr %fa, ptr null, ptr %argv5, ptr %env)
+  %rc2 = call i32 @posix_spawn(ptr %pid, ptr @__olang_sh, ptr %fa, ptr %attrs, ptr %argv5, ptr %env)
   call void @free(ptr %argv5)
   br label %spawned
 spawned:
   %rc = phi i32 [ %rc1, %direct ], [ %rc2, %viaShell ]
   %fd = call i32 @posix_spawn_file_actions_destroy(ptr %fa)
+  %ad = call i32 @posix_spawnattr_destroy(ptr %attrs)
   call void @free(ptr %argv)
   %ok = icmp eq i32 %rc, 0
   br i1 %ok, label %started, label %failed
