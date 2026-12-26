@@ -558,8 +558,8 @@ into its place's scope: it is **built in a region of its own** from the start, a
   map's buckets - lands in the same region; the word before the value is how lowering finds it.
 - **Freeing** closes the region: its chunks go back to the thread's pool (O8b), a small region's block to the C
   allocator.
-- **Where freed storage goes.** The pool keeps what a thread frees for its later allocations of that size, up to an
-  eighth of RAM, and returns storage to the system only beyond that (O8b). So a workload that replaces again and again
+- **Where freed storage goes.** The pool keeps what a thread frees for its later allocations of that size, up to
+  256MB (an eighth of RAM where that is less), and returns storage to the system only beyond that (O8b). So a workload that replaces again and again
   settles: the pool hands the same storage back. One growing buffer does not lower its own peak (measured in 2.7).
 - **Cost.** An allocation into a region is a C-allocator call (tens of nanoseconds) where a bump is a few. A free is a
   `free`. Measured with `own`: a million small objects made and released in 0.18 s and 111 MB (13.4). That is why

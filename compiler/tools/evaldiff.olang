@@ -41,6 +41,7 @@ Expected Array<String&> = Array<String&>[
     # what a program measures of its own process is the interpreting compiler's there (O8b, O8d: the built runtime's pool)
     "checks/cases/chunkpool.olang - its peak memory is the compiler's under interpret"
     "checks/cases/mapchurn.olang - its peak memory is the compiler's under interpret"
+    "checks/cases/poolbound.olang - its memory is the compiler's under interpret"
     # B3e, X11a: a struct passed to C or returned from it by value - here a packed one (cdemo_iv) - is what interpret
     # refuses; the same record by reference runs (the test's first half)
     "tests/cimport.olang: a packed record of bitfields is a packed struct, its bits C's (X18, X11a) - a struct by value to C (B3e)"

@@ -56,7 +56,7 @@ declare i64 @read(i32, ptr, i64)
 declare i64 @syscall(i64, ...)
 declare i64 @llvm.ctlz.i64(i64, i1)
 declare i128 @llvm.cttz.i128(i128, i1)
-; O8b: the chunk pool's budget, an eighth of the machine's memory
+; O8b: the chunk pool's budget, 256MB or an eighth of the machine's memory where that is less
 declare i64 @sysconf(i32)
 declare double @llvm.arithmetic.fence.f64(double)
 ; X8: the exact functions of the C math library, as LLVM's intrinsics (cgExternFuncCall)
@@ -541,7 +541,7 @@ done:
 ; there is none. Further up is left for a request its size: a small one would pin a large chunk in a scope that may
 ; live long.
 ;
-; What the pool keeps is bounded, per thread, by an eighth of the machine's memory: a chunk given back beyond that
+; What the pool keeps is bounded, per thread, by 256MB (an eighth of the machine's memory where that is less): a chunk given back beyond that
 ; returns the pool's least recently given back chunks to the system first (munmap, or free for one from
 ; aligned_alloc), or goes back itself when it alone is larger. So a phase that needed much memory gives it back once
 ; later ones do not use it, and a computation repeated in a loop takes the same chunks every time.
@@ -603,7 +603,7 @@ declare i32 @mprotect(ptr, i64, i32)
 declare i32 @madvise(ptr, i64, i32)
 declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1)
 ; a pool of chunks (O8b): a list per class, by its newest chunk; bit k of the mask set when class k holds one; what
-; the pool holds, in bytes of whole chunks; the bound on that - an eighth of the machine's memory, read when the
+; the pool holds, in bytes of whole chunks; the bound on that - __olang_pool_measure's, read when the
 ; pool first reaches it, 0 until then; and a clock, one more for every chunk given to the pool, so a smaller stamp
 ; was given back earlier
 %olang.pool = type { [128 x ptr], i128, i64, i64, i64 }
@@ -1863,9 +1863,11 @@ done:
   ret void
 }
 
-; the pool's bound: an eighth of the machine's memory, from sysconf, or 1GB where it will not say. The names are the
-; C library's own constants, read from the compiler's headers - sound while the target is the host, as the rest of
-; the runtime's use of them (X6)
+; the pool's bound: 256MB, or an eighth of the machine's memory (from sysconf) where that is less. A program holds what
+; its pools keep beside what it uses, so the bound is what a phase that is over may go on costing; past 256MB of chunks
+; in flight, the pages faulted again are cheap beside the work that fills them. The names are the C library's own
+; constants, read from the compiler's headers - sound while the target is the host, as the rest of the runtime's use of
+; them (X6)
 define i64 @__olang_pool_measure() {
 entry:
   %pages = call i64 @sysconf(i32 85) ; _SC_PHYS_PAGES
@@ -1875,7 +1877,9 @@ entry:
   %ok = and i1 %pagesok, %psizeok
   %ram = mul i64 %pages, %psize
   %eighth = lshr i64 %ram, 3
-  %limit = select i1 %ok, i64 %eighth, i64 1073741824
+  %known = select i1 %ok, i64 %eighth, i64 268435456
+  %much = icmp ugt i64 %known, 268435456
+  %limit = select i1 %much, i64 268435456, i64 %known
   ret i64 %limit
 }
 

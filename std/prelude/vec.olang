@@ -10,14 +10,14 @@
 # read where the Vec holds it through Ref(i) and changed there through RefMut(i) ("vv.RefMut(i).Push(x)" for a Vec of
 # Vecs), as a Map's value is through Map.Ref and Map.RefMut - where "vv[i]" gives a copy.
 #
-# Growth replaces the buffer: a new one, twice the size (8 at first), the elements moved into it, and the old one
+# Growth replaces the buffer: a new one, twice the size (firstRoom at first), the elements moved into it, and the old one
 # retired - nothing in a Vec uses it again (where room follows it, the run time lengthens it in place instead: grown,
 # M19d). The old buffer stays where the Vec lives until that scope closes, so a view taken before the growth (View(), a
 # Ref/RefMut) reads it - plain data as it was, owned storage emptied, or the buffer if it grew in place - never freed
 # memory. That is a correctness hazard rather than a memory one, and it is written where it can happen: View() is the
 # one way to have a Vec's elements as an array. The compile-time evaluator stops on a use of such a view, and under
 # -sanitize the old buffer is made unreadable, so a run reports one (B2f). The buffers growth leaves add up to less than
-# the last one (8 + 16 + ... + N/2 < N).
+# the last one (1 + 2 + 4 + ... + N/2 < N).
 #
 # "Vec<T>(cap)" starts with room for cap elements (none by default), made by its first Push. The elements are the
 # buffer's first Len(); the rest is room - never read as elements, and where an element owns storage (a String, a Vec)
@@ -47,19 +47,29 @@ type Vec<T> struct(cap I64 = 0) {
 }
 
 # a buffer of room for at least need elements, the elements moved into it when the one there is smaller: twice the size
-# of the last (8 at first), or need, or what was asked for, whichever is most. The new buffer is grown from the old
+# of the last (firstRoom at least), or need, whichever is most - and the first one exactly what was asked for, where
+# something was. The new buffer is grown from the old
 # (M19d): its first elements moved out of it, the rest never filled - no slot past the count is read before a Push or
 # an Insert writes it, so a T with no zero value - a Map, a struct whose constructor has an effect - is as ordinary an
 # element as any other (D13c), and a doubling writes each byte once. The old buffer is retired: nothing here uses it
 # again
 fn (v mut Vec<T>&) room(need I64) {
     if need <= v.data.Len(): return
-    r I64 = 8 if v.data.Len() < 4 else v.data.Len() * 2
+    r I64 = v.data.Len() * 2
+    if v.data.Len() == 0 and v.want > 0: r = v.want         # the first buffer is the one asked for
+    else if r < firstRoom<T>(): r = firstRoom<T>()
     if r < need: r = need
-    if r < v.want: r = v.want
     old Array<T>& = v.data                                  # the buffer being replaced, viewed (not copied)
     v.data = old[:v.n].grown(r)
     old.retire()
+}
+
+# how many elements a Vec's first buffer holds where none was asked for: eight, or as many as 128 bytes hold where they
+# are larger, one at least - a Vec of large elements often keeps one or two, and room for eight of 40 bytes was most of
+# the storage of programs holding millions of short lists
+fn firstRoom<T>() I64 {
+    if T.Size <= 16: return 8
+    return 128 / T.Size if T.Size < 128 else 1
 }
 
 # x after the last element - into the room left, or into a buffer twice the size, the elements moved into it
