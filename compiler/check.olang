@@ -15989,7 +15989,7 @@ fn (c mut Checker&) field(sp source.Span, nsp source.Span, p typed.Lvalue&, n so
     # (T7e: a Columns' column is as private as its row type's field)
     owner := c.P.ColumnsRow(t) if c.P.IsColumns(t) else t
     dm := c.P.T.DeclModule(c.P.T.DeclOf(owner))
-    if not c.text(n)[0].IsUpper() and dm != c.fr().Mi and c.text(c.P.T.DeclName(c.P.T.DeclOf(owner)))[0].IsUpper() and not c.P.L.Mods[dm].C {
+    if not c.text(n)[0].IsUpper() and dm != c.fr().Mi and c.text(c.P.T.DeclName(c.P.T.DeclOf(owner)))[0].IsUpper() and not c.P.L.Mods[dm].C and not c.peeks() {
         c.err(nsp, msgs.MemberIsPrivate(c.text(n), c.ty(t)))
     }
     return typed.Lvalue.Field(sp, fs[i], base, i)
@@ -27776,10 +27776,21 @@ fn (c mut Checker&) badItem(say Bool, sp source.Span, m diagmsg.Msg&) ? BadItems
     error BadItems
 }
 
+# the module a tool that proves promises writes beside a program to check a function of it, by the start of its file's name:
+# it alone may read and set other modules' private fields (M6a), as it makes the values the function is given. Empty in
+# every build: only a program that has this compiler in it can set it
+PeekFrom mut String = ""
+
+fn (c mut Checker&) peeks() Bool {
+    if PeekFrom == "" or c.frames.Len() == 0: return false
+    path := c.P.L.Mods[c.fr().Mi].Path
+    return path[(try path.FindLast("/") catch default -1) + 1:].StartsWith(PeekFrom)
+}
+
 # M6a: whether this module may name a struct's field f - a public one anywhere, a private one in its own module; every
 # payload field
 fn (c mut Checker&) fieldReadable(fs fieldSet&, f source.NameId) Bool {
-    if fs.Struct < types.TypeId(0) or c.text(f)[0].IsUpper() or c.frames.Len() == 0: return true
+    if fs.Struct < types.TypeId(0) or c.text(f)[0].IsUpper() or c.frames.Len() == 0 or c.peeks(): return true
     d := c.P.T.DeclOf(fs.Struct)
     dm := c.P.T.DeclModule(d)
     return dm == c.fr().Mi or not c.text(c.P.T.DeclName(d))[0].IsUpper() or c.P.L.Mods[dm].C
@@ -30103,4 +30114,22 @@ fn (c mut Checker&) anyHandle(l types.ListId, depth I64) Bool {
         if x != types.TypeId(0) and not c.isRef(x) and c.holdsHandle(x, depth + 1): return true
     }
     return false
+}
+
+test "PeekFrom: a module a proof tool writes names private fields, any other does not (M6a)" {
+    dir :~ try os.MkTemp() catch os.Error { unreachable }
+    defer { try os.RemoveAll(dir) catch os.Error { } }
+    defer { PeekFrom = "" }
+    try os.WriteFile(dir + "/plan.olang", "type Plan struct(stepIn I64) {\n    step I64 = stepIn\n}\n") catch { unreachable }
+    for from in ["", "another", "mai"] {
+        PeekFrom = String(from)
+        l := testLoad(dir, "import \"plan\"\nfn main() {\n    p mut plan.Plan& = plan.Plan(1)\n    p.step = 2\n    assert p.step == 2\n}\n")
+        r := names.Resolver(l)
+        r.Resolve()
+        p := generic.Program(l, r)
+        c := Checker(p, false)
+        c.RootOnly = true
+        c.CheckProgram()
+        assert rootRules(l) == ("" if from == "mai" else "M6a M6a "), rootRules(l)
+    }
 }
