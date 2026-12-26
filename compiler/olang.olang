@@ -538,6 +538,8 @@ fn CommandLine.Prepare(args Array<String&>&, c mut build.Config&, d mut diag.Dia
     # the evaluator is reached by the testing tools alone (docs/testing.md): OLANG_EVALUATE=1 runs a file's program, or test's
     # tests, through it instead of building them (B3e)
     c.Evaluated = (cl.Mode == Run or cl.Mode == Test) and not cl.Prompt and (try os.Env("OLANG_EVALUATE") catch os.Error default "") != ""
+    # (a proof tool's check module, which the tool has built here as it built it itself: check.PeekFrom)
+    typecheck.PeekFrom = String(try os.Env("OLANG_PEEK") catch default "")
     interpreting := cl.Mode == Run or c.Evaluated or cl.Mode == Jupyter or cl.Notebook
     # B12a: another architecture is compiled, built and linked for with its C library, and its programs and tests run
     # through an emulator; what runs in this process - interpret, the tools - is for this machine only, said before

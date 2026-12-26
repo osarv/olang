@@ -45400,3 +45400,9 @@ carved, for a chunk that is often 4 to 12KB (working set was only 668 MB). `runt
 page committed at carving, the chunk's pages when it is made, more when it grows in place, and all but the first page
 decommitted when the slot is given back. `tests/wincommit.olang`: 2,000 scopes holding 8KB each were charged 262 MB
 before and 25 MB after (measured under Wine by walking the committed regions; Wine does not charge PagefileUsage).
+
+- Eldprov has this compiler in it and writes a module beside a program (`votum_check_...`) that calls one function of it on
+  every value it can be given. Where a record of another module has a private field, that module could not make the
+  value (M6a), so the promise went unanswered. `typecheck.PeekFrom` (set by the tool, or by
+  OLANG_PEEK in a build the tool starts) names the start of such a module's file name; that module alone may read and set private fields. The language is unchanged.
+  Test: compiler/check.olang "PeekFrom: ...".
