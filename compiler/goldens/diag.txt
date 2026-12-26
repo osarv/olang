@@ -4603,8 +4603,8 @@ o25gheldkeeps.olang:13:8: error[T22b]: 'keepFirst' keeps 'bs' in 'keep'
    13 |     fs.Push(keepFirst)
       |        ^~~~
 o25gheldkeeps.olang:13:8: note: the function type of this store says nothing of that
-$ROOT/std/prelude/vec.olang:68:24: note: in the standard library's code, here
-   68 |     v.data[v.n].occupy(x)
+$ROOT/std/prelude/vec.olang:78:24: note: in the standard library's code, here
+   78 |     v.data[v.n].occupy(x)
       |                        ^
 o25gheldkeeps.olang:13:8: note: the functions given here followed into it (T22c)
    13 |     fs.Push(keepFirst)
@@ -4619,8 +4619,8 @@ o25gheldkeepsdirect.olang:11:8: error[T22b]: 'keepFirst' keeps 'bs' in 'keep'
    11 |     fs.Push(keepFirst)
       |        ^~~~
 o25gheldkeepsdirect.olang:11:8: note: the function type of this store says nothing of that
-$ROOT/std/prelude/vec.olang:68:24: note: in the standard library's code, here
-   68 |     v.data[v.n].occupy(x)
+$ROOT/std/prelude/vec.olang:78:24: note: in the standard library's code, here
+   78 |     v.data[v.n].occupy(x)
       |                        ^
 o25gheldkeepsdirect.olang:11:8: note: the functions given here followed into it (T22c)
    11 |     fs.Push(keepFirst)
@@ -4642,8 +4642,8 @@ o25gheldnested.olang:12:8: error[T22b]: 'moveIn' keeps 'n' in 'vs'
    12 |     fs.Push(moveIn)
       |        ^~~~
 o25gheldnested.olang:12:8: note: the function type of this store says nothing of that
-$ROOT/std/prelude/vec.olang:68:24: note: in the standard library's code, here
-   68 |     v.data[v.n].occupy(x)
+$ROOT/std/prelude/vec.olang:78:24: note: in the standard library's code, here
+   78 |     v.data[v.n].occupy(x)
       |                        ^
 o25gheldnested.olang:12:8: note: the functions given here followed into it (T22c)
    12 |     fs.Push(moveIn)
@@ -4658,8 +4658,8 @@ o25gheldthrough.olang:13:8: error[T22b]: 'link' keeps 'other' in 'bs'
    13 |     fs.Push(link)
       |        ^~~~
 o25gheldthrough.olang:13:8: note: the function type of this store says nothing of that
-$ROOT/std/prelude/vec.olang:68:24: note: in the standard library's code, here
-   68 |     v.data[v.n].occupy(x)
+$ROOT/std/prelude/vec.olang:78:24: note: in the standard library's code, here
+   78 |     v.data[v.n].occupy(x)
       |                        ^
 o25gheldthrough.olang:13:8: note: the functions given here followed into it (T22c)
    13 |     fs.Push(link)
@@ -5516,8 +5516,8 @@ rv3roat.olang:5:7: error[E31b]: this call writes a copy of x[i]
     5 |     ls[0].Push(9)
       |       ^
 rv3roat.olang:5:7: note: x[i] gives a copy, and the call can reach the collection another way
-$ROOT/std/prelude/vec.olang:67:5: note: the callee is no view of the element because of this statement
-   67 |     if v.n == v.data.Len(): v.room(v.n + 1)
+$ROOT/std/prelude/vec.olang:77:5: note: the callee is no view of the element because of this statement
+   77 |     if v.n == v.data.Len(): v.room(v.n + 1)
       |     ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 rv3roat.olang:5:7: help: call it in place, 'x.RefMut(i)' (a Vec), or copy out and back: 't := x[i]', the call on 't', 'x[i] = t'; or hold the elements by reference
 compilation failed with 1 error
@@ -6698,8 +6698,8 @@ t13bvecat.olang:7:16: error[T13b, G18]: Get needs a copy, and File is unique
     7 |     f := try v.Get(0) catch VecError { return }
       |                ^~~
 t13bvecat.olang:7:16: note: its values are never copied
-$ROOT/std/prelude/vec.olang:124:12: note: Get needs a copy here
-  124 |     return v.data[i]
+$ROOT/std/prelude/vec.olang:134:12: note: Get needs a copy here
+  134 |     return v.data[i]
       |            ^~~~~~~~~
 t13bvecat.olang:7:16: help: call Get with a reference ('File&') or with a type that copies
 compilation failed with 1 error
@@ -7274,8 +7274,8 @@ t22apushed.olang:12:8: error[T22b]: 'link' keeps 'b' in 'a'
    12 |     fs.Push(g)
       |        ^~~~
 t22apushed.olang:12:8: note: the function type of this store says nothing of that
-$ROOT/std/prelude/vec.olang:68:24: note: in the standard library's code, here
-   68 |     v.data[v.n].occupy(x)
+$ROOT/std/prelude/vec.olang:78:24: note: in the standard library's code, here
+   78 |     v.data[v.n].occupy(x)
       |                        ^
 t22apushed.olang:12:8: note: the functions given here followed into it (T22c)
    12 |     fs.Push(g)
@@ -7407,8 +7407,8 @@ t22dstored.olang:9:9: error[T22b]: this lambda keeps 'x' in what it captured
     9 |     all.Push(h)
       |         ^~~~
 t22dstored.olang:9:9: note: the function type of this store says nothing of that
-$ROOT/std/prelude/vec.olang:68:24: note: in the standard library's code, here
-   68 |     v.data[v.n].occupy(x)
+$ROOT/std/prelude/vec.olang:78:24: note: in the standard library's code, here
+   78 |     v.data[v.n].occupy(x)
       |                        ^
 t22dstored.olang:9:9: note: the functions given here followed into it (T22c)
     9 |     all.Push(h)
