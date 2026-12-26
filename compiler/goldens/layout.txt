@@ -3808,7 +3808,7 @@ std/os:FileKind	4 4	i32	-	-
 std/os:Error	4 4	i32	-	-
 std/os:Output	40 8	%"std/os:Output"	{ i32, { i64, ptr }, { i64, ptr } }	fields 0,8,24
 std/os:Output&	8 8	ptr	-	-
-std/os:Process	24 8	%"std/os:Process"	{ i32, i32, i32, i1, i1, i64 }	fields 0,4,8,12,13,16
+std/os:Process	24 8	%"std/os:Process"	{ i32, i32, i32, i1, i1, i1, i64 }	fields 0,4,8,12,13,14,16
 std/os:Process&	8 8	ptr	-	-
 == std/json.olang
 Array<mut std/json:Json&>	16 8	{ i64, ptr }	-	-

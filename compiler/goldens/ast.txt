@@ -2753,7 +2753,7 @@ d9427be296b440ea 9adcc3160004d338 compiler/tools/consistency.olang
 f8f003fca3efebb2 5a2cb9d13c05b79e compiler/tools/diaggold_capture.olang
 f7120d51fcb91c74 ccbd230905b38421 compiler/tools/drvdiff.olang
 5ae1355bcb93f45f 7b830129dfbd774e compiler/tools/dump.olang
-350951175d2d7345 37ded365b8cfbe92 compiler/tools/evaldiff.olang
+24c407bf3c5f467d 8a6a0d08ab53d3d8 compiler/tools/evaldiff.olang
 f346cce1f71db7d9 5e240514a1a7010b compiler/tools/fmt.olang
 2bf531e33ecf0b04 dad4eabeef84a98f compiler/tools/layoutdiff.olang
 e5d9bb146e4b1569 35d25c91432c2269 compiler/tools/layoutgold.olang

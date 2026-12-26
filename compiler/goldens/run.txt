@@ -692,6 +692,7 @@
 | ok - a program started while a lock is held does not keep it
 | ok - Sync and SyncDir answer for a file and a folder, and say what is wrong
 | ok - FreeSpace is the disk's, for a file and a folder alike
+| ok - a program in a group of its own takes what it started with it
 === test tests/packed.olang
 | status 0
 | ok - Header: fields read and written by their bits alone, computed while compiling as at run time
@@ -2415,6 +2416,7 @@
 | ok - Vec: a Vec local that is returned, its text read back after the arena churns
 | ok - Vec: removals empty what they no longer use and shifts move, evaluated while compiling as at run time
 | ok - Vec: an empty one equals its copy and hashes alike - while compiling and at run time
+| ok - a Vec's first buffer is no larger than asked for, nor than 128 bytes of wide elements
 | ok - Vec: filled by tasks, one each, read after the join
 | ok - Vec: its view cut into Chunks, each piece written by a task of its own
 === run 2digitname.olang
