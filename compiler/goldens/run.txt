@@ -3535,6 +3535,8 @@
 | -1 7
 === run parkedpool.olang
 | status 0
+=== run poolbound.olang
+| status 0
 === run preludekv.olang
 | status 0
 === run preludeuse.olang
