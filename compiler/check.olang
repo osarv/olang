@@ -27778,7 +27778,7 @@ fn (c mut Checker&) badItem(say Bool, sp source.Span, m diagmsg.Msg&) ? BadItems
 
 # the module a tool that proves promises writes beside a program to check a function of it, by the start of its file's name:
 # it alone may read and set other modules' private fields (M6a), as it makes the values the function is given. Empty in
-# every build: only a program that has this compiler in it can set it
+# every build but one the tool starts (OLANG_PEEK, olang.olang)
 PeekFrom mut String = ""
 
 fn (c mut Checker&) peeks() Bool {
