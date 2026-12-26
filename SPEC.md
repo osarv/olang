@@ -3411,7 +3411,8 @@ copies is not made (D9h): an element read where it stands (`v[i].xs.Len()`), a `
 an ordinary value - a type argument (`List<Vec<T>>`, `Map<K, Vec<V>>`, `Vec<Vec<T>>`), a field, a global - and its
 element type needs no zero value: a new buffer is grown from the old, its room past the count never filled (M19d). `Vec<T>(cap = 0)` is empty, with
 room for `cap` elements before its buffer is replaced, made by its first `Push`; `Push(x)` adds at the end, and when the
-buffer is full first replaces it by one twice as large (8 at first), every element copied into it; `Reserve(n)` makes
+buffer is full first replaces it by one twice as large, every element copied into it (the first is the `cap` or `Reserve` asked for, else
+room for 8, or for as many as 128 bytes hold where an element is wider than 16 bytes, one at least); `Reserve(n)` makes
 room for `n` more the same way; `Len()` and `Cap()` count. It has the operations of `std/list`'s `List` by the same
 names and on the same terms but `RunFrom`, failing with `VecError`'s words (`Empty`, `NotFound`, `OutOfRange`) - `v[i]` and `v[i] = x` (E31,
 unchecked), `Get` (checked), `First`, `Last`, `Pop`, `Insert`, `TakeAt`, `RemoveAt`, `SwapTake`, `SwapRemove`,
@@ -7418,7 +7419,7 @@ foreign type reached through an array).
 **O8b (reuse and return).** Storage a closing scope reclaims is kept for later allocations on the same thread, and an
 allocation reuses kept storage of a suitable size whatever order it was reclaimed in - so a computation repeated, a
 loop's body or a function called again, settles at the memory one repetition needs rather than growing with the number
-of repetitions. What a thread keeps is bounded by an eighth of the machine's physical memory; storage reclaimed beyond
+of repetitions. What a thread keeps is bounded by 256MB, or an eighth of the machine's physical memory where that is less; storage reclaimed beyond
 the bound is returned to the operating system, what has gone longest unused first. Storage of a region (O8d) released on a thread other than the one that made it - a joined task's result
 the spawner lets go of past the join (P2) - goes back to the thread that made it, which reuses it before any storage
 every thread shares: a loop of joins keeping its tasks' results settles as one thread's loop would, rather than the

@@ -446,3 +446,43 @@ EmptyEqual I64 = emptyEqual(4)                          # K2: the evaluator agre
 test "Vec: an empty one equals its copy and hashes alike - while compiling and at run time" {
     assert emptyEqual(Run) == 3 and EmptyEqual == 3
 }
+
+type wide struct() {
+    A I64 = 1
+    B I64 = 2
+    C I64 = 3
+    D I64 = 4
+    E I64 = 5
+}
+
+type huge struct() {
+    W wide = wide()
+    X wide = wide()
+    Y wide = wide()
+    Z wide = wide()
+}
+
+# M19a: the first buffer has the room asked for, else 128 bytes' worth of wide elements - room for eight of them was most
+# of what millions of short lists held
+test "a Vec's first buffer is no larger than asked for, nor than 128 bytes of wide elements" {
+    asked := Vec<I64>(2)
+    asked.Push(1)
+    assert asked.Cap() == 2
+    few := Vec<I64>()
+    few.Reserve(3)
+    few.Push(1)
+    assert few.Cap() == 3
+    small := Vec<I64>()
+    small.Push(1)
+    assert small.Cap() == 8
+    w := Vec<wide>()
+    w.Push(wide())
+    assert w.Cap() == 3
+    for _ in range 3: w.Push(wide())
+    assert w.Cap() == 6 and w.Len() == 4 and w[3].E == 5
+    h := Vec<huge>()
+    h.Push(huge())
+    assert h.Cap() == 1
+    h.Push(huge())
+    assert h.Cap() == 2 and h.Len() == 2 and h[1].Z.E == 5
+}

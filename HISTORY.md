@@ -45369,3 +45369,17 @@ given back twice.
 - Measured on that build, `-quick` and cold: 7.3 GB at most for the whole build with clang, 7.2 GB in olang.
 - The compiler built by the compiler before and after is byte for byte the same.
 - Test: checks' `frontmem`.
+
+## 2026-12-26: what a program keeps that it no longer uses (O8b, M19a)
+
+Eldprov's analyzer reads a program, lets it go and starts its checker, and still held 1.4 GB then; its peak was half
+room nobody had written to.
+
+- **The pool's bound.** A thread kept up to an eighth of the machine's memory of what its scopes let go of: 2 GB on a
+  16 GB machine, held by a program that sits beside its own child processes. It keeps 256MB now, an eighth where that
+  is less. A loop that needs more than that at once asks the system for the rest every time round.
+- **A Vec's first buffer.** The first push made room for eight elements whatever their size, and `Vec<T>(2)` or
+  `Reserve(3)` got eight too. It is now the room asked for; where none was, eight, or as many as 128 bytes hold of
+  elements wider than 16 bytes. Millions of short lists of 40-byte elements were mostly empty room.
+- `compiler/mir.olang` had a list of its own for the statements of a block for this very reason. It is a Vec again.
+- Tests: std/prelude/tests/vec.olang (first buffers), checks' case `poolbound` (700MB let go, under 300MB resident).

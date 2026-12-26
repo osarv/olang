@@ -1,0 +1,28 @@
+# check: run
+# O8b: what the pool keeps for reuse is bounded by 256MB, whatever the machine has: a phase that held 700MB leaves no
+# more than that behind once its scope has closed (an eighth of the machine, 2GB of a 16GB one, before)
+import "std/os"
+
+# what this process holds resident now, in kB
+fn residentKb() I64 {
+    status :~ try os.ReadFile("/proc/self/status") catch default ""
+    at := try status.Find("VmRSS:") catch default -1
+    if at < 0: return -1
+    line :~ status[at + 6:]
+    end := try line.FindByte('\n') catch default line.Len()
+    return try line[:end].Trim().Split(" ")[0].ParseInt() catch default -1
+}
+
+# n calls inside each other, each with an array of 700KB written in full: what was resident in the innermost
+fn phase(n I64) I64 {
+    a := Array<I64>(87500, n)
+    if n == 0: return residentKb() + a[87499]
+    return phase(n - 1) + a[87499] - n
+}
+
+fn main() {
+    during := phase(1000)
+    after := residentKb()
+    assert during > 680000
+    assert after > 0 and after < 300000
+}
