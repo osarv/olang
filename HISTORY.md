@@ -45390,3 +45390,8 @@ room nobody had written to.
   With `group = true` it leads a process group (posix_spawn SETPGROUP, `__olang_spawn_group`), Kill ends the group,
   and Wait ends whatever the leader left in it. Windows has no such form there and behaves as before.
   Test: tests/osdisk.olang "a program in a group of its own takes what it started with it".
+- Eldprov has this compiler in it and writes a module beside a program (`votum_check_...`) that calls one function of it on
+  every value it can be given. Where a record of another module has a private field, that module could not make the
+  value (M6a), so the promise went unanswered. `typecheck.PeekFrom` (set by the tool, or by
+  OLANG_PEEK in a build the tool starts) names the start of such a module's file name; that module alone may read and set private fields. The language is unchanged.
+  Test: compiler/check.olang "PeekFrom: ...".
