@@ -1,6 +1,7 @@
 # What a program that must not lose data asks of the system (std/os): a file locked, written through to the disk, and the
 # space left. Here and not in std/os, whose tests need POSIX: these run on Windows too
 import "std/os"
+import "std/time"
 
 test "a lock is one File's until it is let go of, in this program and in others" {
     try os.MkDirAll("build/os_disk")
@@ -72,4 +73,26 @@ test "FreeSpace is the disk's, for a file and a folder alike" {
     missing := false
     try os.FreeSpace("build/os_disk/nowhere") catch os.Error.NotFound { missing = true } catch { }
     assert missing
+}
+
+test "a program in a group of its own takes what it started with it" {
+    if TargetOs == "windows": return
+    p := try os.Process.Start("sh", "-c", "sleep 30 & echo $!; wait", group = true)
+    time.Sleep(time.Duration.Seconds(1) / 4)
+    p.Kill()
+    out := try p.Wait()
+    child := try String(out.Stdout).Trim().ParseInt()
+    time.Sleep(time.Duration.Seconds(1) / 4)
+    assert not alive(child), "the child of a killed group lives on"
+    done := try os.Process.Start("sh", "-c", "sleep 30 >/dev/null 2>&1 & echo $!", group = true)
+    left := try String((try done.Wait()).Stdout).Trim().ParseInt()
+    time.Sleep(time.Duration.Seconds(1) / 4)
+    assert not alive(left), "what an ended group's leader left lives on"
+}
+
+# whether process pid runs: it has a /proc status that is not a zombie's
+fn alive(pid I64) Bool {
+    if TargetOs != "linux": return false
+    s := try os.ReadFile("/proc/" + $pid + "/status") catch { return false }
+    return not s.Contains("State:\tZ")
 }

@@ -45369,3 +45369,10 @@ given back twice.
 - Measured on that build, `-quick` and cold: 7.3 GB at most for the whole build with clang, 7.2 GB in olang.
 - The compiler built by the compiler before and after is byte for byte the same.
 - Test: checks' `frontmem`.
+
+## os.Process.Start(group = true) (26 Dec 2026)
+
+- A program that starts programs of its own (yt-dlp starts Deno) could not be ended whole: Kill ended one process.
+  With `group = true` it leads a process group (posix_spawn SETPGROUP, `__olang_spawn_group`), Kill ends the group,
+  and Wait ends whatever the leader left in it. Windows has no such form there and behaves as before.
+  Test: tests/osdisk.olang "a program in a group of its own takes what it started with it".
