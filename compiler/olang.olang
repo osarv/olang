@@ -732,8 +732,27 @@ fn mirInto(fe mut Passes&, c mut build.Config&, root String&, given mut diag.Dia
     lw.AssertsTrue = asserts
     lw.Checked = c.Checked
     lw.Plans = sc.Plans
-    soles := mirtext.Early(k, sc, lw, l.Root) if c.Early else Vec<Bool>()
-    try mirtext.Write(k, lw, library, soles, c, c.MirDir, d)
+    # early freeing decided for the program at its root and handed to lowering, as a build does it (O8d)
+    fr mut free.Free& = free.Free(k.P, k.Bodies, sc)
+    if c.Early {
+        fr.Keeps = fn(b I64, i I64): return lw.Preserves(b, i)
+        fr.Hands = fn(b I64, i I64): return lw.HandsOnly(b, i)
+        fr.Decide(sc.Plans, l.Root)
+        lw.Plans = fr.Plans
+        for t in range fr.Sc.TwinCount() {
+            lw.TwinPlans.Push(fr.Sc.TwinPlan(t))
+            lw.TwinOwn.Push(fr.Sc.TwinOwn(t))
+            lw.TwinBodies.Push(fr.Sc.TwinBody(t))
+            lw.TwinStable.Push(fr.Sc.TwinStable(t))
+        }
+        lw.DecideDerived()
+        lw.DecideBuilds(fr.Spawned())
+        lw.DecideExclusive()
+        lw.DecideGen()
+        lw.DecideWrites()
+        lw.Free ~ fr
+    }
+    try mirtext.Write(k, lw, library, fr.Sole if c.Early else Vec<Bool>(), c, c.MirDir, d)
     try os.WriteFile(sums, sourcesOf(l))
 }
 

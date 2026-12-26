@@ -133,7 +133,7 @@ SOk I64 = 0
 SFresh I64 = 1
 SMove I64 = 2
 SFail I64 = 3
-SCopy I64 = 4   # existing text an owner local is given by an assignment, copied by lowering for it (copyStores)
+SCopy I64 = 4   # existing text an owner local or a global is given by an assignment, copied by lowering for it (copyStores)
 
 # a let-go of a place: a place given another value (direct), a vacate statement, a moved value dropped, or a call that
 # may do one of those
@@ -2402,7 +2402,7 @@ type walker struct(F mut Free&, Id I64, Final Bool) {
     # place - made right there for the one owner or array leaf it holds (copyInto). check.storeOver holds it in a Held
     # local first (by local, the copy); the copy whose site is exempt from untracked, the held local read as the store's
     heldCopy Map<I64, typed.Expr&>
-    assigning Bool = false     # the store being judged is an assignment's to an owner local (made's SCopy)
+    assigning Bool = false     # the store being judged is an assignment's to an owner local or a global (made's SCopy)
     # ... and check.writeBack's new value held before the store (x[i].n = $"..."), built where its use puts it - the
     # store's new storage
     heldNew Map<I64, typed.Expr&>
@@ -3368,7 +3368,9 @@ fn (w mut walker&) assignTo(sp source.Span, p typed.Lvalue&, x typed.Expr&) {
         }
         case typed.Lvalue.Global(_, _, _, _) {
             if k >= 0 {
+                w.assigning = true
                 w.store(k, x, o, sp, w.text(p.Span()))
+                w.assigning = false
                 w.storeWithin = -1
                 w.storeInside = -1
                 w.go(k, LAssign, p.Span(), source.Span(0, 0), -1)
@@ -6625,6 +6627,14 @@ fn (f mut Free&) isCase(b I64) Bool {
 # parameter's value a summary's store, and - in the final walk - whether it was made for the place
 fn (w mut walker&) storeAs(k I64, x typed.Expr&, o Vec<I64>&, sp source.Span, where String&, multi Bool, contained Bool = false) {
     f :~ w.F
+    # (a by-value text parameter assigned to a global or a local, `Line = t`: lowering copies it at the store, so what
+    # the caller built for the argument is never the place's value - the store's own copy is judged here, made. Judged at
+    # the callers, the copy was made where nothing keeps its region, and the place's next let-go released what no region
+    # held: a crash)
+    if w.copiedParam(k, x) {
+        if w.Final: w.made(k, x, sp, multi)
+        return
+    }
     # (round 5: a view of an array a generational instance holds in place, stored - kept where no site sees it)
     # (a parameter's value is judged where it is passed - the callers' stores; a constructor's field its own place's)
     if w.Final and f.bufOn and w.quiet == 0 and w.paramOf(x) < 0 {
@@ -6895,17 +6905,23 @@ fn (w mut walker&) made(k I64, x typed.Expr&, sp source.Span, multi Bool) {
     }
 }
 
-# O8f (2.4, a text local given existing text each turn): whether owner local place k, of immut text (an array of plain
+# O8f (2.4, a text local given existing text each turn): whether owner local or global place k, of immut text (an array of plain
 # elements), given existing storage x by an assignment - a place read, a slice, a view call's value (D9h) - takes a
 # copy lowering makes for it alone (lower.copyStore: built in a region of its own where k is decided sole, settled by
 # the value, released by the next let-go): a store made for the place (SCopy). A call handing back storage it was given
 # builds its result where the place's storage is, no copy of it: kept, and said
 fn (f mut Free&) copyStore(k I64, x typed.Expr&) Bool {
-    if not f.isOwnLocal(k) or not f.arr[k] or f.owner[k] or not f.P.Immut(f.valTy[k]): return false
+    if not f.isNamed(k) or not f.arr[k] or f.owner[k] or not f.P.Immut(f.valTy[k]): return false
     t :~ f.T()
     r := t.Repr(f.valTy[k])
     if t.KindOf(r) != types.Kind.Array or t.HoldsRefs(t.Elem(r)) or t.OwnsParts(t.Elem(r)) or t.IsRef(x.Type()): return false
     return copiedRead(x) or f.viewCallSite(x) >= 0
+}
+
+# whether x, a parameter's value read whole, is text the assignment to named place k copies: what the copy is of stays the
+# argument's, the place holding none of it
+fn (w mut walker&) copiedParam(k I64, x typed.Expr&) Bool {
+    return w.assigning and w.paramOf(x) >= 0 and copiedRead(x) and w.F.copyStore(k, x)
 }
 
 # whether x is a place read or a slice, through conversions away
@@ -11445,7 +11461,7 @@ fn (f mut Free&) reported(k I64) Bool {
         if st.PlaceId == k and (st.Site >= 0 or st.Kind == SFresh or st.Kind == SMove or st.X is not null and f.widened(st.X) is not null): owns = true
         # (2.4: an owner local's value it is given - a copy lowering makes for it, or a value not made for it, which
         # lowering copies or builds where the local's storage is - is storage there all the same)
-        if st.PlaceId == k and f.isOwnLocal(k) and (st.Kind == SCopy or st.Kind == SFail): owns = true
+        if st.PlaceId == k and (f.isOwnLocal(k) and st.Kind == SFail or f.isNamed(k) and st.Kind == SCopy): owns = true
     }
     # (a constructor's copy made for it, or a copy made at a store into a struct held in place, gives it storage of its
     # own all the same, where no site names it: what it keeps for is reported - viewCtor, copyLeaves)
