@@ -26,20 +26,13 @@ drift out of sync with the actual code.
 
 ## Claude's memory
 
-What Claude has learned working with the user, in four files in `.claude/memory/`, imported here so every session
-starts with them: `rules.md` (their standing rules and corrections), `direction.md` (their direction for the language,
-how they write, their time zone), `plan.md` (the work order and recorded future work), `decisions.md` (the ledger of
-questions put to them and the decisions made for their review).
-`MEMORY.md` is the index; `archive/` holds historical notes, which are not imported. Keep them current in the same
-commit as the work, as with this file: a new standing rule or correction from the user goes into `rules.md` under its
-topic (with their words) and, if it adds a file's worth of something new, a line in the index; and every question put to
-the user goes into the ledger (`decisions.md`) when it is asked.
+Only `core.md` is loaded into every session: the rules that apply to any olang work. The rest of `.claude/memory/`
+is read when the work needs it (`MEMORY.md` is the index): `rules.md` (the full standing rules and corrections),
+`direction.md` (direction for the language), `plan.md` (work order and future work), `decisions.md` (questions put to
+the user). Keep them current in the same commit as the work: a new standing rule goes into `rules.md`, and into
+`core.md` only if every session needs it; every question put to the user goes into `decisions.md`.
 
-@.claude/memory/MEMORY.md
-@.claude/memory/rules.md
-@.claude/memory/direction.md
-@.claude/memory/plan.md
-@.claude/memory/decisions.md
+@.claude/memory/core.md
 
 ## The four files
 

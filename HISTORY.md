@@ -45383,3 +45383,10 @@ room nobody had written to.
   elements wider than 16 bytes. Millions of short lists of 40-byte elements were mostly empty room.
 - `compiler/mir.olang` had a list of its own for the statements of a block for this very reason. It is a Vec again.
 - Tests: std/prelude/tests/vec.olang (first buffers), checks' case `poolbound` (700MB let go, under 300MB resident).
+
+## os.Process.Start(group = true) (26 Dec 2026)
+
+- A program that starts programs of its own (yt-dlp starts Deno) could not be ended whole: Kill ended one process.
+  With `group = true` it leads a process group (posix_spawn SETPGROUP, `__olang_spawn_group`), Kill ends the group,
+  and Wait ends whatever the leader left in it. Windows has no such form there and behaves as before.
+  Test: tests/osdisk.olang "a program in a group of its own takes what it started with it".
