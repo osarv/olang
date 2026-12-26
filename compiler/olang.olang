@@ -705,12 +705,54 @@ fn writeMir(fe mut Passes&, c mut build.Config&, root String&, d mut diag.Diagno
     return 0
 }
 
-fn mirInto(fe mut Passes&, c mut build.Config&, root String&, d mut diag.Diagnostics&) ? build.Failed, os.Error {
+fn mirInto(fe mut Passes&, c mut build.Config&, root String&, given mut diag.Diagnostics&) ? build.Failed, os.Error {
+    # (diagnostics of its own, as Passes.Analyze's: the passes made here are this frame's. A Lowerer living in the
+    # caller's scope has no place of its own for each function it lowers, and every Lowerer of the compiler then keeps
+    # them all - gigabytes in a build of a large program; checks' frontmem holds it)
+    d mut diag.Diagnostics& = diag.Diagnostics(given.Color)
+    d.SetFrom(given)
+    defer: given.SetFrom(d)
     l mut load.Loader& = try fe.load(root, c, d)
     try os.MkDirAll(c.MirDir)
     sums := $c.MirDir + "/sources.txt"
     if os.Exists(sums): try os.Remove(sums)
-    try mirtext.Write(l, c, c.MirDir, d)
+    k mut typecheck.Checker& = interp.Analyze(l, false)
+    library := k.P.FnNamed(l.Root, l.Names.Intern("main")) < 0
+    if not library: k.CheckMain()
+    asserts mut Map<pair.Pair<I64, I64>, Bool>& = Map<pair.Pair<I64, I64>, Bool>()
+    if d.Errors() == 0: interp.DecideValues(k)
+    interp.DecideAsserts(k, asserts)
+    if d.Errors() > 0: error build.Failed.Reported
+    for g in k.Gaps { build.Unbuildable($d.Locate(g.File, I64(g.Sp.Start)) + ": it does not check " + $g.What + " yet") }
+    if k.Gaps.Len() > 0: error build.Failed.Unbuilt
+    sc mut scope.Scoper& = scope.Scoper(k.P, k.Bodies)
+    sc.Run()
+    if d.Errors() > 0: error build.Failed.Reported
+    lw mut lower.Lowerer& = lower.Lowerer(k.P, k.Bodies)
+    lw.AssertsTrue = asserts
+    lw.Checked = c.Checked
+    lw.Plans = sc.Plans
+    # early freeing decided for the program at its root and handed to lowering, as a build does it (O8d)
+    fr mut free.Free& = free.Free(k.P, k.Bodies, sc)
+    if c.Early {
+        fr.Keeps = fn(b I64, i I64): return lw.Preserves(b, i)
+        fr.Hands = fn(b I64, i I64): return lw.HandsOnly(b, i)
+        fr.Decide(sc.Plans, l.Root)
+        lw.Plans = fr.Plans
+        for t in range fr.Sc.TwinCount() {
+            lw.TwinPlans.Push(fr.Sc.TwinPlan(t))
+            lw.TwinOwn.Push(fr.Sc.TwinOwn(t))
+            lw.TwinBodies.Push(fr.Sc.TwinBody(t))
+            lw.TwinStable.Push(fr.Sc.TwinStable(t))
+        }
+        lw.DecideDerived()
+        lw.DecideBuilds(fr.Spawned())
+        lw.DecideExclusive()
+        lw.DecideGen()
+        lw.DecideWrites()
+        lw.Free ~ fr
+    }
+    try mirtext.Write(k, lw, library, fr.Sole if c.Early else Vec<Bool>(), c, c.MirDir, d)
     try os.WriteFile(sums, sourcesOf(l))
 }
 

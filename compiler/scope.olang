@@ -243,7 +243,7 @@ type summary struct() {
 # constructor fields it read (fieldMark, its own constructors' fields), and the summaries of the callees and
 # constructors it read (calls, a field's construction bindings) as they were
 type compRun struct() {
-    Plans Vec<typed.Plan>
+    Plans Vec<mut typed.Plan&>
     Sums Vec<mut summary&>
     Judged Vec<Bool>
     Diags diag.Taken
@@ -337,7 +337,10 @@ BndLimit I64 = 10   # T22c: an argument a limit kept from being followed into it
 type Scoper struct(P mut generic.Program&, Bodies Vec<mut typed.Body&>) {
     P
     Bodies
-    Plans Vec<typed.Plan>
+    # by body, shared with what holds it (compRun, twinTab, free.Free, lower.Lowerer): a program's plans are a large
+    # part of what its build holds, so no pass copies them. unplanned stands for a body not judged yet (judgeAll)
+    Plans Vec<mut typed.Plan&>
+    unplanned mut typed.Plan& = typed.Plan(0, 0, 0)
     Gaps Vec<Gap>
     InstNote fn?&(inst I64) String = null # the checker's note for an instance's context ("instantiated here, with T = ...")
     Spell fn?&(t types.TypeId) String = null # a type as source writes it, for a message (the checker's)
@@ -382,7 +385,7 @@ type Scoper struct(P mut generic.Program&, Bodies Vec<mut typed.Body&>) {
     tailBlocks Map<I64, Array<typed.BlockId>>  # S21: by body, the blocks its becomes stand in
     tailPlaced Map<pair.Pair<I64, I64>, Placement> # S21: by (body, its start), -memory's row (B18) for what a become
                                                    # hands on built in the tail scope that no lift says
-    plan typed.Plan = typed.Plan(0, 0, 0)
+    plan mut typed.Plan& = typed.Plan(0, 0, 0)
     terms Vec<Term>           # by local: where its referent lives (a reference) or its references (a value holding them)
     stors Vec<Term>           # by local: where its own storage is
     copied Map<I64, Bool>      # the by-value run-time array parameters the body has its own copy of, in the frame (D9b)
@@ -679,8 +682,8 @@ type Scoper struct(P mut generic.Program&, Bodies Vec<mut typed.Body&>) {
     lamOf Map<I64, Array<typed.Capture&>>
     compSize Vec<I64>
     twinAsked Bool = false
-    twinsUsed Vec<I64>                     # T22c: the twins the judging under way reached (compRun.Twins) ...
-    capAdded Vec<pair.Pair<I64, I64>>      # ... and the captures their judgings found followed (compRun.CapAdded)
+    twinsUsed mut Vec<I64>& = Vec<I64>()                     # T22c: the twins the judging under way reached (compRun.Twins) ...
+    capAdded mut Vec<pair.Pair<I64, I64>>& = Vec<pair.Pair<I64, I64>>()      # ... and the captures their judgings found followed (compRun.CapAdded)
     twinAt Gap = Gap(-1, source.Span(0, 0), "")  # the call the twin being judged was asked for at
     capSeeds Map<pair.Pair<I64, I64>, fnRecs>       # by (lambda, capture local): the records followed into its body
     capSeen Map<pair.Pair<I64, I64>, Bool>
@@ -693,7 +696,7 @@ type Scoper struct(P mut generic.Program&, Bodies Vec<mut typed.Body&>) {
     Redone I64 = 0                         # how many lone bodies judgeOnce judged again, for OLANG_SCOPESTATS
     Reused I64 = 0                         # how many components the rounds took again, for OLANG_SCOPESTATS
     runs Vec<Vec<mut compRun&>>
-    markReads Map<pair.Pair<I64, I64>, typed.Mark>
+    markReads mut Map<pair.Pair<I64, I64>, typed.Mark>& = Map<pair.Pair<I64, I64>, typed.Mark>()
     sumReads Map<I64, Bool>
     wantsDecl Vec<I64>
     wantsField Vec<pair.Pair<I64, I64>>
@@ -728,8 +731,8 @@ type Scoper struct(P mut generic.Program&, Bodies Vec<mut typed.Body&>) {
     FileKeys Map<I64, String&>             # by file: its module's B3i key (keyed modules only)
     diskRec Bool = false
     logReads Bool = false
-    readLog Vec<I64>
-    absentLog Vec<String&>                 # ... and the types it asked for the constructor or destructor of, where none is
+    readLog mut Vec<I64>& = Vec<I64>()
+    absentLog mut Vec<String&>& = Vec<String&>()                 # ... and the types it asked for the constructor or destructor of, where none is
     instReads Map<types.TypeId, Array<I64>>         # what instTypeAt's finding for a type read, given again on a hit
     instAbsent Map<types.TypeId, Array<String&>>
     ctorCanons Map<String, Bool>           # the canonical texts of the types with a constructor (absentNow)
@@ -841,8 +844,8 @@ fn (s mut Scoper&) judgeAll(report Bool) {
         s.freshDefs.Clear()
         s.runs.Clear()
     }
-    for i in range s.Bodies.Len() {
-        s.Plans.Push(typed.Plan.New(s.Bodies[i]))
+    for _ in range s.Bodies.Len() {
+        s.Plans.Push(s.unplanned)
         s.sums.Push(summary())
         s.judged.Push(false)
     }
@@ -882,6 +885,11 @@ fn (s mut Scoper&) judgeAll(report Bool) {
         for w in s.wantsField {
             if w.Second != -2 and s.giveBackDecl(w.First): s.gaveBack = true
         }
+    }
+    # a body no judging planned: a plan of its size, placing nothing
+    if not report: return
+    for b in range s.Bodies.Len() {
+        if s.Plans[b] is s.unplanned: s.Plans[b] = typed.Plan.New(s.Bodies[b])
     }
 }
 
@@ -1752,7 +1760,7 @@ type twinTab struct() {
     Seeds Vec<Map<I64, fnRecs>>
     ISeeds Vec<Map<I64, instTree>>   # T22d: the instances followed, by parameter local
     Sums Vec<mut summary&>
-    Plans Vec<typed.Plan>
+    Plans Vec<mut typed.Plan&>
     Planned Vec<Bool>
     Own Vec<Bool>
     Gen Vec<I64>
@@ -2094,16 +2102,12 @@ fn (s mut Scoper&) judgeTwin(t I64, sp source.Span) {
         tw.Planned[t] = true
     }
     # (what the twin's judging found of lambdas' captures holds for every judging)
-    s.capAdded = sub.capAdded
     for key in sub.capFollowed.Keys() {
         if not s.capFollowed.Has(key): s.capAdded.Push(key)
         s.capFollowed.Put(key, true)
     }
-    # (what it read and the twins it reached are the asking judging's, for its record - B3i)
-    s.readLog = sub.readLog
-    s.absentLog = sub.absentLog
-    s.markReads = sub.markReads
-    s.twinsUsed = sub.twinsUsed
+    # (what it read, the captures it found followed and the twins it reached are the asking judging's too, for its
+    # record - B3i: readLog, absentLog, markReads, capAdded and twinsUsed are shared with the copy)
     s.globalDep = s.globalDep or sub.globalDep
 }
 
@@ -2213,7 +2217,7 @@ fn (s mut Scoper&) twinsOwn() {
     for t in range tw.Body.Len() {
         b := tw.Body[t]
         if not tw.Planned[t] or b >= s.Plans.Len(): continue
-        pl := tw.Plans[t]
+        pl :~ tw.Plans[t]
         self Vec<I64>
         for i in range pl.TwinAt.Len() {
             if pl.TwinAt[i] == t {
@@ -2240,7 +2244,7 @@ fn (s Scoper&) TwinStats() String {
 
 fn (s Scoper&) TwinBody(t I64) I64 { return s.Twins.Body[t] }
 
-fn (s Scoper&) TwinPlan(t I64) typed.Plan { return s.Twins.Plans[t] }
+fn (s mut Scoper&) TwinPlan(t I64) mut typed.Plan& { return s.Twins.Plans[t] }
 
 fn (s Scoper&) TwinOwn(t I64) Bool { return s.Twins.Own[t] }
 
@@ -3598,7 +3602,7 @@ fn (s mut Scoper&) judge(b I64, report Bool) {
     s.walkSrc.Clear()
     s.lastGenArg = Term.None
     s.report = report
-    s.plan = typed.Plan.New(body)
+    s.plan ~ typed.Plan.New(body)
     s.derivedOk = s.takesDerived(b)
     s.buildsVar.Clear()
     s.realVar.Clear()

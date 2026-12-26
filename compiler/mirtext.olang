@@ -14,16 +14,12 @@ import "typed"
 import "types"
 import "source"
 import "lower"
-import "scope"
-import "free"
 import "interp"
 import "eval"
-import "load"
 import "build"
 import "diag"
 import typecheck "check"
 import "std/os"
-import "std/pair"
 
 # the text's version: another one is another format
 Version I64 = 1
@@ -37,25 +33,11 @@ type writer struct(C mut typecheck.Checker&, Lw mut lower.Lowerer&) {
     values Vec<mir.FnKey>  # the code of the function values made
 }
 
-# the program at root, checked, written to DIR/program.mir
-fn Write(l mut load.Loader&, cfg build.Config&, dir String&, d mut diag.Diagnostics&) ? build.Failed, os.Error {
-    c mut typecheck.Checker& = interp.Analyze(l, false)
-    library := c.P.FnNamed(l.Root, l.Names.Intern("main")) < 0
-    if not library: c.CheckMain()
-    asserts mut Map<pair.Pair<I64, I64>, Bool>& = Map<pair.Pair<I64, I64>, Bool>()
-    if d.Errors() == 0: interp.DecideValues(c)
-    interp.DecideAsserts(c, asserts)
-    if d.Errors() > 0: error build.Failed.Reported
-    for g in c.Gaps: build.Unbuildable($d.Locate(g.File, I64(g.Sp.Start)) + ": it does not check " + $g.What + " yet")
-    if c.Gaps.Len() > 0: error build.Failed.Unbuilt
-    sc mut scope.Scoper& = scope.Scoper(c.P, c.Bodies)
-    sc.Run()
-    if d.Errors() > 0: error build.Failed.Reported
-    lw mut lower.Lowerer& = lower.Lowerer(c.P, c.Bodies)
-    lw.AssertsTrue = asserts
-    lw.Checked = cfg.Checked
-    lw.Plans = sc.Plans
-    soles := early(c, sc, lw, l.Root) if cfg.Early else Vec<Bool>()
+# the program checker c checked and lw lowers, a library where its root has no main, written to DIR/program.mir - soles
+# what each of mir.Rvalue.Sole's places is, by number, where early freeing is written out
+fn Write(c mut typecheck.Checker&, lw mut lower.Lowerer&, library Bool, soles Vec<Bool>&, cfg build.Config&, dir String&
+    d mut diag.Diagnostics&) ? build.Failed, os.Error {
+    l :~ c.P.L
     out os.File& = try os.File.Create($dir + "/program.mir")
     w mut writer& = writer(c, lw)
     w.b.Push("olang-mir " + $Version + "\n")
@@ -83,29 +65,6 @@ fn Write(l mut load.Loader&, cfg build.Config&, dir String&, d mut diag.Diagnost
     w.types()
     w.b.Push("end\n")
     try w.flush(out, 0)
-}
-
-# early freeing decided for the program at root and handed to lowering, as a build does it (O8d): what each of mir.Rvalue.Sole's
-# places is, by number
-fn early(c mut typecheck.Checker&, sc mut scope.Scoper&, lw mut lower.Lowerer&, root I64) Vec<Bool> {
-    fr mut free.Free& = free.Free(c.P, c.Bodies, sc)
-    fr.Keeps = fn(b I64, k I64): return lw.Preserves(b, k)
-    fr.Hands = fn(b I64, k I64): return lw.HandsOnly(b, k)
-    fr.Decide(sc.Plans, root)
-    lw.Plans = fr.Plans
-    for t in range fr.Sc.TwinCount() {
-        lw.TwinPlans.Push(fr.Sc.TwinPlan(t))
-        lw.TwinOwn.Push(fr.Sc.TwinOwn(t))
-        lw.TwinBodies.Push(fr.Sc.TwinBody(t))
-        lw.TwinStable.Push(fr.Sc.TwinStable(t))
-    }
-    lw.DecideDerived()
-    lw.DecideBuilds(fr.Spawned())
-    lw.DecideExclusive()
-    lw.DecideGen()
-    lw.DecideWrites()
-    lw.Free ~ fr
-    return fr.Sole
 }
 
 # the text so far written to the file, where it is longer than n

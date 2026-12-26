@@ -1,0 +1,46 @@
+# a by-value text parameter assigned to a global, or to a local later given another value (O8f): the store's own copy,
+# made for the place in a region of its own - judged at the callers, by what they built for the argument, the place's next
+# let-go released a copy no region held
+N I64 = 200000
+
+Name mut String = ""
+Note mut String = ""
+
+fn look(t String, u String) {
+    if t == Name and u == Note: return
+    Name = String(t)
+    Note = String(u)
+}
+
+fn clear() {
+    Name = ""
+    Note = ""
+}
+
+fn set(t String) { Name = t }
+
+fn held(t String, n I64) I64 {
+    l := "first " + $n
+    if n % 3 > 0 {
+        l = t
+        if l.Len() > 1000: return 0
+        l = "second " + $n
+    }
+    return l.Len()
+}
+
+fn main() {
+    s := 0
+    for i in range N {
+        look("name " + $i, "")
+        s += Name.Len() + Note.Len()
+        clear()
+        set("a longer name " + $i)
+        s += Name.Len()
+        set("")
+        s += held("held " + $i, i)
+        look("name " + $i, "note " + $i)
+        s += Name.Len() + Note.Len()
+    }
+    Print($s + " " + Name + " " + Note + "\n")
+}

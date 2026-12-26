@@ -45346,3 +45346,26 @@ reference in another. The object of its module defined it.
 - **Turned down:** declaring constants without their value under ThinLTO, which would lose what each module's own
   optimization folds with them.
 - Test: checks' `thinlink`; full LTO, `-quick` and programs under 32 MB of IR were never hit.
+
+## 2026-12-26: text parameters assigned to globals; the front end's memory (O8f, B3i, B28)
+
+**The crash.** `fn set(t String) { Name = t }`, called with text built for it, then `Name = ""`: a segfault, or a chunk
+given back twice.
+- The free pass judges a parameter's store at its callers (`parStored`), which is right where the argument's own storage
+  is taken. A by-value text parameter assigned whole to a global or a local is copied by lowering instead (T7b), in the
+  place's storage with no region of its own. The callers' new text made the place sole, and its next let-go read a region
+  word that was never written.
+- **Fix:** such a store is judged where it stands (`walker.copiedParam`), and `free.copyStore`, which gave a text local
+  assigned existing text a copy in a region of its own, covers globals too. So the place still frees at once.
+- Fields and elements were never hit: there the checker makes the copy a value of its own.
+- Tests: checks' freeing `paramcopies` (segfault before), case `o8fparamview` (an argument viewing the global's old text).
+
+**The front end's memory.** Building Eldprov's analyzer took over 13 GB, all in olang itself, none of it in clang.
+- The scope pass copied each body's plan at every judging that kept it. Plans are now shared (`Vec<mut typed.Plan&>`),
+  and so are the logs a twin's judging fills.
+- `build -mir` (B28) made its `Lowerer` in the caller's scope. A Lowerer then had no place of its own for the functions
+  it lowers, and every Lowerer of the compiler kept all of them, in every build. `mirInto` now makes the passes in its own
+  frame, early freeing's (`-free early`) included; giving those to a function of mirtext brought 3.3 GB back.
+- Measured on that build, `-quick` and cold: 7.3 GB at most for the whole build with clang, 7.2 GB in olang.
+- The compiler built by the compiler before and after is byte for byte the same.
+- Test: checks' `frontmem`.

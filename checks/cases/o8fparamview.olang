@@ -1,0 +1,34 @@
+# check: run
+# expect: 1790 u99 note 3 600
+# O8f: a by-value text parameter assigned to a global is copied at the store, so an argument that views the global's
+# own value is read after it: 't' in swap, and in both a text of one global assigned to another
+Name mut String = ""
+Note mut String = ""
+
+fn swap(t String, u String) I64 {
+    Name = u
+    Note = "note " + $u.Len()
+    return t.Len() if t != Name else 0
+}
+
+fn both(t String, u String) {
+    Name = u
+    churn := "churn churn churn " + $u.Len()
+    if churn.Len() < 100: Note = t
+}
+
+fn main() {
+    s := 0
+    n := 0
+    for i in range 100 {
+        Name = "name " + $i + " padded"
+        s += swap(Name, "u" + $i)
+        n += Note.Len()
+        want := "name " + $i + " padded out"
+        Name = "name " + $i + " padded out"
+        both(Name, "v")
+        if Note != want: Print("wrong: " + Note + "\n")
+        s += swap("name", "u" + $i)
+    }
+    Print($s + " " + Name + " " + Note + " " + $n + "\n")
+}
