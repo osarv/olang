@@ -2323,6 +2323,11 @@ fn mirOut(r mut report&) ? Failed {
     try r.expect(sh(dir, "grep -q '^of fn \"app.main\"' out/program.mir && grep -q '^of fn \"std/io' out/program.mir") == 0, "main and std", dir)
     try r.expect(sh(dir, "grep -q '^baked .* - b2a00000000000000$' out/program.mir") == 0, "a global's value", dir)
     try r.expect(sh(dir, "sha256sum -c --quiet out/sources.txt && grep -q '/lib.olang$' out/sources.txt") == 0, "each checksum is the file's", dir)
+    # (-free early written out: as early freeing leaves it, with what is decided of each place)
+    try r.expect(sh(dir, "! grep -q '^early$' out/program.mir && \"$OLANG\" build -mir freed -free early app.olang > out.txt 2>&1") == 0, "build -mir -free early", dir)
+    try r.expect(sh(dir, "grep -qx early freed/program.mir && grep -q '^sole 0 ' freed/program.mir && grep -q 'mir.Rvalue.Region(' freed/program.mir") == 0, "early freeing's regions", dir)
+    try r.expect(sh(dir, "! grep -q 'mir.Rvalue.Region(' out/program.mir") == 0, "none before it", dir)
+    try r.expect(sh(dir, "! grep -qx checked out/program.mir && \"$OLANG\" build -mir tested -checked app.olang > out.txt 2>&1 && grep -qx checked tested/program.mir") == 0, "a checked program says so", dir)
     try r.expect(sh(dir, "printf 'fn Half(x I64) I64 { return y }\\n' > lib.olang; \"$OLANG\" build -mir out app.olang > out.txt 2>&1") == 1
         "a program with an error refused", dir)
     try r.expect(sh(dir, "! sha256sum -c --quiet out/sources.txt > /dev/null 2>&1") == 0, "and no checksums that fit it", dir)

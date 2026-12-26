@@ -45308,6 +45308,10 @@ functions: names, types and what may be null are gone.
 - **Turned down:** `mir.Fn.Dump`'s text, which is for a person: it leaves out types' parts and error lists' numbers.
 - Test: checks' `mirout`.
 
+**2026-12-24, after early freeing too.** Eldprov's memory check judges what a build lets go of early, so its second checker needs
+that program as well: `-mir DIR -free early` hands lowering early freeing's decisions as a build does and writes each
+place's (`sole N yes`). No option of its own: B18b's word for the default, written out, says it. Test: `mirout`.
+
 
 ## 2026-12-23: a call sliced with an end left off ran twice (E16a, E31b, E32)
 
