@@ -45406,3 +45406,11 @@ before and 25 MB after (measured under Wine by walking the committed regions; Wi
   value (M6a), so the promise went unanswered. `typecheck.PeekFrom` (set by the tool, or by
   OLANG_PEEK in a build the tool starts) names the start of such a module's file name; that module alone may read and set private fields. The language is unchanged.
   Test: compiler/check.olang "PeekFrom: ...".
+
+## 2026-12-27: a program started on Windows is named in quotes (std/os, B12f; found by Eldprov)
+
+`CreateProcess` takes the program from the start of the command line. Where the name is not in quotes and there is no such
+program, it tries the text up to each later space in turn: `os.Output.Exec("C:\\t\\tool", "go", "x")` started
+`C:\t\tool go.exe` (seen under Wine). `winCommandLine` quotes the first word always now, so one program is named and a
+missing one is NotFound. Tests: tests/winspawn.olang "a missing program is not found under its name and first argument"
+(run for Windows, fails without the change), std/os.olang "a Windows command line names one program".
