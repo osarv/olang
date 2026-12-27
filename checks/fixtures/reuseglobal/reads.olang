@@ -1,0 +1,2 @@
+import "kept"
+fn main() { Print($kept.Grown() + " " + $kept.Name() + "\n") }
