@@ -2685,7 +2685,7 @@ a01f823c95dae855 d8cb4979e01f787f compiler/agentcard.olang
 ae6d2fde90e9325f d0bdf7f5a7a16c4c compiler/build.olang
 86b0f621e0dc4ecd 59322b5bdf83538c compiler/cabi.olang
 7058f80ed1bd6dff 36ac28ef54ff03e2 compiler/cells.olang
-1986fa54569d0eaa eb3d5dc1c84380ba compiler/check.olang
+bc0c0add4dbb26b6 4e42669bf021c163 compiler/check.olang
 872fb31fc94deea3 53aac29f9a3ed38f compiler/clib.olang
 adff471e17dc2601 918380bf03fece7d compiler/cond.olang
 153c4e2daca74910 29612636717c65ec compiler/definit.olang
@@ -2717,7 +2717,7 @@ ae176d7b80d2bf54 d1a86dc89247835c compiler/msgs.olang
 8f56940656073fd0 41bd5a2fee020875 compiler/names.olang
 fc66faef5211dbff 206306da21572454 compiler/needs.olang
 3413eebc906e8793 9f656d8ad54bf6a2 compiler/notebook.olang
-9bfaadc94a7c6415 1f8c89735c15cb9d compiler/olang.olang
+23c88deea271d972 0e7aba70877f2844 compiler/olang.olang
 62692d71f9fa7f6c 803ef59935de2dfe compiler/paint.olang
 212c5ccc99cfef60 8f209abcafc09f35 compiler/parse.olang
 7601a21002df9198 ae5049d965566643 compiler/profile.olang
@@ -2926,7 +2926,7 @@ d657a0c4f9d614ad 86c087835664f1a7 std/json.olang
 221b8519dc86705d dfed119dd3db340c std/list.olang
 f00b85d2f31619d4 1e4dffd81e8c96d1 std/net.olang
 e9aa94e405345e7a 4927fbcc42dcb6a9 std/order.olang
-d1c47fbbc43a1bae c7889408c8b4762b std/os.olang
+455c014d1ad29c53 9ccab9e0ae67b91f std/os.olang
 24e9518eef1badeb 60fcc1c4b56bd644 std/p256.olang
 17c08f79ab55afc4 3582f78520a746d0 std/pair.olang
 9d995dd756c4cc2e d364af9020e66b92 std/plot.olang
@@ -3114,7 +3114,8 @@ ced088508c9343fd 446c7aa718cdf0e6 tests/utf8text.olang
 531987190db5f990 8d872ace10f6f428 tests/viewdtor.olang
 2e8eb46f89137df3 755fa14ca099531f tests/viewplace.olang
 840d4fdbcd8d575d f1257a1c46cc76ec tests/weak.olang
-e94a784b236e16e2 ddc39e5510505869 tests/winspawn.olang
+616a3ac973ae332a b4595e6633d567be tests/wincommit.olang
+5c26bf5a8deac63f d914ba306db29588 tests/winspawn.olang
 9c1efe74ff8f20a3 d6a9cac03a7d78d7 tests/winunwind.olang
 aacdffd773ecdc68 e297d8f70a07eae7 tests/worker.olang
 ef150eda6adad1d8 9b7379b2999d6db3 tools/arrays_migrate.olang

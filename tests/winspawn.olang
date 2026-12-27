@@ -18,6 +18,19 @@ test "a console program started from a program with no console runs and its outp
     assert (try echoed()) == "hi"          # with none: CREATE_NO_WINDOW
 }
 
+# a program that is not there, whose name and first argument together are the name of one that is: Windows would start that
+# one for a line whose program is not in quotes
+test "a missing program is not found under its name and first argument" {
+    if os.Args().Len() > 1: return          # (this very test again: it did start)
+    dir := "build/winspawn"
+    try os.RemoveAll(dir) catch {}
+    try os.MkDirAll(dir)
+    if TargetOs == "windows": try os.WriteFile(dir + "/tool go.exe", try os.ReadFile(try os.Executable()))
+    started := true
+    try os.Output.Exec((try os.Cwd()) + "/" + dir + "/tool", "go") catch { started = false }
+    assert not started
+}
+
 # the flag itself: a Windows console window can't be seen from a test (Wine shows none either way), so the runtime's
 # source is held to it - a GUI parent's CreateProcessA passes CREATE_NO_WINDOW (0x08000000)
 Runtime Array<U8>& = embed "../std/runtime/windows.ll"

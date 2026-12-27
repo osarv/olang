@@ -419,12 +419,13 @@ fn startGroup(args Array<String&>&, line Array<U8>&, feed I32, out I32, errs I32
 
 # B12f: args as one Windows command line, NUL-terminated: each as msvcrt's startup takes a command line apart - as it
 # is where it holds no space, tab or quote and is not empty, else quoted, a quote in it escaped by a backslash and the
-# backslashes before a quote doubled
+# backslashes before a quote doubled. The program's own name is quoted always: Windows takes a line that starts with a bare
+# one for `git push.exe` too where there is no git.exe
 fn winCommandLine(args Array<String&>&) String {
     b := StringBuilder()
     for i, a in args {
         if i > 0: b.PushChar(' ')
-        if a.Len() > 0 and not a.Contains(" ") and not a.Contains("\t") and not a.Contains("\"") {
+        if i > 0 and a.Len() > 0 and not a.Contains(" ") and not a.Contains("\t") and not a.Contains("\"") {
             b.Push(a)
             continue
         }
@@ -1209,6 +1210,10 @@ test "ReadFile reads to the end, whatever the size says" {
     Run("mkdir -p build/os_files && seq 1 20000 > build/os_files/seq.txt")
     lines :~ try ReadFile("build/os_files/seq.txt") catch default ""
     assert lines.Len() == 108894 and lines.StartsWith("1\n2\n") and lines.EndsWith("19999\n20000\n")
+}
+
+test "a Windows command line names one program: its name is always quoted (B12f)" {
+    assert winCommandLine(Array<String>["git", "push", "a b", "C:\\x y\\", "say \"hi\""]) == "\"git\" push \"a b\" \"C:\\x y\\\\\" \"say \\\"hi\\\"\"\0"
 }
 
 test "Quote survives a quote" {

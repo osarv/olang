@@ -417,14 +417,14 @@
 | ok - S20: a walk let go part way ends what it holds and runs its deferred code, an errdefer's not
 | ok - S20, C11: walks that end, computed while compiling and at run time alike
 | ok - C11, S20: a generator's by-value parameter is its walk's, ended once however the walk ends
-=== test tests/globalstart.olang
-| status 0
-| ok - a mutable global starts at the value its initializer gives, and is written as any
-| ok - the evaluator computes the initializer as the run time would
 === test tests/globalparts.olang
 | status 0
 | ok - Shared: a global's text field in use across its store
 | ok - Sized: a global's array field in use across its store
+=== test tests/globalstart.olang
+| status 0
+| ok - a mutable global starts at the value its initializer gives, and is written as any
+| ok - the evaluator computes the initializer as the run time would
 === test tests/globalthrough.olang
 | status 0
 | ok - into: a call handing back a global: what is stored through it lives as the global does
@@ -1728,6 +1728,7 @@
 === test tests/winspawn.olang
 | status 0
 | ok - a console program started from a program with no console runs and its output comes back
+| ok - a missing program is not found under its name and first argument
 | ok - the Windows runtime starts a console program from a GUI program with CREATE_NO_WINDOW
 === test tests/winunwind.olang
 | status 0
@@ -2071,6 +2072,7 @@
 | ok - Run gives a command's exit status
 | ok - ReadFile reads what a command wrote
 | ok - ReadFile reads to the end, whatever the size says
+| ok - a Windows command line names one program: its name is always quoted (B12f)
 | ok - Quote survives a quote
 | ok - Args gives the program's own name first
 | ok - Env gives a variable's value, and fails when it is not set
