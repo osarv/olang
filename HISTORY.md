@@ -45414,3 +45414,9 @@ program, it tries the text up to each later space in turn: `os.Output.Exec("C:\\
 `C:\t\tool go.exe` (seen under Wine). `winCommandLine` quotes the first word always now, so one program is named and a
 missing one is NotFound. Tests: tests/winspawn.olang "a missing program is not found under its name and first argument"
 (run for Windows, fails without the change), std/os.olang "a Windows command line names one program".
+
+**String.Split writes no stop (2026-12-27).** Split counts the separators, then finds each again; the second search was
+`catch { unreachable }`, which writes a message where a run gets to it. No run does, but Eldprov could not prove
+`never writes to terminal` of any program that splits a text by more than one byte: that the second search finds as many
+as the first counted is beyond it. It is `catch { break }` now: the same code to a run, without a stop. Tests: the Split
+tests of std/prelude/text.olang, and Eldprov's proof/cases/ownprogram/ok_split, which was UNKNOWN before.

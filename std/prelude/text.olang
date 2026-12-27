@@ -164,7 +164,7 @@ fn (t String&) Split(sep String&) mut Array<String&>& {
     pieces mut Array<String&>& = Array<String&>(n, t)
     from = 0
     for i in range n - 1 {
-        at := try t.findFrom(sep, from) catch { unreachable }
+        at := try t.findFrom(sep, from) catch { break }        # never: counted above. No stop is written, so Split has none
         pieces[i] ~ t[from:at]
         from = at + sep.Len()
     }

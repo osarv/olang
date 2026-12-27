@@ -2959,7 +2959,7 @@ cbc39c5f6d75668a f53b103692b02288 std/prelude/tests/folds.olang
 fe5b84d4c9b76537 3124ca503c4741de std/prelude/tests/pow.olang
 299290cebe51142d 1c52ee4a15d34fa4 std/prelude/tests/text.olang
 bb2136928e46036c 5e4f4707923e7ab0 std/prelude/tests/vec.olang
-de540e9f95d8538b 7ffceacaebfd63de std/prelude/text.olang
+1131ff90e6a2b0e8 2984814d29eb4679 std/prelude/text.olang
 11b62320d680cdb1 35209eb3667862fc std/prelude/vec.olang
 82e3eff674a78029 d14c21ddf2480a86 std/prop.olang
 2b48bebf867f21e2 fcc999a2deb668d6 std/rand.olang
