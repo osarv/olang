@@ -524,7 +524,8 @@ if TargetOs == "linux" or TargetOs == "android" {
     fn (p mut Process&) waitPolling(tok cancel.Token&) Output ? Error, cancel.Stopped {
         waited := Array<I32>(1)
         set := Array<cpoll.pollfd>(2)
-        set[0].fd = I32(unistd.syscall(434, p.pid, 0))     # pidfd_open(2): the same number on every Linux architecture
+        ended := I32(unistd.syscall(434, p.pid, 0))         # pidfd_open(2): the same number on every Linux architecture
+        set[0].fd = ended
         # handed on by a name of its own: C writes into set, and no wake writes to a number C gave
         bell := ceventfd.eventfd(0, I32(ceventfd.EFD_CLOEXEC))
         set[1].fd = bell
@@ -533,9 +534,8 @@ if TargetOs == "linux" or TargetOs == "android" {
         w := cancel.Park(bell)
         defer {
             cancel.Done(w)
-            for e in set {
-                if e.fd >= 0: unistd.close(e.fd)
-            }
+            if ended >= 0: unistd.close(ended)
+            if bell >= 0: unistd.close(bell)
         }
         step I64 = 50000                                    # the fallback's nap, in nanoseconds
         for {

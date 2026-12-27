@@ -45420,3 +45420,10 @@ missing one is NotFound. Tests: tests/winspawn.olang "a missing program is not f
 `never writes to terminal` of any program that splits a text by more than one byte: that the second search finds as many
 as the first counted is beyond it. It is `catch { break }` now: the same code to a run, without a stop. Tests: the Split
 tests of std/prelude/text.olang, and Eldprov's proof/cases/ownprogram/ok_split, which was UNKNOWN before.
+
+**WaitUntil closes its two handles by their own names (2026-12-27).** `Process.waitPolling` closed the program's handle and
+the wake's counter by walking the list it hands to poll. A new list begins as zeros, so Eldprov's second checker took it
+that 0, the standard input, may be closed there, and every program with a WaitUntil in it lost `only reads files, writes
+files and writes to terminal`: once 0, 1 or 2 may be closed, what is printed may go to whatever is opened next. Each is
+closed by the name it was made under now, the same two closes in a run. Tests: the WaitUntil test of std/os.olang, and
+Eldprov's proof/cases/ownprogram/ok_polled, which was UNKNOWN before.
