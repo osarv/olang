@@ -2689,7 +2689,7 @@ a01f823c95dae855 04ccf1729c365bf2 compiler/agentcard.olang
 ae6d2fde90e9325f dd5a5db6330b2974 compiler/build.olang
 86b0f621e0dc4ecd 18563bad732426e1 compiler/cabi.olang
 7058f80ed1bd6dff 008b9215f8d67d49 compiler/cells.olang
-bc0c0add4dbb26b6 666b73e4f44ab2e7 compiler/check.olang
+ce806d90dc332b16 58e08dcbab7542a2 compiler/check.olang
 872fb31fc94deea3 412bea286ffb4a33 compiler/clib.olang
 adff471e17dc2601 3bffd2e1416d97c2 compiler/cond.olang
 153c4e2daca74910 01734d643f38feea compiler/definit.olang
@@ -2992,7 +2992,7 @@ cbf29ce484222325 a14087b1061575cf tests/Lib.olang
 042fec190d0cf3a5 1ed9a17bb6df7ba4 tests/any.olang
 1cdd1af517c189f1 650c2aaaa99144b8 tests/arraypat.olang
 2e650060c18283db d59a66b58a5e7640 tests/asserts.olang
-509475aeedf9224a 250ceeb1b7ef11da tests/assign.olang
+4d9fac51276612f2 d5e9ccfabbb5bc71 tests/assign.olang
 ec4840cf26361c2a d1fb6b3baa5bd97c tests/atomics_litmus.olang
 07c2d18745a48d08 077eccf652b9f327 tests/axes.olang
 16600c57f3b4ae11 16ac6ecdfe8a8797 tests/barelits.olang

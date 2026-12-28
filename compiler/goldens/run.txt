@@ -54,6 +54,7 @@
 | ok - a write through a reference into a list, read back after an arena churn
 | ok - ':~' of a new value declares a reference to it, held in the block - at run time and while compiling
 | ok - ':~' of a new value with a destructor ends it once, as its block closes
+| ok - mixed: parallel assignment of a scalar and a text
 === test tests/atomics_litmus.olang
 | status 0
 | ok - SB: store buffering never shows both loads missing both stores
