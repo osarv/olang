@@ -198,13 +198,13 @@ fn (s mut scanner&) run() {
     for {
         # whitespace and comments (L3, L4, L4a)
         for i < n {
-            c := t[i]
+            c := token.ByteAt(t, i)
             if c == ' ' or c == '\t' {
                 i++
             } else if c == '\n' {
                 nl = true
                 i++
-            } else if c == '#' and (i + 1 >= n or t[i + 1] != '#') {
+            } else if c == '#' and (i + 1 >= n or token.ByteAt(t, i + 1) != '#') {
                 e := lineEnd(t, i)
                 s.utf8(i, e)
                 i = e
@@ -221,7 +221,7 @@ fn (s mut scanner&) run() {
         if i >= n: break
 
         start := i
-        c := t[i]
+        c := token.ByteAt(t, i)
         k token.Tok = token.Tok.Eof
         end I64 = i + 1
         if isLetter(c) or c == '_' {
@@ -258,7 +258,7 @@ fn (s mut scanner&) run() {
         flags U8 = 0
         if nl: flags = flags | token.LineBreak
         if start > lastEnd: flags = flags | token.Space
-        lineStart := start == 0 or t[start - 1] == '\n'
+        lineStart := start == 0 or token.ByteAt(t, start - 1) == '\n'
         if lineStart: flags = flags | token.LineStart
         if lineStart and start > 0: s.closeBeforeDecl(k, end)
         # L18a: a comma never ends a line - reported, and read as the line break it stands before
@@ -316,8 +316,8 @@ fn (s mut scanner&) closeBeforeDecl(k token.Tok, end I64) {
     if k == token.Tok.Fn {
         t :~ s.text
         i I64 = end
-        for i < t.Len() and (t[i] == ' ' or t[i] == '\t'): i++
-        decl = i < t.Len() and (isLetter(t[i]) or t[i] == '_')
+        for i < t.Len() and (token.ByteAt(t, i) == ' ' or token.ByteAt(t, i) == '\t'): i++
+        decl = i < t.Len() and (isLetter(token.ByteAt(t, i)) or token.ByteAt(t, i) == '_')
     }
     if decl: s.brackets.Clear()
 }
@@ -331,7 +331,7 @@ fn isHexDigit(c Char) Bool { return isDigit(c) or (c >= 'a' and c <= 'f') or (c 
 fn wordEnd(t String&, from I64) I64 {
     i I64 = from
     n := t.Len()
-    for i < n and isWordChar(t[i]): i++
+    for i < n and isWordChar(token.ByteAt(t, i)): i++
     return i
 }
 
@@ -339,7 +339,7 @@ fn wordEnd(t String&, from I64) I64 {
 fn lineEnd(t String&, from I64) I64 {
     i I64 = from
     n := t.Len()
-    for i < n and t[i] != '\n': i++
+    for i < n and token.ByteAt(t, i) != '\n': i++
     return i
 }
 
@@ -348,7 +348,7 @@ fn blockComment(t String&, from I64) I64 {
     i I64 = from
     n := t.Len()
     for i + 1 < n {
-        if t[i] == '#' and t[i + 1] == '#': return i + 2
+        if token.ByteAt(t, i) == '#' and token.ByteAt(t, i + 1) == '#': return i + 2
         i++
     }
     return -1
@@ -379,16 +379,16 @@ fn (s mut scanner&) blockEnd(i I64) I64 {
 
 fn hasLineEnd(t String&, from I64, to I64) Bool {
     for i in range from, to {
-        if t[i] == '\n': return true
+        if token.ByteAt(t, i) == '\n': return true
     }
     return false
 }
 
 # whether a token can start at t[i] - or whitespace, or a comment: what ends a run of bytes that begin none (L1)
 fn canStart(t String&, i I64) Bool {
-    c := t[i]
+    c := token.ByteAt(t, i)
     if isWordChar(c) or c == ' ' or c == '\t' or c == '\n' or c == '#' or c == '"' or c == '\'': return true
-    if c == '!': return i + 1 < t.Len() and t[i + 1] == '='
+    if c == '!': return i + 1 < t.Len() and token.ByteAt(t, i + 1) == '='
     k, _ := operator(t, i)
     return k != token.Tok.Eof
 }
@@ -397,15 +397,15 @@ fn canStart(t String&, i I64) Bool {
 fn junkEnd(t String&, from I64) I64 {
     i I64 = from
     n := t.Len()
-    for i < n and t[i] != '\r' and not canStart(t, i): i++
+    for i < n and token.ByteAt(t, i) != '\r' and not canStart(t, i): i++
     return i
 }
 
 # the operator or punctuation at i, the longest that matches (L16), and where it ends; Eof when none starts there
 fn operator(t String&, i I64) token.Tok, I64 {
     n := t.Len()
-    c := t[i]
-    d := t[i + 1] if i + 1 < n else '\0'
+    c := token.ByteAt(t, i)
+    d := token.ByteAt(t, i + 1) if i + 1 < n else '\0'
     match c {
         case '+' {
             if d == '+': return token.Tok.Inc, i + 2
@@ -421,7 +421,7 @@ fn operator(t String&, i I64) token.Tok, I64 {
             if d == '=': return token.Tok.StarEq, i + 2
             if d != '*': return token.Tok.Star, i + 1
             # E5a: "**" the power operator, "**=" its compound assignment
-            if i + 2 < n and t[i + 2] == '=': return token.Tok.StarStarEq, i + 3
+            if i + 2 < n and token.ByteAt(t, i + 2) == '=': return token.Tok.StarStarEq, i + 3
             return token.Tok.StarStar, i + 2
         }
         case '/' {
@@ -459,7 +459,7 @@ fn operator(t String&, i I64) token.Tok, I64 {
         }
         case '<' {
             if d == '<' {
-                if i + 2 < n and t[i + 2] == '=': return token.Tok.ShlEq, i + 3
+                if i + 2 < n and token.ByteAt(t, i + 2) == '=': return token.Tok.ShlEq, i + 3
                 return token.Tok.Shl, i + 2
             }
             if d == '=': return token.Tok.Le, i + 2
@@ -467,7 +467,7 @@ fn operator(t String&, i I64) token.Tok, I64 {
         }
         case '>' {
             if d == '>' {
-                if i + 2 < n and t[i + 2] == '=': return token.Tok.ShrEq, i + 3
+                if i + 2 < n and token.ByteAt(t, i + 2) == '=': return token.Tok.ShrEq, i + 3
                 return token.Tok.Shr, i + 2
             }
             if d == '=': return token.Tok.Ge, i + 2
@@ -506,11 +506,11 @@ fn (s mut scanner&) digits(from I64, radix I64) I64, I64 {
     count I64 = 0
     prev Char = '\0'
     for i < n {
-        c := t[i]
+        c := token.ByteAt(t, i)
         if digitOf(c, radix) {
             count++
         } else if c == '_' {
-            between := digitOf(prev, radix) and i + 1 < n and digitOf(t[i + 1], radix)
+            between := digitOf(prev, radix) and i + 1 < n and digitOf(token.ByteAt(t, i + 1), radix)
             if not between and prev != '_': s.diag(LexError.DigitSeparator, i, i + 1)
         } else {
             break
@@ -525,8 +525,8 @@ fn (s mut scanner&) digits(from I64, radix I64) I64, I64 {
 fn exponentDigits(t String&, from I64) Bool {
     i I64 = from
     n := t.Len()
-    for i < n and (isDigit(t[i]) or t[i] == '_') {
-        if isDigit(t[i]): return true
+    for i < n and (isDigit(token.ByteAt(t, i)) or token.ByteAt(t, i) == '_') {
+        if isDigit(token.ByteAt(t, i)): return true
         i++
     }
     return false
@@ -534,23 +534,23 @@ fn exponentDigits(t String&, from I64) Bool {
 
 # whether a '.' at i begins a number's fraction: it does unless a letter or '_' follows it (L12: "7.Hash()")
 fn fractionAt(t String&, i I64) Bool {
-    if i >= t.Len() or t[i] != '.': return false
-    return not (i + 1 < t.Len() and (isLetter(t[i + 1]) or t[i + 1] == '_'))
+    if i >= t.Len() or token.ByteAt(t, i) != '.': return false
+    return not (i + 1 < t.Len() and (isLetter(token.ByteAt(t, i + 1)) or token.ByteAt(t, i + 1) == '_'))
 }
 
 # the number literal at i (L10-L12a): its kind and where it ends
 fn (s mut scanner&) number(i I64) token.Tok, I64 {
     t :~ s.text
     n := t.Len()
-    if t[i] == '0' and i + 1 < n {
-        p := t[i + 1]
+    if token.ByteAt(t, i) == '0' and i + 1 < n {
+        p := token.ByteAt(t, i + 1)
         if p == 'x' or p == 'X' or p == 'b' or p == 'B' {
             hex := p == 'x' or p == 'X'
             end, count := s.digits(i + 2, 16 if hex else 2)
             if count == 0 { s.diag(LexError.HexNoDigits if hex else LexError.BinNoDigits, i, end) }
             # a digit or a letter right after the run is a mistake in the literal, not the start of a token (L10c)
-            if end < n and (isDigit(t[end]) or isLetter(t[end])) {
-                s.diag(LexError.HexDigit if hex else LexError.BinDigit, end, end + 1, t[end])
+            if end < n and (isDigit(token.ByteAt(t, end)) or isLetter(token.ByteAt(t, end))) {
+                s.diag(LexError.HexDigit if hex else LexError.BinDigit, end, end + 1, token.ByteAt(t, end))
             }
             return token.Tok.IntLit, end
         }
@@ -565,9 +565,9 @@ fn (s mut scanner&) number(i I64) token.Tok, I64 {
         if fractionAt(t, end): s.diag(LexError.TwoPoints, end, end + 1)
     }
     # an exponent is one only when the whole of it is there: "1e" is a number and a name (L12a)
-    if end < n and (t[end] == 'e' or t[end] == 'E') {
+    if end < n and (token.ByteAt(t, end) == 'e' or token.ByteAt(t, end) == 'E') {
         j I64 = end + 1
-        if j < n and (t[j] == '+' or t[j] == '-'): j++
+        if j < n and (token.ByteAt(t, j) == '+' or token.ByteAt(t, j) == '-'): j++
         if exponentDigits(t, j) {
             ee, _ := s.digits(j, 10)
             return token.Tok.FloatLit, ee
@@ -593,9 +593,9 @@ fn hexDigit(c Char) I64 {
 fn (s mut scanner&) escape(j I64, q Char) I64 {
     t :~ s.text
     n := t.Len()
-    e := t[j + 1]
+    e := token.ByteAt(t, j + 1)
     if e == 'x' {
-        if j + 3 < n and hexDigit(t[j + 2]) >= 0 and hexDigit(t[j + 3]) >= 0: return j + 4
+        if j + 3 < n and hexDigit(token.ByteAt(t, j + 2)) >= 0 and hexDigit(token.ByteAt(t, j + 3)) >= 0: return j + 4
         s.diag(LexError.BadHexEscape, j, j + 2)
         return j + 2
     }
@@ -617,14 +617,14 @@ fn (s mut scanner&) escape(j I64, q Char) I64 {
 fn (s mut scanner&) str(i I64) I64 {
     t :~ s.text
     n := t.Len()
-    if i + 2 < n and t[i + 1] == '"' and t[i + 2] == '"': return s.raw(i)
+    if i + 2 < n and token.ByteAt(t, i + 1) == '"' and token.ByteAt(t, i + 2) == '"': return s.raw(i)
     j I64 = i + 1
     for {
         if j >= n {
             s.diag(LexError.UnclosedString, i, n)
             return n
         }
-        c := t[j]
+        c := token.ByteAt(t, j)
         if c == '"': return j + 1
         if c == '\n' {
             s.diag(LexError.StringNewline, i, j)
@@ -635,7 +635,7 @@ fn (s mut scanner&) str(i I64) I64 {
                 s.diag(LexError.UnclosedString, i, n)
                 return n
             }
-            e := t[j + 1]
+            e := token.ByteAt(t, j + 1)
             if e == '\n' {
                 s.diag(LexError.StringNewline, i, j + 1)
                 return j + 1
@@ -656,7 +656,7 @@ fn (s mut scanner&) char(i I64) I64 {
         s.diag(LexError.UnclosedChar, i, n)
         return n
     }
-    c := t[j]
+    c := token.ByteAt(t, j)
     if c == '\n' {
         s.diag(LexError.CharNewline, i, j)
         return j
@@ -670,7 +670,7 @@ fn (s mut scanner&) char(i I64) I64 {
             s.diag(LexError.UnclosedChar, i, n)
             return n
         }
-        e := t[j + 1]
+        e := token.ByteAt(t, j + 1)
         if e == '\n' {
             s.diag(LexError.CharNewline, i, j + 1)
             return j + 1
@@ -685,15 +685,15 @@ fn (s mut scanner&) char(i I64) I64 {
         s.diag(LexError.UnclosedChar, i, n)
         return n
     }
-    if t[j] == '\'': return j + 1
-    if t[j] == '\n' {
+    if token.ByteAt(t, j) == '\'': return j + 1
+    if token.ByteAt(t, j) == '\n' {
         s.diag(LexError.CharNewline, i, j)
         return j
     }
     # more than one character: the literal runs to its closing quote, or to its line's end
     k I64 = j
-    for k < n and t[k] != '\'' and t[k] != '\n': k++
-    end := k + 1 if k < n and t[k] == '\'' else k
+    for k < n and token.ByteAt(t, k) != '\'' and token.ByteAt(t, k) != '\n': k++
+    end := k + 1 if k < n and token.ByteAt(t, k) == '\'' else k
     s.diag(LexError.LongChar, i, end)
     return end
 }
@@ -706,11 +706,11 @@ fn (s mut scanner&) wideChar(i I64, j I64) I64 {
     w := utf8Width(t, j, le)
     k := j + w if w > 0 else j + 1
     if w == 0: s.diag(LexError.BadUtf8, j, k)
-    if k < le and t[k] == '\'' {
+    if k < le and token.ByteAt(t, k) == '\'' {
         if w > 0: s.diag(LexError.WideChar, i, k + 1)
         return k + 1
     }
-    for k < le and t[k] != '\'': k++
+    for k < le and token.ByteAt(t, k) != '\'': k++
     if k >= le {
         s.diag(LexError.UnclosedChar if le == t.Len() else LexError.CharNewline, i, k)
         return k
@@ -724,7 +724,7 @@ fn (s mut scanner&) utf8(from I64, to I64) {
     t :~ s.text
     x := from
     for x < to {
-        if t[x] < 0x80 {
+        if token.ByteAt(t, x) < 0x80 {
             x++
             continue
         }
@@ -740,15 +740,15 @@ fn (s mut scanner&) utf8(from I64, to I64) {
 # the length of the well-formed UTF-8 sequence at t[i], within t[:to] - 2 to 4 bytes, no overlong form, no surrogate,
 # nothing past 10FFFF - or 0 where none starts there
 fn utf8Width(t String&, i I64, to I64) I64 {
-    b := t[i]
+    b := token.ByteAt(t, i)
     w I64 = 2 if b >= 0xC2 and b <= 0xDF else 3 if b >= 0xE0 and b <= 0xEF else 4 if b >= 0xF0 and b <= 0xF4 else 0
     if w == 0 or i + w > to: return 0
-    c := t[i + 1]
+    c := token.ByteAt(t, i + 1)
     lo := 0xA0 if b == 0xE0 else 0x90 if b == 0xF0 else 0x80
     hi := 0x9F if b == 0xED else 0x8F if b == 0xF4 else 0xBF
     if c < lo or c > hi: return 0
     for k in range i + 2, i + w {
-        if t[k] < 0x80 or t[k] > 0xBF: return 0
+        if token.ByteAt(t, k) < 0x80 or token.ByteAt(t, k) > 0xBF: return 0
     }
     return w
 }
@@ -758,7 +758,7 @@ fn (s mut scanner&) raw(i I64) I64 {
     t :~ s.text
     n := t.Len()
     j I64 = i + 3
-    for j + 2 < n and not (t[j] == '"' and t[j + 1] == '"' and t[j + 2] == '"'): j++
+    for j + 2 < n and not (token.ByteAt(t, j) == '"' and token.ByteAt(t, j + 1) == '"' and token.ByteAt(t, j + 2) == '"'): j++
     if j + 2 >= n {
         s.diag(LexError.RawUnclosed, i, i + 3)
         return n
@@ -766,12 +766,12 @@ fn (s mut scanner&) raw(i I64) I64 {
     end := j + 3
     first := i + 3
     for k in range first, j {
-        if t[k] != '\n': continue
+        if token.ByteAt(t, k) != '\n': continue
         # across lines: nothing after the opening on its line, the closing alone on its own, every line indented
         if not blankLine(t, first, k): s.diag(LexError.RawAfterOpen, first, k)
         ls := lastLineStart(t, j)
         for x in range ls, j {
-            if t[x] != ' ' and t[x] != '\t' {
+            if token.ByteAt(t, x) != ' ' and token.ByteAt(t, x) != '\t' {
                 s.diag(LexError.RawCloseNotAlone, j, end)
                 return end
             }
@@ -779,7 +779,7 @@ fn (s mut scanner&) raw(i I64) I64 {
         line := k + 1
         for line < ls {
             e := line
-            for t[e] != '\n': e++
+            for e < ls and token.ByteAt(t, e) != '\n': e++
             if not blankLine(t, line, e) and not hasPrefix(t, line, e, ls, j): s.diag(LexError.RawIndent, line, e)
             line = e + 1
         }
@@ -791,14 +791,14 @@ fn (s mut scanner&) raw(i I64) I64 {
 # where the line holding position j starts
 fn lastLineStart(t String&, j I64) I64 {
     k := j
-    for k > 0 and t[k - 1] != '\n': k--
+    for k > 0 and token.ByteAt(t, k - 1) != '\n': k--
     return k
 }
 
 # whether t[a:b] is only spaces and tabs
 fn blankLine(t String&, a I64, b I64) Bool {
     for x in range a, b {
-        if t[x] != ' ' and t[x] != '\t': return false
+        if token.ByteAt(t, x) != ' ' and token.ByteAt(t, x) != '\t': return false
     }
     return true
 }
@@ -807,7 +807,7 @@ fn blankLine(t String&, a I64, b I64) Bool {
 fn hasPrefix(t String&, a I64, b I64, p I64, q I64) Bool {
     if b - a < q - p: return false
     for x in range q - p {
-        if t[a + x] != t[p + x]: return false
+        if token.ByteAt(t, a + x) != token.ByteAt(t, p + x): return false
     }
     return true
 }
@@ -816,14 +816,14 @@ fn hasPrefix(t String&, a I64, b I64, p I64, q I64) Bool {
 # hexadecimal digits in braces
 fn unicodeEscape(t String&, j I64) I64, I64 ? BadEscape {
     n := t.Len()
-    if j + 2 >= n or t[j + 2] != '{' { error BadEscape }
+    if j + 2 >= n or token.ByteAt(t, j + 2) != '{' { error BadEscape }
     v I64 = 0
     k := j + 3
-    for k < n and hexDigit(t[k]) >= 0 and k < j + 9 {
-        v = v * 16 + hexDigit(t[k])
+    for k < n and hexDigit(token.ByteAt(t, k)) >= 0 and k < j + 9 {
+        v = v * 16 + hexDigit(token.ByteAt(t, k))
         k++
     }
-    if k == j + 3 or k >= n or t[k] != '}' { error BadEscape }
+    if k == j + 3 or k >= n or token.ByteAt(t, k) != '}' { error BadEscape }
     return v, k + 1
 }
 
@@ -831,7 +831,7 @@ fn unicodeEscape(t String&, j I64) I64, I64 ? BadEscape {
 # without their indentation. What the scanner refused decodes to something; it is never read
 fn LiteralBytes(t String&) Array<U8> {
     b := Vec<U8>()
-    if t.Len() >= 6 and t[0] == '"' and t[1] == '"' and t[2] == '"' {
+    if t.Len() >= 6 and token.ByteAt(t, 0) == '"' and token.ByteAt(t, 1) == '"' and token.ByteAt(t, 2) == '"' {
         body :~ t[3:t.Len() - 3]
         nl := try body.FindByte('\n') catch default -1
         if nl < 0 {
@@ -845,11 +845,11 @@ fn LiteralBytes(t String&) Array<U8> {
         firstLine := true
         for line < ls {
             e := line
-            for body[e] != '\n': e++
+            for token.ByteAt(body, e) != '\n': e++
             if not firstLine: b.Push(10)
             firstLine = false
             if not blankLine(body, line, e) {
-                for x in range line + ind, e: b.Push(U8(body[x]))
+                for x in range line + ind, e: b.Push(U8(token.ByteAt(body, x)))
             }
             line = e + 1
         }
@@ -857,15 +857,15 @@ fn LiteralBytes(t String&) Array<U8> {
     }
     i I64 = 1
     for i < t.Len() - 1 {
-        ch := t[i]
+        ch := token.ByteAt(t, i)
         if ch != '\\' or i + 1 >= t.Len() - 1 {
             b.Push(U8(ch))
             i++
             continue
         }
-        e := t[i + 1]
+        e := token.ByteAt(t, i + 1)
         if e == 'x' and i + 3 < t.Len() {
-            b.Push(U8(hexDigit(t[i + 2]) * 16 + hexDigit(t[i + 3])))
+            b.Push(U8(hexDigit(token.ByteAt(t, i + 2)) * 16 + hexDigit(token.ByteAt(t, i + 3))))
             i += 4
         } else if e == 'u' {
             v, end := try unicodeEscape(t, i) catch default -1, (i + 2)
@@ -907,12 +907,12 @@ fn matchBraces(toks Array<token.Token>&, opens mut Array<I32>&, closes mut Array
     k I64 = 0
     for i, tk in toks {
         if tk.Kind == token.Tok.LBrace {
-            opens[k] = I32(i)
+            if k < opens.Len(): opens[k] = I32(i)
             open.Push(k)
             k++
         } else if tk.Kind == token.Tok.RBrace {
             at := try open.Pop() catch { continue }
-            closes[at] = I32(i)
+            if at >= 0 and at < closes.Len(): closes[at] = I32(i)
         }
     }
 }

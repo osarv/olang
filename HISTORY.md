@@ -45466,3 +45466,14 @@ letter in Odysx 0.1.3855, 74 MB in its `asking` memory case (0 kB now). Lowering
 declared with it keeps its storage (`storageOf`), which the scope pass already lifts for a view kept longer. Checked
 both ways: forcing the copy into the loop's block instead makes a kept view read freed storage under `-sanitize`.
 Test: checks/fixtures/landing/splitcopy.olang (out of memory under 8 MB without the fix).
+
+## 2026-12-28: `olang graph` and the scanner read nothing past an end (B29; found by Eldprov)
+Eldprov shows `is memory safe` of `graph.Mode`: no call of it, whatever it is given, reads outside a list or text. Asking
+it met a real fault: on a file cut off after `import "` the graph stopped with "slice bounds out of range". What changed:
+- `compiler/graph.olang`: a file's tokens and lines are asked for through methods that answer nothing past the end, a
+  definition holds its file and a call its functions by reference, not by numbers into lists, and a tree is read with a
+  list of folders still to read, not by a function that calls itself (at most 1,000,000 files and folders, so links
+  between folders end too). Answers are the same: 18 questions about this repository's own tree, and 120 broken trees.
+- `compiler/token.olang`, `scan.olang`: the scanner looks a byte or two ahead of where it is through `token.ByteAt`, a NUL
+  past the end. 6.9 MB of source scans in 50 ms, 47 before.
+Test: graph.olang, "a file cut off in the middle of an import".
