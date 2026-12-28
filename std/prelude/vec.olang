@@ -171,7 +171,7 @@ fn (v mut Vec<T>&) Clear() { v.Truncate(0) }
 fn (v mut Vec<T>&) Truncate(k I64) {
     if k >= v.n: return
     n I64 = k if k > 0 else 0
-    for i := v.n - 1, i >= n, i--: v.data[i].vacate()
+    for i := v.n - 1, i >= 0 and i >= n, i--: v.data[i].vacate()
     v.n = n
 }
 

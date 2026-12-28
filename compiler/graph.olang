@@ -31,6 +31,7 @@ type Src struct(No I64, Path String, Text String, Std Bool, Prelude Bool) {
     Prelude
     Tokens scan.Tokens& = scan.Tokens.Scan(Text)
     Aliases Map<String, I64>     # an import's name, and the No of the file it names
+    Imports Vec<I64>             # the No of each file it names
 }
 
 # how many tokens a file has, Eof the last
@@ -294,10 +295,10 @@ fn fnName(f Src&, from I64) String {
             if k == token.Tok.Iden: owner = $f.text(j)
         }
         parens I64 = 0
-        for i < f.count() {
-            if f.kind(i) == token.Tok.LParen: parens++
-            if f.kind(i) == token.Tok.RParen: parens--
-            i++
+        for j in range i, f.count() {
+            if f.kind(j) == token.Tok.LParen: parens++
+            if f.kind(j) == token.Tok.RParen: parens--
+            i = j + 1
             if parens == 0: break
         }
     }
@@ -328,7 +329,8 @@ fn lineStart(t String&, at I64) I64 {
 fn commentAbove(t String&, at I64) String {
     end := lineStart(t, at)
     from := end
-    for from > 0 {
+    for _ in range end {               # every round goes one line up
+        if from <= 0: break
         p := lineStart(t, from - 1)
         if not part(t, p, from - 1).StartsWith("#"): break
         from = p
@@ -368,7 +370,9 @@ fn (g Graph&) imports(f mut Src&) {
         if alias == "": alias = $filepath.Base(spec)
         want := $spec + ".olang" if spec.StartsWith("std/") else $filepath.Join(filepath.Dir(f.Path), spec) + ".olang"
         for other in g.Files {
-            if other.Path == want: f.Aliases.Put($alias, other.No)
+            if other.Path != want: continue
+            f.Aliases.Put($alias, other.No)
+            f.Imports.Push(other.No)
         }
     }
 }
@@ -521,8 +525,8 @@ fn (g Graph&) one(name String&) Def?& {
 fn near(f Src&, found Vec<Def&>&) Bool {
     for d in found {
         if f is d.File: return true
-        for e in f.Aliases.Iter() {
-            if e.Value == d.File.No: return true
+        for no in f.Imports {
+            if no == d.File.No: return true
         }
     }
     return false

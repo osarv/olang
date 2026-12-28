@@ -156,7 +156,7 @@ fn (t String&) Split(sep String&) mut Array<String&>& {
     }
     n I64 = 1
     from I64 = 0
-    for {
+    for _ in range t.Len() {                   # (each piece moves on by at least a byte: never the limit that stops it)
         at := try t.findFrom(sep, from) catch { break }
         n++
         from = at + sep.Len()

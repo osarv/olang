@@ -195,9 +195,10 @@ fn (s mut scanner&) run() {
     nl Bool = false                  # a line ended since the last token kept
     last token.Tok = token.Tok.Eof               # the last token kept (a word after '.' as Iden, L9a)
     lastEnd I64 = 0                  # where it ended - a statement end it is followed by stands there
-    for {
+    for _ in range n + 1 {           # every round reads one byte, or more, or finds the end
         # whitespace and comments (L3, L4, L4a)
-        for i < n {
+        for _ in range n {
+            if i >= n: break
             c := token.ByteAt(t, i)
             if c == ' ' or c == '\t' {
                 i++
@@ -296,7 +297,7 @@ fn (s mut scanner&) track(k token.Tok) {
             if n > 0 and s.brackets[n - 1] == want: s.brackets.Truncate(n - 1)
         }
         case token.Tok.RBrace {
-            for s.brackets.Len() > 0 {
+            for _ in range s.brackets.Len() {
                 c := try s.brackets.Pop() catch { break }
                 if c == '{' {
                     s.curlies--
@@ -345,11 +346,8 @@ fn lineEnd(t String&, from I64) I64 {
 
 # the end of a block comment whose text starts at i - just past its closing "##"; -1 when it is never closed (L4a)
 fn blockComment(t String&, from I64) I64 {
-    i I64 = from
-    n := t.Len()
-    for i + 1 < n {
+    for i in range from, t.Len() - 1 {
         if token.ByteAt(t, i) == '#' and token.ByteAt(t, i + 1) == '#': return i + 2
-        i++
     }
     return -1
 }
@@ -619,11 +617,8 @@ fn (s mut scanner&) str(i I64) I64 {
     n := t.Len()
     if i + 2 < n and token.ByteAt(t, i + 1) == '"' and token.ByteAt(t, i + 2) == '"': return s.raw(i)
     j I64 = i + 1
-    for {
-        if j >= n {
-            s.diag(LexError.UnclosedString, i, n)
-            return n
-        }
+    for _ in range i, n {
+        if j >= n: break
         c := token.ByteAt(t, j)
         if c == '"': return j + 1
         if c == '\n' {
@@ -645,6 +640,8 @@ fn (s mut scanner&) str(i I64) I64 {
             j++
         }
     }
+    s.diag(LexError.UnclosedString, i, n)
+    return n
 }
 
 # the character literal at i (L13, L15): where it ends, never past its line's end
@@ -723,7 +720,8 @@ fn (s mut scanner&) wideChar(i I64, j I64) I64 {
 fn (s mut scanner&) utf8(from I64, to I64) {
     t :~ s.text
     x := from
-    for x < to {
+    for _ in range from, to {
+        if x >= to: break
         if token.ByteAt(t, x) < 0x80 {
             x++
             continue
@@ -758,7 +756,10 @@ fn (s mut scanner&) raw(i I64) I64 {
     t :~ s.text
     n := t.Len()
     j I64 = i + 3
-    for j + 2 < n and not (token.ByteAt(t, j) == '"' and token.ByteAt(t, j + 1) == '"' and token.ByteAt(t, j + 2) == '"'): j++
+    for _ in range j, n - 2 {
+        if token.ByteAt(t, j) == '"' and token.ByteAt(t, j + 1) == '"' and token.ByteAt(t, j + 2) == '"': break
+        j++
+    }
     if j + 2 >= n {
         s.diag(LexError.RawUnclosed, i, i + 3)
         return n
@@ -777,7 +778,8 @@ fn (s mut scanner&) raw(i I64) I64 {
             }
         }
         line := k + 1
-        for line < ls {
+        for _ in range line, ls {
+            if line >= ls: break
             e := line
             for e < ls and token.ByteAt(t, e) != '\n': e++
             if not blankLine(t, line, e) and not hasPrefix(t, line, e, ls, j): s.diag(LexError.RawIndent, line, e)
