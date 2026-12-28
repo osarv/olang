@@ -45466,3 +45466,12 @@ letter in Odysx 0.1.3855, 74 MB in its `asking` memory case (0 kB now). Lowering
 declared with it keeps its storage (`storageOf`), which the scope pass already lifts for a view kept longer. Checked
 both ways: forcing the copy into the loop's block instead makes a kept view read freed storage under `-sanitize`.
 Test: checks/fixtures/landing/splitcopy.olang (out of memory under 8 MB without the fix).
+
+## 2026-12-28: `olang graph` holds one graph (B29)
+
+The user asked for "a proper graph structure", for "static analysis and cutting token usage for editing and understanding
+code". The first version found definitions and listed one step of uses. Now every definition is a node and each use a
+typed edge, so it walks: `path`, `impact`, `unused`, `export`. Two gaps showed on the Odysx app: definitions inside a
+top-level `if` were skipped (items are now statements outside every brace that does not itself hold items), and a name
+defined once a branch got edges to one branch only. `unused` reports within the tree it was given: a program elsewhere
+may use what it lists.
