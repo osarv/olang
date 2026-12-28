@@ -45473,7 +45473,17 @@ it met a real fault: on a file cut off after `import "` the graph stopped with "
 - `compiler/graph.olang`: a file's tokens and lines are asked for through methods that answer nothing past the end, a
   definition holds its file and a call its functions by reference, not by numbers into lists, and a tree is read with a
   list of folders still to read, not by a function that calls itself (at most 1,000,000 files and folders, so links
-  between folders end too). Answers are the same: 18 questions about this repository's own tree, and 120 broken trees.
+  between folders end too). Answers are the same: 33 questions about this repository's
+  own tree, `path`, `impact`, `unused` and `export` among them, and 120 broken trees.
 - `compiler/token.olang`, `scan.olang`: the scanner looks a byte or two ahead of where it is through `token.ByteAt`, a NUL
   past the end. 6.9 MB of source scans in 50 ms, 47 before.
 Test: graph.olang, "a file cut off in the middle of an import".
+
+## 2026-12-28: `olang graph` holds one graph (B29)
+
+The user asked for "a proper graph structure", for "static analysis and cutting token usage for editing and understanding
+code". The first version found definitions and listed one step of uses. Now every definition is a node and each use a
+typed edge, so it walks: `path`, `impact`, `unused`, `export`. Two gaps showed on the Odysx app: definitions inside a
+top-level `if` were skipped (items are now statements outside every brace that does not itself hold items), and a name
+defined once a branch got edges to one branch only. `unused` reports within the tree it was given: a program elsewhere
+may use what it lists.
