@@ -45487,3 +45487,9 @@ typed edge, so it walks: `path`, `impact`, `unused`, `export`. Two gaps showed o
 top-level `if` were skipped (items are now statements outside every brace that does not itself hold items), and a name
 defined once a branch got edges to one branch only. `unused` reports within the tree it was given: a program elsewhere
 may use what it lists.
+
+**std/os: two calls made plainer: `copyOut` and `WriteFile` (2026-12-28).** Two small changes, found with Eldprov on
+programs that read a key with `os.Env` and write a file. `copyOut` holds the array it fills as a reference (`text mut Array<U8>& =
+Array<U8>(n)`), as it hands it on as one, so its length is seen to be `n` where the slice is taken. `WriteFile` asked `__olang_err()` for
+the reason also where a write took only a part and no call had failed: the number there was of some earlier call. It raises
+code 0 with the path then. Test: tests/osdisk.olang (a full device).
