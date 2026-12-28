@@ -45445,5 +45445,5 @@ returned. A constructor's instance views what it is given, and D9h copies it whe
 it stands. Lowering took an argument for any read-only reference parameter of a call returning nothing as only read, and
 looked through the promotion that makes the value's box: so `Push(x T)`, which stores `x`, had the view copied into the
 statement's block (or, the viewed storage unchanged in it, not copied at all) while the box lived where the Vec's
-elements do. An argument for a reference parameter the callee may keep a name of (`keepsNoRef`) is never read where it
+elements do. A value boxed for a reference parameter the callee may keep a name of (`keepsNoRef`) is never read where it
 stands now. The same held for a text a call handed back (`Push(upper(t))`). Test: tests/keptarg.olang.
