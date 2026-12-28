@@ -2706,7 +2706,7 @@ eefaed92769b2b0a e564f906e54e7492 compiler/fetch.olang
 b867c3eb9161cf25 6ea30ce349260e6e compiler/fmt.olang
 5f13782668883446 ffba7e1f5912e198 compiler/free.olang
 765cbfdd2c1a3467 db837da95565cc0d compiler/generic.olang
-d8638f083498ebea a6a4cea02f88a20c compiler/graph.olang
+bea0a9c79b2855a1 23387b7ced100231 compiler/graph.olang
 8f57c76290935ba0 1089c92cda80bf44 compiler/interp.olang
 bc528e9270375437 25bff070745ed39e compiler/jupyter.olang
 275831117231eac8 b6d71244063fc9c4 compiler/lineedit.olang
@@ -2729,7 +2729,7 @@ fc66faef5211dbff 206306da21572454 compiler/needs.olang
 272d6a55c40bf259 518aad2a229bf084 compiler/prompt.olang
 33a30ddbdf1812c5 0c643b20c77cc1f1 compiler/records.olang
 a862dd715a1b1739 906ebe88f2c6daea compiler/runtime.olang
-0424306a01a0ef32 acbed8d573749a9a compiler/scan.olang
+48f8989722a30976 44cc4f683914a795 compiler/scan.olang
 886875e1910e214f 285674414e780c2a compiler/scope.olang
 d638b1ba43b9acd4 dd5538bb239a645a compiler/session.olang
 a3d3484858f07e4d d0380eb392802948 compiler/source.olang
@@ -2911,7 +2911,7 @@ c163f4e2fac6a8bb 0e919ead47213288 std/csv.olang
 51323c140cfa4866 c1a042fcc1ab6964 std/deque.olang
 ca5635753069f1f8 a446b89aa8018100 std/ed25519.olang
 c9a567592977f803 42d43d3811e894ce std/ffi.olang
-e49355af1b2a6080 f51259a847860113 std/filepath.olang
+cf1789ae9071dda1 de6e675c5f56e432 std/filepath.olang
 e99423e25dbf8e18 8c5c618e8fcd4250 std/flags.olang
 2e34831fa8629e78 34193749d3d90ab1 std/flate.olang
 b8a767e48672cdbb 475c6d45c3718d89 std/frame.olang
@@ -2931,14 +2931,14 @@ d657a0c4f9d614ad 86c087835664f1a7 std/json.olang
 221b8519dc86705d dfed119dd3db340c std/list.olang
 f00b85d2f31619d4 1e4dffd81e8c96d1 std/net.olang
 e9aa94e405345e7a 4927fbcc42dcb6a9 std/order.olang
-76c04a1069e09d93 c808f7a6f2df6ece std/os.olang
+321d5c37bc027ae0 9778e888bc3b1d28 std/os.olang
 24e9518eef1badeb 60fcc1c4b56bd644 std/p256.olang
 17c08f79ab55afc4 3582f78520a746d0 std/pair.olang
 9d995dd756c4cc2e d364af9020e66b92 std/plot.olang
 486b1fa8f129183e af7394930939f3d8 std/png.olang
 3ea631f369fef41e 9b46acf3eb0d51c6 std/pool.olang
 1a2030bf036772f0 e4bdf373a917a2e6 std/prelude/argument.olang
-edc4dcc21e324a52 d29af3d6ebd5dea5 std/prelude/array.olang
+d57fc57128578c9f c6c30608099ee9f6 std/prelude/array.olang
 71c041edf9953fff 79ca2f0eaf4e79f4 std/prelude/axis.olang
 4980b308c63a73cb bf473ce0be40cb8e std/prelude/columns.olang
 39b4b8c10db8acbb 91e5290106839be2 std/prelude/complex.olang
@@ -2949,7 +2949,7 @@ bf4439d09464a49e d3b7295c84ebe3c3 std/prelude/float.olang
 02ef8799a43cf737 848f97b80edb3d41 std/prelude/hash.olang
 42259d404e9344aa e961c8549f5e3be6 std/prelude/input.olang
 9ded446932ed7eb8 d0bf577f515536bb std/prelude/iterator.olang
-2768f485dc19ba8b 92946c30a9d95ae2 std/prelude/map.olang
+cefc3e273888900d bbb2caa95217c521 std/prelude/map.olang
 b01b79af87a4903c e8303de3ddb70ceb std/prelude/number.olang
 73d1c1d2113c8ce4 481c5628e82754ca std/prelude/place.olang
 acb476fe27f4349b 7dd248333e45bfd2 std/prelude/print.olang
@@ -2964,8 +2964,8 @@ cbc39c5f6d75668a f53b103692b02288 std/prelude/tests/folds.olang
 fe5b84d4c9b76537 3124ca503c4741de std/prelude/tests/pow.olang
 299290cebe51142d 1c52ee4a15d34fa4 std/prelude/tests/text.olang
 bb2136928e46036c 5e4f4707923e7ab0 std/prelude/tests/vec.olang
-1131ff90e6a2b0e8 2984814d29eb4679 std/prelude/text.olang
-11b62320d680cdb1 35209eb3667862fc std/prelude/vec.olang
+badbab0879d14d44 9af82a8fc70880dc std/prelude/text.olang
+27c445075088a5f2 291bb442c66da527 std/prelude/vec.olang
 82e3eff674a78029 d14c21ddf2480a86 std/prop.olang
 2b48bebf867f21e2 fcc999a2deb668d6 std/rand.olang
 ebd4f40e1352893c 627c2fc87872f3dc std/regex.olang

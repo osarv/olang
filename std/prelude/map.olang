@@ -71,8 +71,12 @@ fn (m Map<K, V>&) live(i I64) Bool { return m.next[i] >= -1 }
 # the slot holding key - failing with Missing when no slot does
 fn (m Map<K, V>&) slotOf(key K) I64 ? MapError {
     if m.count == 0: error MapError.Missing
-    for i := m.buckets[m.bucketOf(key)], i >= 0, i = m.next[i] {
+    i := m.buckets[m.bucketOf(key)]
+    left := m.n                                 # (a chain holds no slot twice: it ends within the slots there are)
+    for left > 0 and i >= 0 {
+        left--
         if m.ents[i].Key == key: return i
+        i = m.next[i]
     }
     error MapError.Missing
 }
@@ -121,11 +125,15 @@ fn (m mut Map<K, V>&) rehash() {
 fn (m mut Map<K, V>&) Put(key K, value V) {
     if m.buckets.Len() == 0: m.buckets = Array<I64>(8, -1)
     b := m.bucketOf(key)
-    for i := m.buckets[b], i >= 0, i = m.next[i] {
+    i := m.buckets[b]
+    left := m.n
+    for left > 0 and i >= 0 {
+        left--
         if m.ents[i].Key == key {
             m.ents[i].Value = value
             return
         }
+        i = m.next[i]
     }
     m.add(b, key, value)
 }
@@ -135,11 +143,15 @@ fn (m mut Map<K, V>&) Put(key K, value V) {
 fn (m mut Map<K, V>&) Update(key K, init V, f fn&(v V) V) {
     if m.buckets.Len() == 0: m.buckets = Array<I64>(8, -1)
     b := m.bucketOf(key)
-    for i := m.buckets[b], i >= 0, i = m.next[i] {
+    i := m.buckets[b]
+    left := m.n
+    for left > 0 and i >= 0 {
+        left--
         if m.ents[i].Key == key {
             m.ents[i].Value = f(m.ents[i].Value)
             return
         }
+        i = m.next[i]
     }
     m.add(b, key, f(init))
 }
@@ -271,9 +283,8 @@ type MapIter<K, V> struct(of Map<K, V>&) {
 }
 
 fn (it mut MapIter<K, V>&) Next() MapEntry<K, V> ? Exhausted {
-    for it.i < it.m.n {
-        k := it.i
-        it.i++
+    for k in range it.i, it.m.n {
+        it.i = k + 1
         # (an entry of its own made from the slot's parts: a value reference read out of a map walked read-only is
         # what it is, while a copy of a whole entry holding one would be read-only, QC)
         if it.m.live(k): return MapEntry<K, V>(it.m.ents[k].Key, it.m.ents[k].Value)

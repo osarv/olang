@@ -121,7 +121,7 @@ fn check(result I64, path String& = "") ? Error {
 # being written to can.
 fn copyOut(fill fn&(buf mut Array<U8>&) I64, path String& = "") String& ? Error {
     n := fill(Array<U8>(0))
-    for {
+    for _ in range 1000 {                               # (names that keep growing while they are read are given up on)
         try check(n, path)
         text mut Array<U8>& = Array<U8>(n)
         got := fill(text)
@@ -131,7 +131,7 @@ fn copyOut(fill fn&(buf mut Array<U8>&) I64, path String& = "") String& ? Error 
         }
         n = got
     }
-    unreachable
+    error Error.Failed(path)
 }
 
 # the program's command line (B4a): its own name first - the path it was started by, or in scripting mode or under "olang run" the file
@@ -684,13 +684,14 @@ fn ReadFile(path String&) String& ? Error {
         for i in range size: grown[i] = text[i]
         grown[size] = past[0]
         got = size + 1
-        for {
+        for _ in range 64 {                         # twice the room each round: no file is left after 64
             got = try readInto(f.fd, grown, got, path)
             if got < grown.Len(): return String(grown[:got])
             bigger := Array<U8>(grown.Len() * 2)
             for i in range got: bigger[i] = grown[i]
             grown = bigger
         }
+        error Error.Failed(path)
     }
     return String(text)                             # the file's bytes, read as text (T29c)
 }
@@ -717,7 +718,8 @@ fn rawRead(fd I32, buf mut Array<U8>&) I64 {
 # reads from fd into text from "at" until text is full or the input ends, giving back how much text holds then
 fn readInto(fd I32, text mut Array<U8>&, at I64, path String&) I64 ? Error {
     got := at
-    for got < text.Len() {
+    for _ in range at, text.Len() {                     # every round reads one byte, or more
+        if got >= text.Len(): break
         n := rawRead(fd, text[got:])
         if n < 0: try raise(__olang_err(), path)
         if n == 0: break
