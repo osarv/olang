@@ -9913,12 +9913,18 @@ B27's: a directory with one holds the whole program, and an earlier one is remov
 judges what the program does can so read it from the compiler without holding the compiler's code.
 
 **B29 (the code graph).** `graph [-C DIR] COMMAND` reads the `.olang` files under `DIR` (the current directory by
-default, `build`, `testdata` and hidden folders left out) and the standard library, and answers one question: `find
+default, `build`, `testdata` and hidden folders left out) and the standard library, builds one graph of them, and answers
+one question of it. A **node** is a definition: a function or method, a type, a global or a test. An **edge** is `calls`,
+`uses` (a function or global named without a call), `type` (a type named), or `member` (a type to its method). `find
 WORD...` lists the definitions whose name, signature or comment holds every word; `show NAME` prints a definition's
-source with its comment; `callers NAME` lists where it is used and `calls NAME` what it uses; `outline FILE [WORD...]`
-lists a file's definitions, a line each. `NAME` is a function, a type or `Type.Method`, or `file.name` to pick among
-several. The answer is read from the files' tokens, not from a checked program, so it is given for code that does not
-check, and a use it can only guess - a method called on a value whose type is not read - is marked `?`. It keeps nothing
+source with its comment; `callers NAME` and `calls NAME` list the edges into it and out of it; `outline FILE [WORD...]`
+lists a file's definitions, a line each; `path A B` is the shortest chain of edges from `A` to `B`, guessed ones only
+where no other chain reaches; `impact NAME [DEPTH]` lists what reaches `NAME` through others, `DEPTH` steps (3), tests
+counted; `unused [PATH]` lists the functions, types and globals under `PATH` with no edge into them, `main`, tests,
+extern and export declarations and methods named as the standard library's are left out; `export` writes the whole graph
+as JSON (`nodes`, `edges`, `imports`). `NAME` is a function, a type or `Type.Method`, or `file.name` to pick among
+several. The graph is read from the files' tokens, not from a checked program, so it is given for code that does not
+check, and an edge that is a guess - a method called on a value whose type is not read - is marked `?`. It keeps nothing
 between runs, writes only to the standard output and error, uses no network and starts no program. The status is 0 where
 something was found, 1 where nothing was, 2 for a usage error or a missing directory. Its words are its own: the driver's
 options do not apply.

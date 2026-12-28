@@ -2223,7 +2223,7 @@ ac7bbc48aabae008 d07ceb5856955925 checks/cases/x3address.olang
 be8ad4d232250c0f d9e5a463d0b6875d checks/cases/zeroeffect.olang
 ac0cb24df228eac5 494276e48e18f7fa checks/cases/zerofails.olang
 94ae6b408242df2d 30ea45a10a2424d8 checks/cases/zeroshared.olang
-680b521a2cc76f17 11d81bf0a98fe4b5 checks/checks.olang
+6aaf66be36066254 450ce6e3789133cb checks/checks.olang
 3636f5eb375a6811 737569dbddb4fa8a checks/fixtures/agree/agree.olang
 403c0d2e6952d5d4 efb54136ad6286dc checks/fixtures/agree/bfrand.olang
 7a26040b03756cbb 11ac830c3b4509ca checks/fixtures/agree/math.olang
@@ -2511,6 +2511,7 @@ d6931a040d969fc1 a97cb95f703108f6 checks/fixtures/landing/loopcond.olang
 4004bd2197d0de0b 3df22c6e6103aa1a checks/fixtures/landing/numberflow.olang
 60809f65e93e127b 53bac0967b8005ed checks/fixtures/landing/progscope.olang
 ef2d9e528036d587 cc9006879c9e54f0 checks/fixtures/landing/resultviews.olang
+638f76a9ed36a9fc 3c2ce93ae3924798 checks/fixtures/landing/splitcopy.olang
 6f5699e541668cb5 f1e5265e5128d9bd checks/fixtures/landing/turncopy.olang
 2a3bb2ab507133c0 16a6392058100c84 checks/fixtures/landing/valueloop.olang
 dd5fd1c8b7c2eb31 9f852493ccb4fea6 checks/fixtures/landing/viafield.olang
@@ -2705,13 +2706,13 @@ eefaed92769b2b0a e564f906e54e7492 compiler/fetch.olang
 b867c3eb9161cf25 6ea30ce349260e6e compiler/fmt.olang
 5f13782668883446 ffba7e1f5912e198 compiler/free.olang
 765cbfdd2c1a3467 db837da95565cc0d compiler/generic.olang
-b28e3c0aec7de6f6 77e20793eae3f4bd compiler/graph.olang
+837f0a6362f3928a 749de788e621355b compiler/graph.olang
 8f57c76290935ba0 1089c92cda80bf44 compiler/interp.olang
 bc528e9270375437 25bff070745ed39e compiler/jupyter.olang
 275831117231eac8 b6d71244063fc9c4 compiler/lineedit.olang
 be0a631c6e218907 04f094570df2288a compiler/listing.olang
 1723240d502042ba 761b04bf10db99ae compiler/load.olang
-4f1d7bf68f466285 46fb908d34f5627e compiler/lower.olang
+04efe575b38811de c8f6037d96357133 compiler/lower.olang
 28fc7bd63c4d50db b4e00092ff8f6fd9 compiler/lsp.olang
 affdbf67fc35d589 2bafffb50e2759ff compiler/mcp.olang
 7c216c1ebf6c50cf 195b69316b42f33e compiler/measure.olang
@@ -2721,7 +2722,7 @@ ae176d7b80d2bf54 d1a86dc89247835c compiler/msgs.olang
 8f56940656073fd0 41bd5a2fee020875 compiler/names.olang
 fc66faef5211dbff 206306da21572454 compiler/needs.olang
 3413eebc906e8793 9f656d8ad54bf6a2 compiler/notebook.olang
-3e1332cbdd225036 4acce536ae7e287f compiler/olang.olang
+80d04720271bdbc6 3694e2d5a1a9d317 compiler/olang.olang
 62692d71f9fa7f6c 803ef59935de2dfe compiler/paint.olang
 212c5ccc99cfef60 8f209abcafc09f35 compiler/parse.olang
 7601a21002df9198 ae5049d965566643 compiler/profile.olang
@@ -2930,7 +2931,7 @@ d657a0c4f9d614ad 86c087835664f1a7 std/json.olang
 221b8519dc86705d dfed119dd3db340c std/list.olang
 f00b85d2f31619d4 1e4dffd81e8c96d1 std/net.olang
 e9aa94e405345e7a 4927fbcc42dcb6a9 std/order.olang
-17646b5a1a41faed fb9f7f892d29a06d std/os.olang
+76c04a1069e09d93 c808f7a6f2df6ece std/os.olang
 24e9518eef1badeb 60fcc1c4b56bd644 std/p256.olang
 17c08f79ab55afc4 3582f78520a746d0 std/pair.olang
 9d995dd756c4cc2e d364af9020e66b92 std/plot.olang
@@ -3078,7 +3079,7 @@ fd8299c96209066c 6d01d663a2638ae3 tests/nll.olang
 e723f730631121f0 38fcc2b65dc36b86 tests/nulltest.olang
 5d34e9e35f277228 aaabbcb8c73ded28 tests/o8fcaughtstore.olang
 0bdecb2557d961fc cf756e5f1248fb46 tests/o8freturncopy.olang
-b8f2e44723e4e42e 674b85b4bfbe9ee4 tests/osdisk.olang
+4c1fb0a517610549 c3013f338f248fd3 tests/osdisk.olang
 dc88d344844b98d7 d4adec62a9072410 tests/packed.olang
 8ec38eb7d7533e92 66ad12b6e7873297 tests/paramdefaults.olang
 48bb4636aa77e3f1 94578c7e1abf8ed8 tests/paramgrow.olang

@@ -634,6 +634,8 @@ type lowering struct(L mut Lowerer&, B typed.Body&, T mut types.Table&, made mut
     proven Map<I64, Bool>
     provenOn Bool = false
     walkSite typed.SiteId = typed.SiteId(-1)    # D18e: the generator call whose walk a for-in makes and finishes here
+    splitLet typed.SiteId = typed.SiteId(-1)    # D9h: the view call a value holding references is declared with,
+    splitLetAt mir.ScopeRef = mir.ScopeRef.Program   # its copy made in the local's storage (splitLetAt)
     # D9h: the call sites whose array value result is read where it stands - its consumer only reads it before
     # the statement ends - or handed back as it is by a return (a view of this body's arguments): a call of a function
     # handing back views copies its result at every other site
@@ -2257,8 +2259,19 @@ fn (ln mut lowering&) stmtIn(s typed.Stmt&) {
                 c :~ typed.Call.Of(init)
                 if c is not null: ln.walkSite = c.Site
             }
+            # D9h: a view a callee hands back, of a value holding references too, copied into the local's own storage -
+            # the callee's result would live where the references are (the collection's scope), which keeps each copy
+            ln.splitLet = typed.SiteId(-1)
+            if not ln.T.IsRef(ty) and ln.T.SharesRefs(ty) {
+                c :~ typed.Call.Of(init)
+                if c is not null {
+                    ln.splitLet = c.Site
+                    ln.splitLetAt = ln.storageOf(l)
+                }
+            }
             # a fixed array widened is made where the local keeps it, the local's own (T7b, T7c)
             v := ln.fitAt(init, ty, sp, ln.storageOf(l))
+            ln.splitLet = typed.SiteId(-1)
             ln.walkSite = typed.SiteId(-1)
             # (O8d: a sole immut array local's constant value is the constant itself - nothing writes it - so its first
             # let-go releases no storage that is not a region's)
@@ -6675,6 +6688,7 @@ fn (ln mut lowering&) call(c typed.Call&, ty types.TypeId, sp source.Span) mir.O
             # declared with, `r := v[i].a.View()` - copied into that block, dead with the local: free.BlockCopy)
             bl := ln.blockCopy(c.Site)
             if bl >= 0 and not heldRef(at): at = ln.scopeRef(typed.Scope.Block(ln.B.Locals[bl].In))
+            if c.Site == ln.splitLet and not heldRef(at): at = ln.splitLetAt
             sv := ln.splitCopy(I64(c.Site), mir.Operand.Copy(mir.Lvalue.L(dest)), ty, at, sp)
             if sv != mir.Operand.None: return sv
             # (gap 22, v8: a constructor's instance made for its one owner leaf - add's `MapEntry<K, V>(key, value)` - its

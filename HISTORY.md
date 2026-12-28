@@ -45457,6 +45457,25 @@ statement's block (or, the viewed storage unchanged in it, not copied at all) wh
 elements do. A value boxed for a reference parameter the callee may keep a name of (`keepsNoRef`) is never read where it
 stands now. The same held for a text a call handed back (`Push(upper(t))`). Test: tests/keptarg.olang.
 
+## 2026-12-28: a Vec's copy of a value holding a writable reference goes with the local (D9h; the Odysx app's leak)
+
+`for t in c.Turns` and `t := v[i]` copy the element (the Vec's `At` hands back a view, the caller copies it, D9h). The
+copy was made where the call's result lives. For a value that also holds a writable reference (the app's `Turn`: text and
+a terminal's `mut` arrays) that is where the reference leads, the Vec's own scope, so every copy stayed: 12 MB a typed
+letter in Odysx 0.1.3855, 74 MB in its `asking` memory case (0 kB now). Lowering now makes such a copy where the local
+declared with it keeps its storage (`storageOf`), which the scope pass already lifts for a view kept longer. Checked
+both ways: forcing the copy into the loop's block instead makes a kept view read freed storage under `-sanitize`.
+Test: checks/fixtures/landing/splitcopy.olang (out of memory under 8 MB without the fix).
+
+## 2026-12-28: `olang graph` holds one graph (B29)
+
+The user asked for "a proper graph structure", for "static analysis and cutting token usage for editing and understanding
+code". The first version found definitions and listed one step of uses. Now every definition is a node and each use a
+typed edge, so it walks: `path`, `impact`, `unused`, `export`. Two gaps showed on the Odysx app: definitions inside a
+top-level `if` were skipped (items are now statements outside every brace that does not itself hold items), and a name
+defined once a branch got edges to one branch only. `unused` reports within the tree it was given: a program elsewhere
+may use what it lists.
+
 **std/os: two calls made plainer: `copyOut` and `WriteFile` (2026-12-28).** Two small changes, found with Eldprov on
 programs that read a key with `os.Env` and write a file. `copyOut` holds the array it fills as a reference (`text mut Array<U8>& =
 Array<U8>(n)`), as it hands it on as one, so its length is seen to be `n` where the slice is taken. `WriteFile` asked `__olang_err()` for
