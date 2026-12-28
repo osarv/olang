@@ -1666,8 +1666,8 @@ compilation failed with 1 error
 e10aprivateeq.olang:12:5: error[M6b]: '==' needs K's eq, which is private to its module
    12 |   m.Put(K(1), 5)
       |     ^~~
-$ROOT/std/prelude/map.olang:125:26: note: in the standard library's code, here
-  125 |         if m.ents[i].Key == key {
+$ROOT/std/prelude/map.olang:132:26: note: in the standard library's code, here
+  132 |         if m.ents[i].Key == key {
       |                          ^~
 e10aprivateeq.olang:12:5: note: instantiated here, with K = K, V = I32
    12 |   m.Put(K(1), 5)
@@ -4387,8 +4387,8 @@ compilation failed with 1 error
 m6bonce.olang:14:7: error[M6b]: '==' needs K's eq, which is private to its module
    14 |     m.Put(P(K(1), K(2)), 5)
       |       ^~~
-$ROOT/std/prelude/map.olang:125:26: note: in the standard library's code, here
-  125 |         if m.ents[i].Key == key {
+$ROOT/std/prelude/map.olang:132:26: note: in the standard library's code, here
+  132 |         if m.ents[i].Key == key {
       |                          ^~
 m6bonce.olang:14:7: note: instantiated here, with K = P, V = I32
    14 |     m.Put(P(K(1), K(2)), 5)

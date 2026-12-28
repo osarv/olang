@@ -2706,7 +2706,7 @@ eefaed92769b2b0a e712b1628a5b4f17 compiler/fetch.olang
 b867c3eb9161cf25 bd548ea420a44ba9 compiler/fmt.olang
 5f13782668883446 478c888a029af3ab compiler/free.olang
 765cbfdd2c1a3467 1038063e61e4b844 compiler/generic.olang
-837f0a6362f3928a 28fd686b95dc42c0 compiler/graph.olang
+bea0a9c79b2855a1 9079bd5d31c97b90 compiler/graph.olang
 8f57c76290935ba0 a554549408ca05d0 compiler/interp.olang
 bc528e9270375437 3da1e8a6821848a9 compiler/jupyter.olang
 275831117231eac8 8ff6a7d155c5bb69 compiler/lineedit.olang
@@ -2729,7 +2729,7 @@ fc66faef5211dbff c53586495967b646 compiler/needs.olang
 272d6a55c40bf259 13812d2fef7358f3 compiler/prompt.olang
 33a30ddbdf1812c5 91fe0f9f5d141f66 compiler/records.olang
 a862dd715a1b1739 452e27b9ae6dd79b compiler/runtime.olang
-2511dd84a1c09780 1ce6031eaa59f5c2 compiler/scan.olang
+48f8989722a30976 2b35dc05308f49a0 compiler/scan.olang
 886875e1910e214f b109d86b35171792 compiler/scope.olang
 d638b1ba43b9acd4 e0bc8e25383e49b8 compiler/session.olang
 a3d3484858f07e4d cfdf74884f259af2 compiler/source.olang
@@ -2750,7 +2750,7 @@ d24b768a87e10a7e 3a64a93c88e81a96 compiler/testdata/lex/numbers.olang
 567295fda3fa3f2b 01885b983f8ecb40 compiler/testdata/lex/semicolons.olang
 e80657e77bb89289 8872ecfd680a31d9 compiler/testdata/lex/strateof.olang
 260c31e0d2c200cc b440a67f42f8d46d compiler/testdata/lex/strnewline.olang
-27b1c076f96aac6e 6d0519a5d6596b17 compiler/token.olang
+c4b365d1c9271e64 b3d31cd33ce31ee6 compiler/token.olang
 29914fe2ec3e4ac2 d39e5020ba007261 compiler/tools/astdiff.olang
 4d60f8c70238f9b1 7a1d523f26af1c0d compiler/tools/checkdump.olang
 d9427be296b440ea 9adcc3160004d338 compiler/tools/consistency.olang
@@ -2911,7 +2911,7 @@ c163f4e2fac6a8bb 1e08df5f6646c4d2 std/csv.olang
 51323c140cfa4866 605422102d6e2079 std/deque.olang
 ca5635753069f1f8 26aaa5e57ac10ce0 std/ed25519.olang
 c9a567592977f803 0a646b74729b6735 std/ffi.olang
-e49355af1b2a6080 6f01034b9249d4f9 std/filepath.olang
+cf1789ae9071dda1 bcc5eeaf379115d1 std/filepath.olang
 e99423e25dbf8e18 1e2037d26f6ca165 std/flags.olang
 2e34831fa8629e78 897e6d4b592c2c92 std/flate.olang
 b8a767e48672cdbb 0d0d54f644a3fdbc std/frame.olang
@@ -2931,14 +2931,14 @@ d657a0c4f9d614ad a21f1ee234acf672 std/json.olang
 221b8519dc86705d 75a97cd9f2afbb71 std/list.olang
 f00b85d2f31619d4 67ce81937c2ec84a std/net.olang
 e9aa94e405345e7a f136bf23c1f483ab std/order.olang
-76c04a1069e09d93 eeb2223bda12f641 std/os.olang
+321d5c37bc027ae0 c19f69bc0efa87c8 std/os.olang
 24e9518eef1badeb 55cd3bdc36d33700 std/p256.olang
 17c08f79ab55afc4 b4a22233d00c7e49 std/pair.olang
 9d995dd756c4cc2e 27472a692fbe2416 std/plot.olang
 486b1fa8f129183e 360a8597b2b775c4 std/png.olang
 3ea631f369fef41e 930ead3ce67343d4 std/pool.olang
 1a2030bf036772f0 f8380d0801ad72f6 std/prelude/argument.olang
-edc4dcc21e324a52 8086c118cec7ca0a std/prelude/array.olang
+d57fc57128578c9f 2eec36874b522cfe std/prelude/array.olang
 71c041edf9953fff 9ee4834826a43be2 std/prelude/axis.olang
 4980b308c63a73cb b1a0aba39b6f09d3 std/prelude/columns.olang
 39b4b8c10db8acbb dfcd96ad9cbdba23 std/prelude/complex.olang
@@ -2949,7 +2949,7 @@ bf4439d09464a49e f8d08b6c61aa7d29 std/prelude/float.olang
 02ef8799a43cf737 56fa318f40e95e05 std/prelude/hash.olang
 42259d404e9344aa 5787c0cf2c074118 std/prelude/input.olang
 9ded446932ed7eb8 7c3e02f39db9a1ee std/prelude/iterator.olang
-2768f485dc19ba8b a1e02ced1720ef5e std/prelude/map.olang
+cefc3e273888900d 71a6e5c54b9c6314 std/prelude/map.olang
 b01b79af87a4903c 4dd8df34230d5c4f std/prelude/number.olang
 73d1c1d2113c8ce4 958fc93c373bfda0 std/prelude/place.olang
 acb476fe27f4349b 5024f02f92a010e8 std/prelude/print.olang
@@ -2964,8 +2964,8 @@ cbc39c5f6d75668a 8def6b31937a7dd2 std/prelude/tests/folds.olang
 fe5b84d4c9b76537 f0a6d742e936bc2a std/prelude/tests/pow.olang
 299290cebe51142d 677e8ea42516afe2 std/prelude/tests/text.olang
 bb2136928e46036c bba8bb606a111b6a std/prelude/tests/vec.olang
-1131ff90e6a2b0e8 f4db0b57983610a1 std/prelude/text.olang
-11b62320d680cdb1 125ba5ad06249bf6 std/prelude/vec.olang
+badbab0879d14d44 f3f62b00686efa20 std/prelude/text.olang
+27c445075088a5f2 40b25782ac99bb70 std/prelude/vec.olang
 82e3eff674a78029 516489bdb742c5ab std/prop.olang
 2b48bebf867f21e2 17fdd299f6b8605e std/rand.olang
 ebd4f40e1352893c 463f9aff9e332ee5 std/regex.olang
