@@ -45437,3 +45437,12 @@ released the starting value as a region it never was - a crash in `__olang_regio
 `-quick -checked`. A mutable global is a candidate whether or not this program assigns it now (`free.globalCand`), as fields
 already were, so its module is written alike everywhere, guarded by the decision. Test: checks scenario `reuseglobal`
 (OLANG_CHECKREUSE said "kept differs" before).
+
+## 2026-12-28: `olang graph`, a code graph for agents (B29)
+
+The user wants coding to take fewer tokens with our own tooling ("Ye, I want our own tooling"), implemented in the
+development chain. graphify (tree-sitter based) was the outside reference; it has no olang grammar. The compiler's lexer
+gives the items (a token in the first column outside every brace starts one) and the uses (a name before `(`, a method
+resolved by the receiver's or a parameter's written type), so no parse or check is needed and broken code answers too.
+Trial on four questions about the Odysx app, same model, with and without it: tokens beyond the fixed start of an agent
+146.6k without, 113.0k with (23% fewer; -39%, -13%, -35%, and +30% on the smallest question, where grep is as good).

@@ -212,7 +212,9 @@ fn main() {
 ## Where to look next
 
 Run `olang build -quick FILE.olang` after every few lines; one error at a time is normal, and the first parse error can hide
-later ones. `olang explain CODE` prints the rule; `olang doc std/os.olang` (from the olang checkout, or `olang doc FILE` for your own file) prints a module's API;
+later ones. Before reading files or writing a new function in an existing tree, ask `olang graph`: `find WORD...` (what already
+exists), `show NAME`, `callers NAME`, `calls NAME`, `outline FILE` (B29).
+`olang explain CODE` prints the rule; `olang doc std/os.olang` (from the olang checkout, or `olang doc FILE` for your own file) prints a module's API;
 `std/README.md` lists the library; `std/prelude/*.olang` holds `Vec`, `Map`, `String` and the other always-available
 names; `SPEC.md` is the full reference (about 1 MB; read only the rule you need, found by its code with `olang explain`).
 `olang serve mcp` gives an agent `check`, `explain`, `doc`, `format` and `test` as tools.
