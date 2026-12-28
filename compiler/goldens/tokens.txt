@@ -2706,7 +2706,7 @@ eefaed92769b2b0a e564f906e54e7492 compiler/fetch.olang
 b867c3eb9161cf25 6ea30ce349260e6e compiler/fmt.olang
 5f13782668883446 ffba7e1f5912e198 compiler/free.olang
 765cbfdd2c1a3467 db837da95565cc0d compiler/generic.olang
-837f0a6362f3928a 749de788e621355b compiler/graph.olang
+d8638f083498ebea a6a4cea02f88a20c compiler/graph.olang
 8f57c76290935ba0 1089c92cda80bf44 compiler/interp.olang
 bc528e9270375437 25bff070745ed39e compiler/jupyter.olang
 275831117231eac8 b6d71244063fc9c4 compiler/lineedit.olang
@@ -2729,7 +2729,7 @@ fc66faef5211dbff 206306da21572454 compiler/needs.olang
 272d6a55c40bf259 518aad2a229bf084 compiler/prompt.olang
 33a30ddbdf1812c5 0c643b20c77cc1f1 compiler/records.olang
 a862dd715a1b1739 906ebe88f2c6daea compiler/runtime.olang
-2511dd84a1c09780 a2670faf0064a349 compiler/scan.olang
+0424306a01a0ef32 acbed8d573749a9a compiler/scan.olang
 886875e1910e214f 285674414e780c2a compiler/scope.olang
 d638b1ba43b9acd4 dd5538bb239a645a compiler/session.olang
 a3d3484858f07e4d d0380eb392802948 compiler/source.olang
@@ -2750,7 +2750,7 @@ d24b768a87e10a7e 6f17e3729b8f7fdc compiler/testdata/lex/numbers.olang
 567295fda3fa3f2b 31e9f68f0c8175c9 compiler/testdata/lex/semicolons.olang
 e80657e77bb89289 8e3e279943847a78 compiler/testdata/lex/strateof.olang
 260c31e0d2c200cc ddbce46f440c3226 compiler/testdata/lex/strnewline.olang
-27b1c076f96aac6e 063b538c11d6a0a2 compiler/token.olang
+c4b365d1c9271e64 9f7090bcc64cd978 compiler/token.olang
 29914fe2ec3e4ac2 bcd77cb2645a5eea compiler/tools/astdiff.olang
 4d60f8c70238f9b1 0f2063a40f5a0c9d compiler/tools/checkdump.olang
 d9427be296b440ea 169f8f1bef2cafb5 compiler/tools/consistency.olang
