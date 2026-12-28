@@ -45427,3 +45427,13 @@ that 0, the standard input, may be closed there, and every program with a WaitUn
 files and writes to terminal`: once 0, 1 or 2 may be closed, what is printed may go to whatever is opened next. Each is
 closed by the name it was made under now, the same two closes in a run. Tests: the WaitUntil test of std/os.olang, and
 Eldprov's proof/cases/ownprogram/ok_polled, which was UNKNOWN before.
+
+## 2026-12-27: a global another program assigns is a place in every program (O8d, B3i; found by Eldprov)
+
+A mutable global was a candidate place only where a body of the program gave it a value. Its module's code hung on that:
+built in a program that only reads the global, it built the starting value in the program's scope with no guard; a
+program that assigns it, built after in the same directory, took that object from the cache, decided the place sole and
+released the starting value as a region it never was - a crash in `__olang_region_home`, in the default build and with
+`-quick -checked`. A mutable global is a candidate whether or not this program assigns it now (`free.globalCand`), as fields
+already were, so its module is written alike everywhere, guarded by the decision. Test: checks scenario `reuseglobal`
+(OLANG_CHECKREUSE said "kept differs" before).

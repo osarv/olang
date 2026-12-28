@@ -2223,7 +2223,7 @@ ac7bbc48aabae008 cc1c267b1a99519f checks/cases/x3address.olang
 be8ad4d232250c0f 27a643a2486a0b88 checks/cases/zeroeffect.olang
 ac0cb24df228eac5 f61d05370fb77327 checks/cases/zerofails.olang
 94ae6b408242df2d edd6508fd3a5c47c checks/cases/zeroshared.olang
-df21e264069a0d63 c5855c43f8d75272 checks/checks.olang
+680b521a2cc76f17 9d39732a81d44a42 checks/checks.olang
 3636f5eb375a6811 bcb9314b919c0940 checks/fixtures/agree/agree.olang
 403c0d2e6952d5d4 75dbd629a7691d6a checks/fixtures/agree/bfrand.olang
 7a26040b03756cbb fa82568af3784ac0 checks/fixtures/agree/math.olang
@@ -2589,6 +2589,9 @@ b63d81f1a1b191b3 2c5c72d0b39989d1 checks/fixtures/reuse/fvtype.olang
 034663cb57644ea6 eac7ea90102191dd checks/fixtures/reusefact/bake.olang
 4c03100d0fb581bb e5b85ac92e67fd37 checks/fixtures/reusefact/quiet.olang
 674979803f88dfbb ff941a998311ec72 checks/fixtures/reusefact/uid.olang
+4b207560dcaa5846 1f125d819ab456a5 checks/fixtures/reuseglobal/gives.olang
+15f8cce4e1576ea9 4e18894a4b289ca7 checks/fixtures/reuseglobal/kept.olang
+75886749fb790f51 3582c8849cba6bcb checks/fixtures/reuseglobal/reads.olang
 9eca3c4e444f9e61 0046cd178a452192 checks/fixtures/runfile/bad.olang
 f79ca2dc5ffd1229 8ab7216ca35decc7 checks/fixtures/runfile/script.olang
 92b55e19786e8e69 6c01a6c37fb06576 checks/fixtures/s18c/s18c.olang
@@ -2700,7 +2703,7 @@ adff471e17dc2601 3bffd2e1416d97c2 compiler/cond.olang
 eefaed92769b2b0a e712b1628a5b4f17 compiler/fetch.olang
 809b03e4153a5407 b79d21443ee8bea3 compiler/fix.olang
 b867c3eb9161cf25 bd548ea420a44ba9 compiler/fmt.olang
-292b5c1a29aafb6a ae470b78c2a3b1dd compiler/free.olang
+5f13782668883446 478c888a029af3ab compiler/free.olang
 765cbfdd2c1a3467 1038063e61e4b844 compiler/generic.olang
 8f57c76290935ba0 a554549408ca05d0 compiler/interp.olang
 bc528e9270375437 3da1e8a6821848a9 compiler/jupyter.olang
