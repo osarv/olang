@@ -288,6 +288,7 @@
 |   api           lists what a module's exported interface gained, lost and changed between two versions - commits or directories - each change marked as breaking importers or not (B21)
 |   serve jupyter serves a Jupyter kernel on the ports CONNECTION_FILE names, each notebook cell run as the prompt runs one (B23)
 |   check         checks the program FILE.olang is the root of as build does, building nothing, and writes its diagnostics as JSON on the standard output - each with its file, line, column, rule, message, notes and the fixes that are certain - for agents and scripts (B26)
+|   graph         says what the .olang files under DIR define and who calls what - find, show, callers, calls, outline - for agents to read code with fewer tokens (B29)
 | 
 | 'olang help MODE' lists a mode's options; 'olang help file' those of scripting mode.
 | 'olang help agent' prints the one-page card an agent reads before it writes olang (B26).
@@ -507,7 +508,7 @@
 | ```
 | command   ::= "olang" [ mode-word ] { option } { argument }
 | mode-word ::= "build" | "compile" | "test" | "run" | "format" | "explain" | "help" | "doc" | "fix"
-|             | "bindgen" | "profile" | "api" | "check" | "serve" server
+|             | "bindgen" | "profile" | "api" | "check" | "graph" | "serve" server
 | server    ::= "lsp" | "mcp" | "jupyter"
 | option    ::= "-output" PATH | "-debug" | "-quick" | "-checked" | "-race" | "-sanitize" | "-target" NAME
 |             | "-define" NAME "=" VALUE | "-update" | "-check" | "-html" DIR | "-library" | "-memory"
@@ -520,7 +521,7 @@
 | and the protocol it serves; `serve` alone, or with a word naming no protocol, is an error. Nothing at all after `olang` opens the prompt (B22). After a mode, a word that is no option is one of its files, as written. The modes are `build` (B3), `compile` (B2), `test` (B3a), `run` (B3e), `format` (B13),
 | `explain` (B11a, B11b), `help` (`help` lists the modes, `help MODE` a mode's options - `help serve lsp` a server's,
 | `help serve` the servers -, `help file` scripting mode's), `doc` (B14), `fix` (B17), `bindgen` (§11 X16), `profile` (B20),
-| `api` (B21), `check` (B26), `serve lsp` (B15), `serve mcp` (B16) and `serve jupyter` (B23). An
+| `api` (B21), `check` (B26), `graph` (B29), `serve lsp` (B15), `serve mcp` (B16) and `serve jupyter` (B23). An
 | **option** is a word beginning with `-`, written after the mode (or, in scripting mode, before the file), and applies to
 | the modes this table names; an option given to another mode is an error naming the modes it applies to, and a word
 | beginning with `-` that is no option is an error:

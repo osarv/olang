@@ -2705,6 +2705,7 @@ eefaed92769b2b0a e564f906e54e7492 compiler/fetch.olang
 b867c3eb9161cf25 6ea30ce349260e6e compiler/fmt.olang
 5f13782668883446 ffba7e1f5912e198 compiler/free.olang
 765cbfdd2c1a3467 db837da95565cc0d compiler/generic.olang
+b28e3c0aec7de6f6 77e20793eae3f4bd compiler/graph.olang
 8f57c76290935ba0 1089c92cda80bf44 compiler/interp.olang
 bc528e9270375437 25bff070745ed39e compiler/jupyter.olang
 275831117231eac8 b6d71244063fc9c4 compiler/lineedit.olang
@@ -2720,7 +2721,7 @@ ae176d7b80d2bf54 d1a86dc89247835c compiler/msgs.olang
 8f56940656073fd0 41bd5a2fee020875 compiler/names.olang
 fc66faef5211dbff 206306da21572454 compiler/needs.olang
 3413eebc906e8793 9f656d8ad54bf6a2 compiler/notebook.olang
-23c88deea271d972 0e7aba70877f2844 compiler/olang.olang
+3e1332cbdd225036 4acce536ae7e287f compiler/olang.olang
 62692d71f9fa7f6c 803ef59935de2dfe compiler/paint.olang
 212c5ccc99cfef60 8f209abcafc09f35 compiler/parse.olang
 7601a21002df9198 ae5049d965566643 compiler/profile.olang
