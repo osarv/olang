@@ -113,20 +113,27 @@ fn (g mut Graph&) addTree(dir String&, at String&, std Bool, prelude Bool) {
     names Vec<String>
     for n in listed: names.Push($n)
     names.Sort(fn(x String, y String) Bool { return x.Compare(y) < 0 })
+    root := realPath(g.Dir)
     for n in names {
         if n.StartsWith(".") or n == "build" or n == "testdata": continue
         path := filepath.Join(dir, n)
         shown := $at + "/" + $n if at != "" else $n
+        # a link leading out of the tree is not the tree's
+        if not std and not realPath(path).StartsWith($root + "/"): continue
         if os.IsDir(path) {
             if not std: g.addTree(path, shown, false, false)
             continue
         }
         if not n.EndsWith(".olang"): continue
-        real := try os.RealPath(path) catch os.Error default path
-        if g.has(real): continue
+        if g.has(realPath(path)): continue
         text :~ try os.ReadFile(path) catch os.Error { continue }
         g.Files.Push(Src($shown, $text, std, prelude))
     }
+}
+
+fn realPath(path String&) String {
+    r :~ try os.RealPath(path) catch os.Error default ""
+    return $r if r != "" else $path
 }
 
 # whether a file of the standard library was read already, as the directory's own tree
@@ -662,4 +669,25 @@ test "definitions and who uses them" {
     # report's two calls; "far" imports nothing of shape, so its v.Area() is not named
     assert sure == 2
     assert guesses == 0
+}
+
+test "no words is a usage error" {
+    assert Mode(Array<String&>(0), "std") == 2
+    assert Mode(Array<String&>["find"], "std") == 2
+}
+
+test "nothing outside the directory is read" {
+    dir :~ try os.MkTemp(prefix = "olang-graph-") catch os.Error { unreachable "no scratch directory" }
+    defer { try os.RemoveAll(dir) catch os.Error { } }
+    inside := filepath.Join(dir, "in")
+    try os.MkDir(inside) catch os.Error { unreachable "no folder" }
+    fixture(dir, "outside.olang", "fn Secret() I64 { return 1 }\n")
+    fixture(inside, "kept.olang", "fn Kept() I64 { return 1 }\n")
+    ln := try os.Output.Exec("ln", "-s", filepath.Join(dir, "outside.olang"), filepath.Join(inside, "linked.olang")) catch os.Error { unreachable "no ln" }
+    assert ln.Status == 0
+    g mut Graph& = Graph($inside)
+    g.addTree(inside, "", false, false)
+    g.index()
+    assert g.matching("Kept").Len() == 1
+    assert g.matching("Secret").Len() == 0
 }
