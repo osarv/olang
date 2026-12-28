@@ -1,0 +1,59 @@
+# a value made for a reference parameter that the callee keeps (Push storing its "x D&"): a view it holds is copied where
+# the reference goes, not into the block of the statement making the call
+
+type Def struct(Name String) { Name }
+
+type Graph struct() {
+    Defs Vec<Def&>
+    Names Vec<String&>
+}
+
+fn (g mut Graph&) add(d Def&) { g.Defs.Push(d) }
+
+fn upper(t String&) String {
+    out := $t
+    return out
+}
+
+fn (g mut Graph&) pushLocal(t String&) {
+    name := $t[0:t.Len()]
+    g.Defs.Push(Def(name))
+}
+
+fn (g mut Graph&) pushSlice(t String&) { g.Defs.Push(Def($t[0:t.Len()])) }
+
+fn (g mut Graph&) addLocal(t String&) {
+    name := $t[0:t.Len()]
+    g.add(Def(name))
+}
+
+fn (g mut Graph&) pushCall(t String&) { g.Names.Push(upper(t)) }
+
+# a later call's storage, where a dangling name's characters would be written over
+fn churn() {
+    for i in range 1000 {
+        x := $"zzzzz" + $i
+        assert x.Len() > 0
+    }
+}
+
+test "a value kept through a reference parameter keeps its text" {
+    g mut Graph& = Graph()
+    g.pushLocal("alpha")
+    g.pushLocal("beta")
+    g.pushSlice("gamma")
+    g.pushSlice("delta")
+    g.addLocal("epsilon")
+    g.addLocal("zeta")
+    g.pushCall("eta")
+    g.pushCall("theta")
+    churn()
+    assert g.Defs[0].Name == "alpha", $g.Defs[0].Name
+    assert g.Defs[1].Name == "beta", $g.Defs[1].Name
+    assert g.Defs[2].Name == "gamma", $g.Defs[2].Name
+    assert g.Defs[3].Name == "delta", $g.Defs[3].Name
+    assert g.Defs[4].Name == "epsilon", $g.Defs[4].Name
+    assert g.Defs[5].Name == "zeta", $g.Defs[5].Name
+    assert g.Names[0] == "eta", $g.Names[0]
+    assert g.Names[1] == "theta", $g.Names[1]
+}

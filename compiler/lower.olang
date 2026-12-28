@@ -5763,7 +5763,10 @@ fn (ln mut lowering&) args(c typed.Call&, callee mir.Callee, ty types.TypeId) mi
         # read where it stands, and a view it holds is copied where the call's obligations put it, not into the
         # statement's block: `v.Push(Res("r" + $k))` in a loop, under -free late, held text the turn's scope released)
         moved := byValue and t.Unique(ps[i])
-        if not moved and reads and i < ps.Len() and not (t.IsRef(ps[i]) and (t.PermOf(ps[i]) & types.Writable) != 0) and (not byValue or not ln.L.writesParam(body, i)) {
+        # (nor one for a reference parameter the callee may keep a name of - Push storing its "x D&": a value promoted
+        # for it lives where the reference goes, so a view it holds is copied there, never into the statement's block)
+        mayKeep := i < ps.Len() and t.IsRef(ps[i]) and ln.boxedAway(a) and not ln.L.keepsNoRef(body, i)
+        if not moved and not mayKeep and reads and i < ps.Len() and not (t.IsRef(ps[i]) and (t.PermOf(ps[i]) & types.Writable) != 0) and (not byValue or not ln.L.writesParam(body, i)) {
             ln.readHere(a, c if plain else null)
         } else if not moved and byValue and not task and ln.unviewedArg(body, ty, i) {
             # (gap 22, review4's c2: nor is one for a by-value parameter the callee preserves and hands back no view of,
@@ -6877,6 +6880,17 @@ fn (ln mut lowering&) viewsNoArg(c typed.Call&, ty types.TypeId) Bool {
 
 # whether a value of type ty may be handed back as a view (D9h; any value holding storage of its own)
 fn (ln mut lowering&) viewValue(ty types.TypeId) Bool { return not ln.T.IsRef(ty) and typed.HoldsOwned(ln.T, ty) }
+
+# whether x makes a reference object for a value (E12c) somewhere other than the innermost scope open - where a callee
+# keeping it may still have it once the statement and its block are done
+fn (ln mut lowering&) boxedAway(x typed.Expr&) Bool {
+    return match x {
+        case typed.Expr.Promote(_, _, pr): ln.levels.Len() == 0 or ln.built(pr.Site) != mir.ScopeRef.Scope(ln.top().S)
+        case typed.Expr.Away(_, _, y): ln.boxedAway(y)
+        case typed.Expr.Seq(_, _, q): q.X is not null and ln.boxedAway(q.X!)
+        case _: false
+    }
+}
 
 # x, where it stands, is only read before its statement ends: the call of a function handing back views it is (through
 # a conversion or a temporary's storage given to it) may give its view as it is (call). Its consumer, where known - k, a
