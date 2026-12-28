@@ -2710,7 +2710,7 @@ bc528e9270375437 3da1e8a6821848a9 compiler/jupyter.olang
 275831117231eac8 8ff6a7d155c5bb69 compiler/lineedit.olang
 be0a631c6e218907 9a12ce3d06dabd21 compiler/listing.olang
 1723240d502042ba a9546af6a7315ac2 compiler/load.olang
-a9692b2104824c03 03e3c34833719b1b compiler/lower.olang
+4f1d7bf68f466285 6d0491c59c0698b5 compiler/lower.olang
 28fc7bd63c4d50db f242c663fb936e6c compiler/lsp.olang
 affdbf67fc35d589 aaa506900aa83b76 compiler/mcp.olang
 7c216c1ebf6c50cf 86511305c2a0065b compiler/measure.olang
@@ -3057,6 +3057,7 @@ b92b9f9009878c79 10512059a3af9d68 tests/heldfields.olang
 088eb892c113e59d 7ad2238e873d4f2e tests/intsweep.olang
 432084bd41b5333d c6954ef6aff36237 tests/intwidths.olang
 9cbc2798ee9d36ea 59ddc82a636ae6e5 tests/kept.olang
+c6f2761562728b6a bc8a29c4538bd223 tests/keptarg.olang
 bd1df528c36cb55e 5d569021b19bb941 tests/keptfacts.olang
 5b4bdb13aa3b587f cee127ae08e96886 tests/keptparams.olang
 4c4d9485d7579430 23bce712b3e98630 tests/keyenummod.olang

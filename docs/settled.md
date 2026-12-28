@@ -340,6 +340,8 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   may be a field, element, payload or type argument by value (T7a relaxed): the container's own, a store copying into
   it; `Map<String, V>` holds its own key text, `Map<String&, V>` shares. A by-value array of any size is copied at the
   call where something could tell (D9h, an optimization with no meaning).
+  A value boxed for a reference parameter the callee may keep, in a scope other than the statement's own, is never only read: what it
+  views is copied where the reference goes (2026-12-28).
   A value local made from what a reference names (`d := f.data`) is held as a view of it where nothing in its block
   can write it; a mutable global that may be that storage makes only a call that may store into a global (its
   whole-program fact, `D9h NAME`), a destructor run or an atomic store unquiet - no longer every call (2026-11-24,
