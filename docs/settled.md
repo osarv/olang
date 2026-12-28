@@ -45,6 +45,10 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
 - **`build -llvm DIR` (B27, 2026-12-23).** Writes the LLVM IR of every object of a program, unoptimized, and
   `sources.txt`, the SHA-256 of every file it was made from (modules, embeds, C headers), and compiles nothing. For a
   tool that checks a program by its IR and must know which source it is of. A directory with IR in it is refused.
+- **`olang graph` (B29, 2026-12-28).** For agents: what a tree's `.olang` files define and who calls what (`find`, `show`,
+  `callers`, `calls`, `outline`). Read from tokens, not the checked program, so it answers for code that does not check and
+  takes under a second on the Odysx app; a guessed use is marked `?`, and only named from a file that imports the
+  definition's. Nothing is cached, so an answer is never stale.
 - **`build -mir DIR` (B28, 2026-12-23).** Writes what each function does, step by step (mir.Fn's own lists as `$` renders
   them), with the types, globals and C functions they name, before early freeing (after it with `-free early` written out,
   2026-12-24), and `sources.txt` as B27's. For a tool

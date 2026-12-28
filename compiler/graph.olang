@@ -1,0 +1,693 @@
+# graph - "olang graph" (B29): what a directory's code defines and who calls what, for coding agents. It reads the
+# .olang files under the directory and the standard library, keeps nothing between runs, and writes only to the standard
+# output and error: an answer is always of the files as they are now.
+#
+# It reads the compiler's own tokens, not its typed program, so it answers for code that does not check, and a call it
+# can only guess (a method on a value of unknown type) is marked "?".
+
+import "std/os"
+import "std/io"
+import "std/filepath"
+import "scan"
+import "token"
+
+# one top-level item: a function or method ("Type.Method"), a type, a global or a test
+type Def struct(File I64, Name String, Line I64, From I64, To I64, Sig String, Doc String) {
+    File
+    Name
+    Line      # where it starts, from 1
+    From      # its first token
+    To        # one past its last
+    Sig
+    Doc       # the comment above it, as written
+}
+
+type Src struct(Path String, Text String, Std Bool, Prelude Bool) {
+    Path
+    Text
+    Std
+    Prelude
+    Aliases Map<String, I64>     # an import's name, and the file it names
+}
+
+# a use of a definition from a body: To the definition, or -1 for a method of unknown type named Method
+type Use struct(From I64, To I64, Method String, Line I64) {
+    From
+    To
+    Method
+    Line
+}
+
+type Graph struct(Dir String) {
+    Dir
+    Files Vec<mut Src&>
+    Tokens Vec<scan.Tokens&>        # each file's, by its index
+    Defs Vec<Def&>
+    ByKey Map<String, I64>          # "FILE NAME" to a definition
+    ByName Map<String, Vec<I64>>    # a name, a method's also by its last part
+}
+
+Usage String = "usage: olang graph [-C DIR] COMMAND\n" +
+    "  find WORD...   definitions whose name, signature or comment holds every word (the standard library's too)\n" +
+    "  show NAME      a definition's source; NAME a function, a type or Type.Method\n" +
+    "  callers NAME   where it is used\n" +
+    "  calls NAME     what it uses\n" +
+    "  outline FILE [WORD...]  a file's definitions, a line each\n" +
+    "A use marked ? is a guess: a method called on a value whose type the tool does not read.\n"
+
+fn say(text String&) { try io.Put(text) catch io.Error { } }
+
+fn complain(text String&) { try io.PutErrLn(text) catch io.Error { } }
+
+# 0 found, 1 nothing found, 2 usage or an unreadable input
+fn Mode(args Array<String&>&, std String&) I32 {
+    dir String = "."
+    rest Vec<String&>
+    i I64 = 0
+    for i < args.Len() {
+        if args[i] == "-C" and i + 1 < args.Len() {
+            dir = $args[i + 1]
+            i += 2
+            continue
+        }
+        rest.Push(args[i])
+        i++
+    }
+    if rest.Len() < 2 {
+        say(Usage)
+        return 2
+    }
+    cmd := rest[0]
+    if cmd != "find" and cmd != "show" and cmd != "callers" and cmd != "calls" and cmd != "outline" {
+        say(Usage)
+        return 2
+    }
+    if not os.IsDir(dir) {
+        complain($"olang graph: no directory " + $dir)
+        return 2
+    }
+    g mut Graph& = Graph($dir)
+    g.addTree(dir, "", false, false)
+    g.addTree(std, "std", true, false)
+    g.addTree(filepath.Join(std, "prelude"), "std/prelude", true, true)
+    g.index()
+    if cmd == "find": return g.find(rest)
+    if cmd == "outline": return g.outline(rest)
+    found := g.matching(rest[1])
+    if found.Len() == 0 {
+        complain($"olang graph: nothing is named " + $rest[1] + " (try: olang graph find " + $rest[1] + ")")
+        return 1
+    }
+    if cmd == "show": return g.show(found)
+    uses := g.uses()
+    if cmd == "callers": return g.callers(found, uses)
+    return g.calls(found, uses)
+}
+
+# ---- reading ----
+
+# the .olang files under dir, their paths shown as at/...; build output, test data and hidden folders are left out.
+# The standard library's own folder is read without its subfolders, and twice never
+fn (g mut Graph&) addTree(dir String&, at String&, std Bool, prelude Bool) {
+    listed :~ try os.ReadDir(dir) catch os.Error { return }
+    names Vec<String>
+    for n in listed: names.Push($n)
+    names.Sort(fn(x String, y String) Bool { return x.Compare(y) < 0 })
+    root := realPath(g.Dir)
+    for n in names {
+        if n.StartsWith(".") or n == "build" or n == "testdata": continue
+        path := filepath.Join(dir, n)
+        shown := $at + "/" + $n if at != "" else $n
+        # a link leading out of the tree is not the tree's
+        if not std and not realPath(path).StartsWith($root + "/"): continue
+        if os.IsDir(path) {
+            if not std: g.addTree(path, shown, false, false)
+            continue
+        }
+        if not n.EndsWith(".olang"): continue
+        if g.has(realPath(path)): continue
+        text :~ try os.ReadFile(path) catch os.Error { continue }
+        g.Files.Push(Src($shown, $text, std, prelude))
+    }
+}
+
+fn realPath(path String&) String {
+    r :~ try os.RealPath(path) catch os.Error default ""
+    return $r if r != "" else $path
+}
+
+# whether a file of the standard library was read already, as the directory's own tree
+fn (g Graph&) has(real String&) Bool {
+    for i in range g.Files.Len() {
+        f :~ g.Files[i]
+        here := try os.RealPath(filepath.Join(g.Dir, f.Path)) catch os.Error default ""
+        if here == real: return true
+    }
+    return false
+}
+
+fn (g mut Graph&) index() {
+    for fi in range g.Files.Len() {
+        g.Tokens.Push(scan.Tokens.Scan(g.Files[fi].Text))
+        g.items(fi)
+    }
+    for fi in range g.Files.Len(): g.imports(fi)
+    g.keys()
+}
+
+# the items of a file: each starts at a token in the first column outside every brace, and ends where the next starts
+fn (g mut Graph&) items(fi I64) {
+    f :~ g.Files[fi]
+    toks :~ g.Tokens[fi].Toks
+    depth I64 = 0
+    starts Vec<I64>
+    for i in range toks.Len() {
+        k := toks[i].Kind
+        if depth == 0 and toks[i].Has(token.LineStart) and begins(k): starts.Push(i)
+        if k == token.Tok.LBrace: depth++
+        if k == token.Tok.RBrace and depth > 0: depth--
+    }
+    line I64 = 1
+    at I64 = 0
+    for s in range starts.Len() {
+        from := starts[s]
+        to := starts[s + 1] if s + 1 < starts.Len() else toks.Len() - 1
+        for at < I64(toks[from].Start) {
+            if f.Text[at] == '\n': line++
+            at++
+        }
+        g.item(fi, from, to, line)
+    }
+}
+
+fn begins(k token.Tok) Bool {
+    return k == token.Tok.Fn or k == token.Tok.Type or k == token.Tok.Test or k == token.Tok.Iden or
+        k == token.Tok.Import or k == token.Tok.Extern or k == token.Tok.If
+}
+
+fn (g mut Graph&) item(fi I64, from I64, to I64, line I64) {
+    f :~ g.Files[fi]
+    toks :~ g.Tokens[fi].Toks
+    k := toks[from].Kind
+    if k == token.Tok.Import or k == token.Tok.If: return
+    name String = ""
+    if k == token.Tok.Fn: name = g.fnName(fi, from)
+    if (k == token.Tok.Type or k == token.Tok.Extern) and from + 1 < to: name = $g.text(fi, from + 1)
+    if k == token.Tok.Type and from + 3 < to and toks[from + 2].Kind == token.Tok.Dot: name = name + "." + $g.text(fi, from + 3)
+    if k == token.Tok.Test and from + 1 < to: name = $"test " + $g.text(fi, from + 1)
+    if k == token.Tok.Iden: name = $g.text(fi, from)
+    if name == "": return
+    start := I64(toks[from].Start)
+    brace I64 = -1
+    parens I64 = 0
+    for i in range from, to {
+        t := toks[i].Kind
+        if t == token.Tok.LParen or t == token.Tok.LBrack: parens++
+        if t == token.Tok.RParen or t == token.Tok.RBrack: parens--
+        if t == token.Tok.LBrace and parens == 0 {
+            brace = i
+            break
+        }
+    }
+    cut := I64(toks[brace].Start) if brace >= 0 else lineEnd(f.Text, start)
+    sig := oneLine(f.Text[start:cut])
+    g.Defs.Push(Def(fi, name, line, from, to, sig, commentAbove(f.Text, start)))
+}
+
+# "name", or "Type.name" for a method and a builder
+fn (g Graph&) fnName(fi I64, from I64) String {
+    toks :~ g.Tokens[fi].Toks
+    i := from + 1
+    owner String = ""
+    if i < toks.Len() and toks[i].Kind == token.Tok.LParen {
+        # the receiver: "(name [mut] path.Type<...>&)" - its type the last name of the path
+        j := i + 2
+        for j < toks.Len() and toks[j].Kind != token.Tok.RParen and toks[j].Kind != token.Tok.Lt {
+            if toks[j].Kind == token.Tok.Iden: owner = $g.text(fi, j)
+            j++
+        }
+        parens I64 = 0
+        for i < toks.Len() {
+            if toks[i].Kind == token.Tok.LParen: parens++
+            if toks[i].Kind == token.Tok.RParen: parens--
+            i++
+            if parens == 0: break
+        }
+    }
+    if i >= toks.Len() or toks[i].Kind != token.Tok.Iden: return ""
+    name := $g.text(fi, i)
+    if i + 2 < toks.Len() and toks[i + 1].Kind == token.Tok.Dot: return name + "." + $g.text(fi, i + 2)
+    if owner != "": return owner + "." + name
+    return name
+}
+
+fn (g Graph&) text(fi I64, i I64) String& {
+    f :~ g.Files[fi]
+    t :~ g.Tokens[fi].Toks[i]
+    return f.Text[I64(t.Start):I64(t.End)]
+}
+
+fn lineEnd(t String&, from I64) I64 {
+    i := from
+    for i < t.Len() and t[i] != '\n': i++
+    return i
+}
+
+fn lineStart(t String&, at I64) I64 {
+    i := at
+    for i > 0 and t[i - 1] != '\n': i--
+    return i
+}
+
+# the comment lines right above at
+fn commentAbove(t String&, at I64) String {
+    end := lineStart(t, at)
+    from := end
+    for from > 0 {
+        p := lineStart(t, from - 1)
+        if not t[p:from - 1].StartsWith("#"): break
+        from = p
+    }
+    return $t[from:end]
+}
+
+fn oneLine(t String&) String {
+    out := StringBuilder()
+    space := false
+    for i in range t.Len() {
+        ch := t[i]
+        if ch == ' ' or ch == '\n' or ch == '\t' {
+            space = true
+            continue
+        }
+        if space and out.Len() > 0: out.PushChar(' ')
+        space = false
+        out.PushChar(ch)
+    }
+    return out.ToString()
+}
+
+# a file's import lines, each name it can be written by and the file among those read that it names
+fn (g mut Graph&) imports(fi I64) {
+    f :~ g.Files[fi]
+    toks :~ g.Tokens[fi].Toks
+    for i in range toks.Len() {
+        if toks[i].Kind != token.Tok.Import: continue
+        alias String = ""
+        j := i + 1
+        if j < toks.Len() and toks[j].Kind == token.Tok.Iden {
+            alias = $g.text(fi, j)
+            j++
+        }
+        if j >= toks.Len() or toks[j].Kind != token.Tok.StrLit: continue
+        quoted := g.text(fi, j)
+        spec := quoted[1:quoted.Len() - 1]
+        if alias == "": alias = $filepath.Base(spec)
+        want := $spec + ".olang" if spec.StartsWith("std/") else $filepath.Join(filepath.Dir(f.Path), spec) + ".olang"
+        for other in range g.Files.Len() {
+            if g.Files[other].Path == want: f.Aliases.Put($alias, other)
+        }
+    }
+}
+
+# ---- names ----
+
+fn key(fi I64, name String&) String { return $fi + " " + $name }
+
+# each name's definitions: a method's under "Type.Method" and under ".Method"
+fn (g mut Graph&) name(name String&, d I64) {
+    g.ByName.Update($name, Vec<I64>(), fn(v Vec<I64>) Vec<I64> { return v })
+    list :~ try g.ByName.RefMut($name) catch MapError { return }
+    list.Push(d)
+}
+
+fn (g mut Graph&) keys() {
+    for d in range g.Defs.Len() {
+        def :~ g.Defs[d]
+        g.ByKey.Put(key(def.File, def.Name), d)
+        g.name(def.Name, d)
+        dot := try def.Name.FindByte('.') catch default -1
+        if dot >= 0: g.name(def.Name[dot:], d)
+    }
+}
+
+fn (g Graph&) named(name String&) Vec<I64> {
+    out Vec<I64>
+    list := try g.ByName.Ref($name) catch MapError { return out }
+    for d in list: out.Push(d)
+    return out
+}
+
+# NAME as written: a definition's name, "file.name" or "path/file.olang:name" to pick among several
+fn (g Graph&) matching(name String&) Vec<I64> {
+    found := g.named(name)
+    if found.Len() > 0: return found
+    dot := try name.FindByte('.') catch default -1
+    if dot < 0: return g.named($"." + $name)
+    for d in g.named(name[dot + 1:]) {
+        path := g.Files[g.Defs[d].File].Path
+        if filepath.Base(path) == $name[:dot] + ".olang": found.Push(d)
+    }
+    return found
+}
+
+# ---- uses ----
+
+# every use in the directory's own files (the standard library's are not asked about)
+fn (g Graph&) uses() Vec<Use&> {
+    out Vec<Use&>
+    for d in range g.Defs.Len() {
+        if not g.Files[g.Defs[d].File].Std: g.usesOf(d, out)
+    }
+    return out
+}
+
+fn (g Graph&) usesOf(d I64, out mut Vec<Use&>&) {
+    def :~ g.Defs[d]
+    fi := def.File
+    f :~ g.Files[fi]
+    toks :~ g.Tokens[fi].Toks
+    types Map<String, String>     # a local name, and the type it was declared or made with
+    line := def.Line
+    at := I64(toks[def.From].Start)
+    for i in range def.From, def.To {
+        for at < I64(toks[i].Start) {
+            if f.Text[at] == '\n': line++
+            at++
+        }
+        if toks[i].Kind != token.Tok.Iden: continue
+        g.declared(fi, i, types)
+        if i == def.From: continue
+        prev := toks[i - 1].Kind
+        if prev == token.Tok.Fn: continue
+        name := g.text(fi, i)
+        called := g.callAt(fi, i + 1, def.To)
+        if prev != token.Tok.Dot {
+            # a bare name: this file's, else the prelude's; a mention without "(" is a function passed on
+            to := g.bare(fi, name)
+            if to >= 0 and to != d and (called or g.Defs[to].Sig.StartsWith("fn ")): out.Push(Use(d, to, "", line))
+            continue
+        }
+        if i < 2: continue
+        q := g.text(fi, i - 2)
+        simple := toks[i - 2].Kind == token.Tok.Iden and (i < 3 or toks[i - 3].Kind != token.Tok.Dot)
+        if simple {
+            mod := try f.Aliases.Get($q) catch MapError default -1
+            if mod >= 0 {
+                to := try g.ByKey.Get(key(mod, name)) catch MapError default -1
+                if to >= 0: out.Push(Use(d, to, "", line))
+                continue
+            }
+        }
+        if not called: continue
+        owner := try types.Get($q) catch MapError default $q
+        if simple {
+            to := g.one($owner + "." + $name)
+            if to >= 0 {
+                out.Push(Use(d, to, "", line))
+                continue
+            }
+        }
+        if g.named($"." + $name).Len() > 0: out.Push(Use(d, -1, $name, line))
+    }
+}
+
+# "x T" in a parameter list or a declaration, and "x := T(...)": x's type
+fn (g Graph&) declared(fi I64, i I64, types mut Map<String, String>&) {
+    toks :~ g.Tokens[fi].Toks
+    if i + 2 >= toks.Len(): return
+    j := i + 1
+    if toks[j].Kind == token.Tok.Define or toks[j].Kind == token.Tok.Mut: j++
+    if j >= toks.Len() or toks[j].Kind != token.Tok.Iden or toks[j].Has(token.LineBreak): return
+    if j + 2 < toks.Len() and toks[j + 1].Kind == token.Tok.Dot: j += 2
+    t := g.text(fi, j)
+    if t.Len() > 0 and t[0].IsUpper(): types.Put($g.text(fi, i), $t)
+}
+
+# whether token i opens a call: "(", or "<...>(" of type arguments
+fn (g Graph&) callAt(fi I64, i I64, to I64) Bool {
+    toks :~ g.Tokens[fi].Toks
+    if i >= to: return false
+    if toks[i].Kind == token.Tok.LParen: return not toks[i].Has(token.Space)
+    if toks[i].Kind != token.Tok.Lt or toks[i].Has(token.Space): return false
+    depth I64 = 0
+    for j in range i, to {
+        k := toks[j].Kind
+        if k == token.Tok.Lt: depth++
+        if k == token.Tok.Gt: depth--
+        if k == token.Tok.Shr: depth -= 2
+        if depth <= 0: return j + 1 < to and toks[j + 1].Kind == token.Tok.LParen
+    }
+    return false
+}
+
+fn (g Graph&) bare(fi I64, name String&) I64 {
+    here := try g.ByKey.Get(key(fi, name)) catch MapError default -1
+    if here >= 0: return here
+    for d in g.named(name) {
+        if g.Files[g.Defs[d].File].Prelude: return d
+    }
+    return -1
+}
+
+# the definition of that name, where there is exactly one
+fn (g Graph&) one(name String&) I64 {
+    list := g.named(name)
+    if list.Len() == 1: return list[0]
+    return -1
+}
+
+# whether file fi is, or imports, the file of one of the definitions: where a guessed use is worth naming
+fn (g Graph&) near(fi I64, found Vec<I64>&) Bool {
+    for d in found {
+        target := g.Defs[d].File
+        if fi == target: return true
+        for e in g.Files[fi].Aliases.Iter() {
+            if e.Value == target: return true
+        }
+    }
+    return false
+}
+
+# ---- answers ----
+
+fn (g Graph&) where(d I64) String {
+    def :~ g.Defs[d]
+    return g.Files[def.File].Path + ":" + $def.Line
+}
+
+fn firstLine(doc String&) String {
+    if doc.Len() == 0: return ""
+    line := doc[:lineEnd(doc, 0)]
+    return "  " + short(line, 100)
+}
+
+fn short(t String&, n I64) String {
+    if t.Len() <= n: return $t
+    # not inside a character of several bytes
+    for n > 0 and t[n] >= 128 and t[n] < 192: n--
+    return t[:n] + "..."
+}
+
+fn (g Graph&) row(d I64) String {
+    def :~ g.Defs[d]
+    return g.where(d) + "  " + short(def.Sig, 150) + firstLine(def.Doc) + "\n"
+}
+
+fn (g Graph&) find(rest Vec<String&>&) I32 {
+    words Vec<String>
+    for i in range 1, rest.Len(): words.Push(rest[i].ToLower())
+    ranks mut Array<Vec<I64>>& = Array<Vec<I64>>(5)
+    total I64 = 0
+    for d in range g.Defs.Len() {
+        def :~ g.Defs[d]
+        name := def.Name.ToLower()
+        all := def.Name.ToLower() + " " + def.Sig.ToLower() + " " + def.Doc.ToLower()
+        if not holds(all, words): continue
+        total++
+        rank I64 = 0 if holds(name, words) else 1
+        if g.Files[def.File].Std: rank += 2
+        if def.Name.StartsWith("test "): rank = 4
+        ranks[rank].Push(d)
+    }
+    shown I64 = 0
+    for r in range 5 {
+        for d in ranks[r] {
+            if shown == 25: break
+            say(g.row(d))
+            shown++
+        }
+    }
+    if total > shown: say($"(" + $(total - shown) + " more; add a word to narrow)\n")
+    return 1 if total == 0 else 0
+}
+
+fn holds(text String&, words Vec<String>&) Bool {
+    for w in words {
+        at := try text.Find(w) catch default -1
+        if at < 0: return false
+    }
+    return true
+}
+
+fn (g Graph&) show(found Vec<I64>&) I32 {
+    if found.Len() > 3 {
+        say($"" + $found.Len() + " definitions; name one as file.name:\n")
+        for d in found: say(g.row(d))
+        return 0
+    }
+    for d in found {
+        def :~ g.Defs[d]
+        f :~ g.Files[def.File]
+        toks :~ g.Tokens[def.File].Toks
+        from := I64(toks[def.From].Start)
+        to := from
+        # to the end of the item's last token: the comment above the next item is not it
+        for i in range def.From, def.To {
+            if I64(toks[i].End) > to: to = I64(toks[i].End)
+        }
+        say($"== " + g.where(d) + "\n" + def.Doc + $f.Text[from:to] + "\n")
+    }
+    return 0
+}
+
+# outline FILE [WORD...]: the file's definitions, those holding every word
+fn (g Graph&) outline(rest Vec<String&>&) I32 {
+    file := rest[1]
+    words Vec<String>
+    for i in range 2, rest.Len(): words.Push(rest[i].ToLower())
+    n I64 = 0
+    for fi in range g.Files.Len() {
+        path := g.Files[fi].Path
+        if path != file and not path.EndsWith($"/" + $file): continue
+        say($"== " + $path + "\n")
+        for d in range g.Defs.Len() {
+            def :~ g.Defs[d]
+            if def.File != fi or def.Name.StartsWith("test "): continue
+            if not holds(def.Sig.ToLower() + " " + def.Doc.ToLower(), words): continue
+            say($"" + $def.Line + "  " + short(def.Sig, 120) + "\n")
+        }
+        n++
+    }
+    if n == 0 {
+        complain($"olang graph: no file " + $file)
+        return 1
+    }
+    return 0
+}
+
+fn (g Graph&) callers(found Vec<I64>&, uses Vec<Use&>&) I32 {
+    wanted Map<I64, Bool>
+    methods Map<String, Bool>
+    for d in found {
+        wanted.Put(d, true)
+        name := g.Defs[d].Name
+        dot := try name.FindByte('.') catch default -1
+        if dot >= 0: methods.Put($name[dot + 1:], true)
+    }
+    for d in found: say(g.row(d))
+    # one row a caller and certainty, its lines listed
+    order Vec<String>
+    lines Map<String, String>
+    for i in range uses.Len() {
+        u := uses[i]
+        sure := u.To >= 0 and u.To in wanted
+        if not sure and (u.To >= 0 or not methods.Has(u.Method)): continue
+        def :~ g.Defs[u.From]
+        if not sure and not g.near(def.File, found): continue
+        if u.To == u.From and u.Line == def.Line: continue    # the definition's own name
+        row := $"  " + g.Files[def.File].Path + "  " + def.Name + ("" if sure else " ?") + "  line "
+        if not lines.Has(row) {
+            order.Push($row)
+            lines.Put($row, $u.Line)
+            continue
+        }
+        had := try lines.Get(row) catch MapError default ""
+        lines.Put($row, had + "," + $u.Line)
+    }
+    for i in range order.Len() {
+        if i == 40 {
+            say($"(" + $(order.Len() - i) + " more callers)\n")
+            break
+        }
+        say(order[i] + (try lines.Get(order[i]) catch MapError default "") + "\n")
+    }
+    if order.Len() == 0: say("  no use found\n")
+    return 0
+}
+
+fn (g Graph&) calls(found Vec<I64>&, uses Vec<Use&>&) I32 {
+    for d in found {
+        say(g.row(d))
+        seen Map<String, Bool>
+        unknown := StringBuilder()
+        for i in range uses.Len() {
+            u := uses[i]
+            if u.From != d: continue
+            text := $"  " + g.where(u.To) + "  " + g.Defs[u.To].Name if u.To >= 0 else $" ." + u.Method
+            if seen.Has(text): continue
+            seen.Put($text, true)
+            if u.To >= 0: say($text + "\n")
+            else: unknown.Push(text)
+        }
+        if unknown.Len() > 0: say($"  ? methods of values not typed here:" + unknown.ToString() + "\n")
+    }
+    return 0
+}
+
+# ---- tests ----
+
+fn fixture(dir String&, name String&, text String&) {
+    try os.WriteFile(filepath.Join(dir, name), text) catch os.Error { unreachable "the fixture was not written" }
+}
+
+test "definitions and who uses them" {
+    dir :~ try os.MkTemp(prefix = "olang-graph-") catch os.Error { unreachable "no scratch directory" }
+    defer { try os.RemoveAll(dir) catch os.Error { } }
+    fixture(dir, "shape.olang", "# a box\ntype Box struct(W I64) { W }\n\n# its area\nfn (b Box&) Area() I64 { return b.W * b.W }\n\n# twice n\nfn Twice(n I64) I64 { return n + n }\n")
+    fixture(dir, "main.olang", "import shape \"shape\"\n\nfn report(b shape.Box&) I64 { return shape.Twice(b.Area()) }\n\nfn Area() I64 { return 0 }\n\nfn main() {\n    x := report(shape.Box(2))\n    y := Area()\n}\n")
+    fixture(dir, "alone.olang", "fn far(v I64) I64 { return v.Area() }\n")
+    g mut Graph& = Graph($dir)
+    g.addTree(dir, "", false, false)
+    g.index()
+    found := g.matching("Box.Area")
+    assert found.Len() == 1
+    assert g.where(found[0]) == "shape.olang:5"
+    assert g.Defs[found[0]].Doc == "# its area\n"
+    assert g.matching("shape.Twice").Len() == 1
+    uses := g.uses()
+    twice := g.matching("Twice")[0]
+    area := found[0]
+    sure I64 = 0
+    guesses I64 = 0
+    for i in range uses.Len() {
+        u := uses[i]
+        if u.To == twice: sure++
+        if u.To == area and g.Defs[u.From].Name == "report": sure++
+        if u.To == -1 and g.near(g.Defs[u.From].File, found): guesses++
+    }
+    # report's two calls; "far" imports nothing of shape, so its v.Area() is not named
+    assert sure == 2
+    assert guesses == 0
+}
+
+test "no words is a usage error" {
+    assert Mode(Array<String&>(0), "std") == 2
+    assert Mode(Array<String&>["find"], "std") == 2
+}
+
+test "nothing outside the directory is read" {
+    dir :~ try os.MkTemp(prefix = "olang-graph-") catch os.Error { unreachable "no scratch directory" }
+    defer { try os.RemoveAll(dir) catch os.Error { } }
+    inside := filepath.Join(dir, "in")
+    try os.MkDir(inside) catch os.Error { unreachable "no folder" }
+    fixture(dir, "outside.olang", "fn Secret() I64 { return 1 }\n")
+    fixture(inside, "kept.olang", "fn Kept() I64 { return 1 }\n")
+    ln := try os.Output.Exec("ln", "-s", filepath.Join(dir, "outside.olang"), filepath.Join(inside, "linked.olang")) catch os.Error { unreachable "no ln" }
+    assert ln.Status == 0
+    g mut Graph& = Graph($inside)
+    g.addTree(inside, "", false, false)
+    g.index()
+    assert g.matching("Kept").Len() == 1
+    assert g.matching("Secret").Len() == 0
+}
