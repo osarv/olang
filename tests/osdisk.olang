@@ -96,3 +96,11 @@ fn alive(pid I64) Bool {
     s := try os.ReadFile("/proc/" + $pid + "/status") catch { return false }
     return not s.Contains("State:\tZ")
 }
+
+test "WriteFile on a full disk fails, whatever an earlier call left as its reason" {
+    if TargetOs != "linux": return
+    try os.ReadFile("build/os_disk/nowhere") catch { } # leaves NotFound as the last reason
+    failed := false
+    try os.WriteFile("/dev/full", "x") catch os.Error.Failed e { failed = e.path == "/dev/full" } catch { }
+    assert failed
+}
