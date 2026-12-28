@@ -123,7 +123,7 @@ fn copyOut(fill fn&(buf mut Array<U8>&) I64, path String& = "") String& ? Error 
     n := fill(Array<U8>(0))
     for {
         try check(n, path)
-        text := Array<U8>(n)
+        text mut Array<U8>& = Array<U8>(n)
         got := fill(text)
         if got <= n {
             try check(got, path)
@@ -736,7 +736,8 @@ fn closeAndRaise(fd I32, code I32, path String&) ? Error {
 # the file at "path" holding "data" and nothing else: created, or emptied first when it is there already
 fn WriteFile(path String&, data Array<U8>&) ? Error {
     f := try File.Create(path)
-    try f.Write(data) catch io.Error { try raise(__olang_err(), path) }
+    # (a write that moved nothing and called it no failure leaves no reason behind)
+    try f.Write(data) catch io.Error.Failed { try raise(__olang_err(), path) } catch io.Error.Partial { try raise(0, path) }
 }
 
 # an open file: read and written through its descriptor - by io.Reader, io.Writer and io.Lines, which take it by

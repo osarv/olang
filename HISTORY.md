@@ -45456,3 +45456,9 @@ looked through the promotion that makes the value's box: so `Push(x T)`, which s
 statement's block (or, the viewed storage unchanged in it, not copied at all) while the box lived where the Vec's
 elements do. A value boxed for a reference parameter the callee may keep a name of (`keepsNoRef`) is never read where it
 stands now. The same held for a text a call handed back (`Push(upper(t))`). Test: tests/keptarg.olang.
+
+**std/os: two calls made plainer: `copyOut` and `WriteFile` (2026-12-28).** Two small changes, found with Eldprov on
+programs that read a key with `os.Env` and write a file. `copyOut` holds the array it fills as a reference (`text mut Array<U8>& =
+Array<U8>(n)`), as it hands it on as one, so its length is seen to be `n` where the slice is taken. `WriteFile` asked `__olang_err()` for
+the reason also where a write took only a part and no call had failed: the number there was of some earlier call. It raises
+code 0 with the path then. Test: tests/osdisk.olang (a full device).
