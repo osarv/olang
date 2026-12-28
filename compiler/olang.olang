@@ -131,7 +131,7 @@ ModeUsage Array<String&> = Array<String&>[
     "olang api OLD NEW FILE.olang|DIR"
     "olang serve jupyter [OPTION...] CONNECTION_FILE | -install"
     "olang check [OPTION...] FILE.olang"
-    "olang graph [-C DIR] find WORD...|show NAME|callers NAME|calls NAME|outline FILE [WORD...]"
+    "olang graph [-C DIR] find|show|callers|calls|outline|path|impact|unused|export ..."
 ]
 ModeWhat Array<String&> = Array<String&>[
     "scripting mode: builds the program FILE.olang is the root of as build does, into olang's cache - nothing is written beside you - and runs it with the arguments after the file, options before it (B3g); a notebook FILE.ipynb has its code cells run in order and their outputs written back (B24)"
@@ -151,7 +151,7 @@ ModeWhat Array<String&> = Array<String&>[
     "lists what a module's exported interface gained, lost and changed between two versions - commits or directories - each change marked as breaking importers or not (B21)"
     "serves a Jupyter kernel on the ports CONNECTION_FILE names, each notebook cell run as the prompt runs one (B23)"
     "checks the program FILE.olang is the root of as build does, building nothing, and writes its diagnostics as JSON on the standard output - each with its file, line, column, rule, message, notes and the fixes that are certain - for agents and scripts (B26)"
-    "says what the .olang files under DIR define and who calls what - find, show, callers, calls, outline - for agents to read code with fewer tokens (B29)"
+    "says what the .olang files under DIR define and who calls what, as a graph, for agents to read code with fewer tokens (B29)"
 ]
 
 # the options: their word, the value that follows ("" for none), the modes they apply to (a bit per mode number) and
