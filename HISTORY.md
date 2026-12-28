@@ -45437,3 +45437,13 @@ released the starting value as a region it never was - a crash in `__olang_regio
 `-quick -checked`. A mutable global is a candidate whether or not this program assigns it now (`free.globalCand`), as fields
 already were, so its module is written alike everywhere, guarded by the decision. Test: checks scenario `reuseglobal`
 (OLANG_CHECKREUSE said "kept differs" before).
+
+## 2026-12-28: a value a callee keeps through a reference parameter is not "only read" (D9h; found by the code graph)
+
+`name := $t[0:n]; g.Defs.Push(Def(name))` into a `Vec<Def&>` compiled clean and the name dangled once the pushing function
+returned. A constructor's instance views what it is given, and D9h copies it where it goes unless it is only read where
+it stands. Lowering took an argument for any read-only reference parameter of a call returning nothing as only read, and
+looked through the promotion that makes the value's box: so `Push(x T)`, which stores `x`, had the view copied into the
+statement's block (or, the viewed storage unchanged in it, not copied at all) while the box lived where the Vec's
+elements do. An argument for a reference parameter the callee may keep a name of (`keepsNoRef`) is never read where it
+stands now. The same held for a text a call handed back (`Push(upper(t))`). Test: tests/keptarg.olang.

@@ -5763,7 +5763,10 @@ fn (ln mut lowering&) args(c typed.Call&, callee mir.Callee, ty types.TypeId) mi
         # read where it stands, and a view it holds is copied where the call's obligations put it, not into the
         # statement's block: `v.Push(Res("r" + $k))` in a loop, under -free late, held text the turn's scope released)
         moved := byValue and t.Unique(ps[i])
-        if not moved and reads and i < ps.Len() and not (t.IsRef(ps[i]) and (t.PermOf(ps[i]) & types.Writable) != 0) and (not byValue or not ln.L.writesParam(body, i)) {
+        # (nor one for a reference parameter the callee may keep a name of - Push storing its "x D&": a value promoted
+        # for it lives where the reference goes, so a view it holds is copied there, never into the statement's block)
+        mayKeep := i < ps.Len() and t.IsRef(ps[i]) and not ln.L.keepsNoRef(body, i)
+        if not moved and not mayKeep and reads and i < ps.Len() and not (t.IsRef(ps[i]) and (t.PermOf(ps[i]) & types.Writable) != 0) and (not byValue or not ln.L.writesParam(body, i)) {
             ln.readHere(a, c if plain else null)
         } else if not moved and byValue and not task and ln.unviewedArg(body, ty, i) {
             # (gap 22, review4's c2: nor is one for a by-value parameter the callee preserves and hands back no view of,
