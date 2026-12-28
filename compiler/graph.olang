@@ -152,6 +152,7 @@ fn (g mut Graph&) index() {
         g.items(fi)
     }
     for fi in range g.Files.Len(): g.imports(fi)
+    g.keys()
 }
 
 # the items of a file: each starts at a token in the first column outside every brace, and ends where the next starts
@@ -338,8 +339,7 @@ fn (g Graph&) named(name String&) Vec<I64> {
 }
 
 # NAME as written: a definition's name, "file.name" or "path/file.olang:name" to pick among several
-fn (g mut Graph&) matching(name String&) Vec<I64> {
-    g.keys()
+fn (g Graph&) matching(name String&) Vec<I64> {
     found := g.named(name)
     if found.Len() > 0: return found
     dot := try name.FindByte('.') catch default -1

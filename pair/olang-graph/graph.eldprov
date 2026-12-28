@@ -1,0 +1,20 @@
+eldprov 1
+# What `olang graph` must and must never do. Written blind from INTERFACE.md, never from the code.
+# The code thread never edits this file; ask for changes through INTERFACE.md. No promise may be DISPROVED when merging.
+# These lines cover compiler/graph and everything it calls, not the rest of the compiler.
+# Not said here, because the language can't: that it reads only under DIR, the named FILE and std (they are known only
+# when it runs). A test has to cover that.
+
+module compiler/graph:
+  only reads files and writes to terminal   # answers and mistakes; nothing else at all
+  never writes files                        # no cache and no index on disk
+  never deletes files                       # renaming a file counts too
+  never uses network                        # remote imports are not fetched
+  never starts programs
+
+function compiler/graph.Mode:
+  never fails                               # broken source files included
+  finishes
+  is memory safe
+  result is between 0 and 2                 # 0 found, 1 nothing found, 2 usage or unreadable input
+  result equals 2 when length of args equals 0   # no question asked
