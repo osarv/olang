@@ -121,7 +121,7 @@ fn check(result I64, path String& = "") ? Error {
 # being written to can.
 fn copyOut(fill fn&(buf mut Array<U8>&) I64, path String& = "") String& ? Error {
     n := fill(Array<U8>(0))
-    for _ in range 1000 {                               # (a directory that grows a thousand times over is given up on)
+    for _ in range 1000 {                               # (names that keep growing while they are read are given up on)
         try check(n, path)
         text := Array<U8>(n)
         got := fill(text)

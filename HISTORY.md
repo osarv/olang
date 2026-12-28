@@ -45487,3 +45487,16 @@ typed edge, so it walks: `path`, `impact`, `unused`, `export`. Two gaps showed o
 top-level `if` were skipped (items are now statements outside every brace that does not itself hold items), and a name
 defined once a branch got edges to one branch only. `unused` reports within the tree it was given: a program elsewhere
 may use what it lists.
+
+## 2026-12-28: Loops of the library and of `olang graph` go round a written number of times (B29; asked by Eldprov)
+
+Eldprov's `finishes` of `olang graph` needs to see each loop end, in the graph, the scanner and the library below them. Where a loop
+went on until it met something, it now also has a number of rounds it can't pass, worked out from what it walks; nothing it
+answers changes.
+- Map: a walk along a chain of slots takes at most as many steps as there are slots. The sort: every search, merge and
+  rotation is over a range. Vec.Truncate stops at 0 too; String.Split counts its pieces over the text's bytes; filepath.Clean.
+- os.ReadFile of a file that says it has no length (as in /proc) grows its buffer at most 64 times, doubling each time, and a
+  folder's names that keep growing while they are read are given up on after 1000 tries; past that both fail with `Error.Failed`.
+- The scanner's runs, strings and comments; the graph's names and comments, and a file's imports as a list beside the table.
+Speed: sorting a million numbers or texts as before; Map's Put and Get within the noise of the machine, at most a tenth slower.
+A merge of two runs written as one loop was 40% slower and was not kept.
