@@ -755,7 +755,7 @@ fn show(found Vec<Def&>&) I32 {
 
 # outline FILE [WORD...]: the file's definitions, those holding every word
 fn (g Graph&) outline(rest Vec<String&>&) I32 {
-    file := rest[1]
+    file := word(rest, 1)
     words Vec<String>
     for i in range 2, rest.Len(): words.Push(rest[i].ToLower())
     n I64 = 0
