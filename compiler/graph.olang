@@ -977,8 +977,8 @@ fn (g Graph&) export() I32 {
     sep = ""
     for f in g.Files {
         if f.Std: continue
-        for e in f.Aliases.Iter() {
-            other :~ try g.Files.Get(e.Value) catch { continue }
+        for no in f.Imports {
+            other :~ try g.Files.Get(no) catch { continue }
             say($sep + "[" + quoted(f.Path) + "," + quoted(other.Path) + "]")
             sep = ",\n"
         }
