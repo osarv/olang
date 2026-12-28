@@ -1,0 +1,45 @@
+# D9h: a copy a Vec's At hands back (`v[i]`, `for t in v`) of a value holding a writable reference too is made where the
+# local lives, not where the reference leads - the Vec's scope, which kept every copy (3 MB a walk here, the Odysx
+# app's memory); a view of such a copy kept longer still moves it where the view is kept
+import "std/io"
+
+type Turn struct() {
+    Text Vec<U8> = Vec<U8>()
+    data mut Array<U8>& = Array<U8>(1)
+}
+
+fn walk(v mut Vec<Turn>&) I64 {
+    n := 0
+    for t in v: n += t.Text.Len()
+    for i in range v.Len() {
+        t := v[i]
+        n += t.Text.Len()
+    }
+    return n
+}
+
+fn keepViews(v mut Vec<Turn>&, keep mut Vec<Array<U8>&>&) {
+    for t in v: keep.Push(t.Text.View())
+}
+
+fn shown(v mut Vec<Turn>&) String {
+    keep := Vec<Array<U8>&>()
+    keepViews(v, keep)
+    junk := Vec<U8>()
+    for _ in range 10000: junk.Push(55)
+    n := 0
+    for k in keep: n = n * 100 + I64(k[0])
+    return $n + " " + $junk.Len()
+}
+
+fn main() ? {
+    v := Vec<Turn>()
+    for i in range 3 {
+        t := Turn()
+        for _ in range 1000: t.Text.Push(U8(i + 10))
+        v.Push(t)
+    }
+    s := 0
+    for _ in range 2000: s += walk(v)
+    try io.PutLn($s + " " + shown(v))
+}
