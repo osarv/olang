@@ -238,7 +238,8 @@ fn sortByPositions<T ? E>(a mut Array<T>&, less fn&(x T, y T) Bool ? E) ? E {
     }
     pos := Array<I64>(sortBlock if n > sortBlock else n)
     lo I64 = 0
-    for lo < n {
+    for _ in range n {                       # (a block or more each round)
+        if lo >= n: break
         hi I64 = lo + sortBlock
         if hi > n: hi = n
         p :~ pos[:hi - lo]
@@ -248,9 +249,11 @@ fn sortByPositions<T ? E>(a mut Array<T>&, less fn&(x T, y T) Bool ? E) ? E {
         lo = hi
     }
     block I64 = sortBlock
-    for block < n {
+    for _ in range 64 {                      # (twice as long each round: no array is left after 64)
+        if block >= n: break
         lo = 0
-        for lo + block < n {
+        for _ in range n {
+            if lo + block >= n: break
             hi I64 = lo + 2 * block
             if hi > n: hi = n
             try sortMerge(a, lo, lo + block, hi, less, 64)
@@ -265,7 +268,8 @@ fn sortMergeBuffered<T ? E>(a mut Array<T>&, less fn&(x T, y T) Bool ? E) ? E {
     n I64 = a.Len()
     run I64 = sortRun
     lo I64 = 0
-    for lo < n {
+    for _ in range n {                       # (a run or more each round)
+        if lo >= n: break
         hi I64 = lo + run
         if hi > n: hi = n
         try sortInsertion(a, lo, hi, less)
@@ -274,7 +278,8 @@ fn sortMergeBuffered<T ? E>(a mut Array<T>&, less fn&(x T, y T) Bool ? E) ? E {
     if n <= run: return
     scratch := Array<T>((n + 1) / 2, a[0])     # filled with an element, which needs no zero value of T (D13c)
     lo = 0                                   # each block's merges first, while it is in the cache, then the blocks'
-    for lo < n {
+    for _ in range n {
+        if lo >= n: break
         hi I64 = lo + sortBlock
         if hi > n: hi = n
         try sortMergeRuns(a, scratch, lo, hi, run, less)
@@ -285,9 +290,11 @@ fn sortMergeBuffered<T ? E>(a mut Array<T>&, less fn&(x T, y T) Bool ? E) ? E {
 
 # merges the sorted runs of a[from:to], each "run" long but the last, pairwise into runs twice as long until one is left
 fn sortMergeRuns<T ? E>(a mut Array<T>&, scratch mut Array<T>&, from I64, to I64, run I64, less fn&(x T, y T) Bool ? E) ? E {
-    for run < to - from {
+    for _ in range 64 {                      # (twice as long each round: no array is left after 64)
+        if run >= to - from: break
         lo I64 = from
-        for lo + run < to {
+        for _ in range from, to {
+            if lo + run >= to: break
             m I64 = lo + run
             hi I64 = m + run
             if hi > to: hi = to
@@ -309,7 +316,8 @@ fn sortMergeForward<T ? E>(a mut Array<T>&, scratch mut Array<T>&, lo I64, m I64
     i I64 = 0
     j I64 = m
     k I64 = lo
-    for i < nl and j < hi {
+    for _ in range lo, hi {
+        if i >= nl or j >= hi: break
         if try less(a[j], scratch[i]) {
             a[k] = a[j]
             j++
@@ -334,7 +342,8 @@ fn sortMergeBackward<T ? E>(a mut Array<T>&, scratch mut Array<T>&, lo I64, m I6
     i I64 = m - 1
     j I64 = nr - 1
     k I64 = hi - 1
-    for i >= lo and j >= 0 {
+    for _ in range lo, hi {
+        if i < lo or j < 0: break
         if try less(scratch[j], a[i]) {
             a[k] = a[i]
             i--
@@ -383,7 +392,7 @@ fn sortPermute<T>(a mut Array<T>&, lo I64, pos mut Array<I64>&) {
         if pos[start] == lo + start: continue
         held := a[lo + start].vacate()
         j I64 = start
-        for {
+        for _ in range pos.Len() {           # (a cycle holds no place twice)
             from := pos[j]
             pos[j] = lo + j
             if from == lo + start {
@@ -419,7 +428,8 @@ fn sortMerge<T ? E>(a mut Array<T>&, lo I64, m I64, hi I64, less fn&(x T, y T) B
     if m - lo == 1 {
         i I64 = m
         j I64 = hi
-        for i < j {
+        for _ in range m, hi {               # (a half of what is left goes each round)
+            if i >= j: break
             h I64 = (i + j) / 2
             if try less(a[h], a[lo]) { i = h + 1 } else { j = h }
         }
@@ -429,7 +439,8 @@ fn sortMerge<T ? E>(a mut Array<T>&, lo I64, m I64, hi I64, less fn&(x T, y T) B
     if hi - m == 1 {
         i I64 = lo
         j I64 = m
-        for i < j {
+        for _ in range lo, m {
+            if i >= j: break
             h I64 = (i + j) / 2
             if not try less(a[m], a[h]) { i = h + 1 } else { j = h }
         }
@@ -449,7 +460,8 @@ fn sortMerge<T ? E>(a mut Array<T>&, lo I64, m I64, hi I64, less fn&(x T, y T) B
         r = mid
     }
     p I64 = n - 1
-    for start < r {
+    for _ in range lo, hi {
+        if start >= r: break
         c I64 = (start + r) / 2
         if not try less(a[p - c], a[c]) { start = c + 1 } else { r = c }
     }
@@ -463,7 +475,8 @@ fn sortMerge<T ? E>(a mut Array<T>&, lo I64, m I64, hi I64, less fn&(x T, y T) B
 fn sortRotate<T>(a mut Array<T>&, lo I64, m I64, hi I64) {
     i I64 = m - lo
     j I64 = hi - m
-    for i != j {
+    for _ in range lo, hi {                  # (the longer is cut by the shorter each round)
+        if i == j: break
         if i > j {
             for k in range j: sortSwap(a, m - i + k, m + k)
             i = i - j

@@ -64,7 +64,8 @@ fn Clean(path String&) String& {
         r = 1
         dotdot = 1
     }
-    for r < n {
+    for _ in range n {                 # every round goes one byte on, or more
+        if r >= n: break
         if path[r] == '/' {
             r++                                                     # an empty element
         } else if path[r] == '.' and (r + 1 == n or path[r + 1] == '/') {

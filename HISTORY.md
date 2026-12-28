@@ -45467,6 +45467,46 @@ declared with it keeps its storage (`storageOf`), which the scope pass already l
 both ways: forcing the copy into the loop's block instead makes a kept view read freed storage under `-sanitize`.
 Test: checks/fixtures/landing/splitcopy.olang (out of memory under 8 MB without the fix).
 
+## 2026-12-28: `olang graph` and the scanner read nothing past an end (B29; found by Eldprov)
+Eldprov shows `is memory safe` of `graph.Mode`: no call of it, whatever it is given, reads outside a list or text. Asking
+it met a real fault: on a file cut off after `import "` the graph stopped with "slice bounds out of range". What changed:
+- `compiler/graph.olang`: a file's tokens and lines are asked for through methods that answer nothing past the end, a
+  definition holds its file and a call its functions by reference, not by numbers into lists, and a tree is read with a
+  list of folders still to read, not by a function that calls itself (at most 1,000,000 files and folders, so links
+  between folders end too). Answers are the same: 33 questions about this repository's
+  own tree, `path`, `impact`, `unused` and `export` among them, and 160 broken trees but where the old one stopped.
+- `compiler/token.olang`, `scan.olang`: the scanner looks a byte or two ahead of where it is through `token.ByteAt`, a NUL
+  past the end. 6.9 MB of source scans in 50 ms, 47 before.
+Test: graph.olang, "a file cut off in the middle of an import".
+
+## 2026-12-28: `olang graph` holds one graph (B29)
+
+The user asked for "a proper graph structure", for "static analysis and cutting token usage for editing and understanding
+code". The first version found definitions and listed one step of uses. Now every definition is a node and each use a
+typed edge, so it walks: `path`, `impact`, `unused`, `export`. Two gaps showed on the Odysx app: definitions inside a
+top-level `if` were skipped (items are now statements outside every brace that does not itself hold items), and a name
+defined once a branch got edges to one branch only. `unused` reports within the tree it was given: a program elsewhere
+may use what it lists.
+
+**std/os: two calls made plainer: `copyOut` and `WriteFile` (2026-12-28).** Two small changes, found with Eldprov on
+programs that read a key with `os.Env` and write a file. `copyOut` holds the array it fills as a reference (`text mut Array<U8>& =
+Array<U8>(n)`), as it hands it on as one, so its length is seen to be `n` where the slice is taken. `WriteFile` asked `__olang_err()` for
+the reason also where a write took only a part and no call had failed: the number there was of some earlier call. It raises
+code 0 with the path then. Test: tests/osdisk.olang (a full device).
+
+## 2026-12-28: Loops of the library and of `olang graph` go round a written number of times (B29; asked by Eldprov)
+
+Eldprov's `finishes` of `olang graph` needs to see each loop end, in the graph, the scanner and the library below them. Where a loop
+went on until it met something, it now also has a number of rounds it can't pass, worked out from what it walks; nothing it
+answers changes.
+- Map: a walk along a chain of slots takes at most as many steps as there are slots. The sort: every search, merge and
+  rotation is over a range. Vec.Truncate stops at 0 too; String.Split counts its pieces over the text's bytes; filepath.Clean.
+- os.ReadFile of a file that says it has no length (as in /proc) grows its buffer at most 64 times, doubling each time, and a
+  folder's names that keep growing while they are read are given up on after 1000 tries; past that both fail with `Error.Failed`.
+- The scanner's runs, strings and comments; the graph's names and comments, and a file's imports as a list beside the table.
+Speed: sorting a million numbers or texts as before; Map's Put and Get within the noise of the machine, at most a tenth slower.
+A merge of two runs written as one loop was 40% slower and was not kept.
+
 ## A parallel assignment's stores each have a place of their own (28 Dec 2026)
 
 `x, y = a, b` with a number or a Bool beside a text failed to build ("not lowered: Len of a Bool"), found while writing
