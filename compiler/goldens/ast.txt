@@ -2929,7 +2929,7 @@ d657a0c4f9d614ad a21f1ee234acf672 std/json.olang
 221b8519dc86705d 75a97cd9f2afbb71 std/list.olang
 f00b85d2f31619d4 67ce81937c2ec84a std/net.olang
 e9aa94e405345e7a f136bf23c1f483ab std/order.olang
-455c014d1ad29c53 e1f45f7e09117ab2 std/os.olang
+17646b5a1a41faed 17b69c4fa0a72312 std/os.olang
 24e9518eef1badeb 55cd3bdc36d33700 std/p256.olang
 17c08f79ab55afc4 b4a22233d00c7e49 std/pair.olang
 9d995dd756c4cc2e 27472a692fbe2416 std/plot.olang
