@@ -45474,7 +45474,7 @@ it met a real fault: on a file cut off after `import "` the graph stopped with "
   definition holds its file and a call its functions by reference, not by numbers into lists, and a tree is read with a
   list of folders still to read, not by a function that calls itself (at most 1,000,000 files and folders, so links
   between folders end too). Answers are the same: 33 questions about this repository's
-  own tree, `path`, `impact`, `unused` and `export` among them, and 120 broken trees.
+  own tree, `path`, `impact`, `unused` and `export` among them, and 160 broken trees but where the old one stopped.
 - `compiler/token.olang`, `scan.olang`: the scanner looks a byte or two ahead of where it is through `token.ByteAt`, a NUL
   past the end. 6.9 MB of source scans in 50 ms, 47 before.
 Test: graph.olang, "a file cut off in the middle of an import".
