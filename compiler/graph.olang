@@ -132,7 +132,7 @@ fn Mode(args Array<String&>&, std String&) I32 {
     }
     depth I64 = 3
     if cmd == "impact" and rest.Len() > 2 {
-        depth = try word(rest, 2).ParseInt() catch ParseError default 0
+        depth = steps(word(rest, 2))
         if depth < 1 {
             say(Usage)
             return 2
@@ -163,6 +163,17 @@ fn Mode(args Array<String&>&, std String&) I32 {
 fn word(rest Vec<String&>&, i I64) String& {
     if i < 0 or i >= rest.Len(): return ""
     return rest[i]
+}
+
+# a depth as written, 0 where it is no number of one to nine digits
+fn steps(t String&) I64 {
+    if t.Len() > 9: return 0
+    n I64 = 0
+    for ch in t {
+        if ch < '0' or ch > '9': return 0
+        n = n * 10 + I64(ch - '0')
+    }
+    return n
 }
 
 # whether a command of n words, itself the first, is one of those in Usage
@@ -1081,6 +1092,10 @@ test "a top-level if holds items, each branch's definition used" {
     assert g.path(g.matching("top"), picks) == 0
     assert g.path(picks, g.matching("top")) == 1
     assert g.impact(picks, 3) == 0 and g.export() == 0
+}
+
+test "a depth is a plain number" {
+    assert steps("12") == 12 and steps("") == 0 and steps("-1") == 0 and steps("x") == 0 and steps("1234567890") == 0
 }
 
 test "quoted text in the export is escaped" {
