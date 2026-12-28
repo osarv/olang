@@ -217,7 +217,7 @@ fn (g mut Graph&) addTree(dir String&, at String&, std Bool, prelude Bool) {
         names := folder(e.Path)
         shown := $e.Shown
         # the last pushed is read first, so the names go in backwards
-        for name in names {
+        for name in names.View() {
             path := filepath.Join(e.Path, name)
             # a link leading out of the tree is not the tree's
             if not std and not realPath(path).StartsWith($root + "/"): continue
@@ -266,8 +266,8 @@ fn (g Graph&) has(real String&) Bool {
 }
 
 fn (g mut Graph&) index() {
-    for f in g.Files: g.items(f)
-    for f in g.Files: g.imports(f)
+    for f in g.Files.View(): g.items(f)
+    for f in g.Files.View(): g.imports(f)
     g.keys()
 }
 
@@ -443,7 +443,7 @@ fn (g Graph&) imports(f mut Src&) {
         spec := part(written, 1, written.Len() - 1)
         if alias == "": alias = $filepath.Base(spec)
         want := $spec + ".olang" if spec.StartsWith("std/") else $filepath.Join(filepath.Dir(f.Path), spec) + ".olang"
-        for other in g.Files {
+        for other in g.Files.View() {
             if other.Path != want: continue
             f.Aliases.Put($alias, other.No)
             f.Imports.Push(other.No)
@@ -472,7 +472,7 @@ fn (g mut Graph&) keyed(no I64) {
 }
 
 fn (g mut Graph&) keys() {
-    for d in g.Defs {
+    for d in g.Defs.View() {
         g.keyed(d.No)
         g.name(d.Name, d.No)
         dot := try d.Name.FindByte('.') catch default -1
@@ -483,7 +483,7 @@ fn (g mut Graph&) keys() {
 fn (g Graph&) named(name String&) Vec<Def&> {
     out Vec<Def&>
     list :~ try g.ByName.Ref($name) catch MapError { return out }
-    for d in list: out.Push(d)
+    for d in list.View(): out.Push(d)
     return out
 }
 
@@ -493,7 +493,7 @@ fn (g Graph&) matching(name String&) Vec<Def&> {
     if found.Len() > 0: return found
     dot := try name.FindByte('.') catch default -1
     if dot < 0: return g.named($"." + $name)
-    for d in g.named(part(name, dot + 1, name.Len())) {
+    for d in g.named(part(name, dot + 1, name.Len())).View() {
         if filepath.Base(d.File.Path) == $part(name, 0, dot) + ".olang": found.Push(d)
     }
     return found
@@ -504,7 +504,7 @@ fn (g Graph&) matching(name String&) Vec<Def&> {
 # the whole graph: every use in the directory's own files (the standard library's are not asked about), and each
 # method under its type
 fn (g mut Graph&) link() {
-    for d in g.Defs {
+    for d in g.Defs.View() {
         if d.File.Std: continue
         g.usesOf(d)
         dot := try d.Name.FindByte('.') catch default -1
@@ -516,7 +516,7 @@ fn (g mut Graph&) link() {
 
 # one edge a pair and kind: the first line it is at
 fn (g mut Graph&) edge(from Def&, to Def?&, kind String&, guess Bool, method String&, line I64) {
-    for had in g.from(from) {
+    for had in g.from(from).View() {
         if had.To is to and had.Kind == kind and had.Method == method: return
     }
     no := g.Edges.Len()
@@ -536,14 +536,14 @@ fn (g Graph&) hang(m mut Map<I64, Vec<Edge&>>&, d I64, no I64) {
 fn (g Graph&) from(d Def&) Vec<Edge&> {
     out Vec<Edge&>
     list :~ try g.Out.Ref(d.No) catch MapError { return out }
-    for e in list: out.Push(e)
+    for e in list.View(): out.Push(e)
     return out
 }
 
 fn (g Graph&) to(d Def&) Vec<Edge&> {
     out Vec<Edge&>
     list :~ try g.In.Ref(d.No) catch MapError { return out }
-    for e in list: out.Push(e)
+    for e in list.View(): out.Push(e)
     return out
 }
 
@@ -573,7 +573,7 @@ fn (g mut Graph&) usesOf(d Def&) {
         called := callAt(f, i + 1, d.To)
         if prev != token.Tok.Dot {
             # a bare name: this file's, else the prelude's
-            for to in g.bare(f, name) {
+            for to in g.bare(f, name).View() {
                 if to is not d: g.edge(d, to, how(to, called), false, "", line)
             }
             continue
@@ -586,7 +586,7 @@ fn (g mut Graph&) usesOf(d Def&) {
         if simple {
             mod := try f.Aliases.Get($q) catch MapError default -1
             if mod >= 0 {
-                for to in g.here(mod, name): g.edge(d, to, how(to, called), false, "", line)
+                for to in g.here(mod, name).View(): g.edge(d, to, how(to, called), false, "", line)
                 continue
             }
         }
@@ -613,7 +613,7 @@ fn (g mut Graph&) guessed(d Def&, name String&, line I64) {
     all := g.named($"." + $name)
     if all.Len() == 0: return
     found := false
-    for to in all {
+    for to in all.View() {
         if not near(d.File, to) or to is d: continue
         g.edge(d, to, "calls", true, "", line)
         found = true
@@ -652,7 +652,7 @@ fn callAt(f Src&, i I64, to I64) Bool {
 fn (g Graph&) here(file I64, name String&) Vec<Def&> {
     out Vec<Def&>
     list :~ try g.ByKey.Ref(key(file, name)) catch MapError { return out }
-    for d in list: out.Push(d)
+    for d in list.View(): out.Push(d)
     return out
 }
 
@@ -660,7 +660,7 @@ fn (g Graph&) here(file I64, name String&) Vec<Def&> {
 fn (g Graph&) bare(f Src&, name String&) Vec<Def&> {
     out := g.here(f.No, name)
     if out.Len() > 0: return out
-    for d in g.named(name) {
+    for d in g.named(name).View() {
         if not d.File.Prelude: continue
         out.Push(d)
         break
@@ -678,7 +678,7 @@ fn (g Graph&) one(name String&) Def?& {
 # whether file f is, or imports, the file of definition d: where a guessed edge is worth drawing
 fn near(f Src&, d Def&) Bool {
     if f is d.File: return true
-    for no in f.Imports {
+    for no in f.Imports.View() {
         if no == d.File.No: return true
     }
     return false
@@ -714,7 +714,7 @@ fn (g Graph&) find(rest Vec<String&>&) I32 {
     for i in range 1, rest.Len(): words.Push(rest[i].ToLower())
     hits Vec<Hit>
     total I64 = 0
-    for d in g.Defs {
+    for d in g.Defs.View() {
         name := d.Name.ToLower()
         all := name + " " + d.Sig.ToLower() + " " + d.Doc.ToLower()
         if not holds(all, words): continue
@@ -726,7 +726,7 @@ fn (g Graph&) find(rest Vec<String&>&) I32 {
     }
     shown I64 = 0
     for rank in range 5 {
-        for h in hits {
+        for h in hits.View() {
             if h.Rank != rank: continue
             if shown == 25: break
             say(h.Of.row())
@@ -738,7 +738,7 @@ fn (g Graph&) find(rest Vec<String&>&) I32 {
 }
 
 fn holds(text String&, words Vec<String>&) Bool {
-    for w in words {
+    for w in words.View() {
         at := try text.Find(w) catch default -1
         if at < 0: return false
     }
@@ -748,10 +748,10 @@ fn holds(text String&, words Vec<String>&) Bool {
 fn show(found Vec<Def&>&) I32 {
     if found.Len() > 3 {
         say($"" + $found.Len() + " definitions; name one as file.name:\n")
-        for d in found: say(d.row())
+        for d in found.View(): say(d.row())
         return 0
     }
-    for d in found {
+    for d in found.View() {
         f :~ d.File
         from := f.start(d.From)
         to := from
@@ -770,11 +770,11 @@ fn (g Graph&) outline(rest Vec<String&>&) I32 {
     words Vec<String>
     for i in range 2, rest.Len(): words.Push(rest[i].ToLower())
     n I64 = 0
-    for f in g.Files {
+    for f in g.Files.View() {
         path := f.Path
         if path != file and not path.EndsWith($"/" + $file): continue
         say($"== " + $path + "\n")
-        for d in g.Defs {
+        for d in g.Defs.View() {
             if d.File is not f or d.Name.StartsWith("test "): continue
             if not holds(d.Sig.ToLower() + " " + d.Doc.ToLower(), words): continue
             say($"" + $d.Line + "  " + short(d.Sig, 120) + "\n")
@@ -791,10 +791,10 @@ fn (g Graph&) outline(rest Vec<String&>&) I32 {
 fn (d Def&) label() String { return d.where() + "  " + d.Name }
 
 fn (g Graph&) callers(found Vec<Def&>&) I32 {
-    for d in found {
+    for d in found.View() {
         say(d.row())
         n I64 = 0
-        for e in g.to(d) {
+        for e in g.to(d).View() {
             if e.Kind == "member": continue
             if n == 40 {
                 say($"  (more; impact " + $d.Name + " 1 counts them)\n")
@@ -809,10 +809,10 @@ fn (g Graph&) callers(found Vec<Def&>&) I32 {
 }
 
 fn (g Graph&) calls(found Vec<Def&>&) I32 {
-    for d in found {
+    for d in found.View() {
         say(d.row())
         unknown := StringBuilder()
-        for e in g.from(d) {
+        for e in g.from(d).View() {
             to Def?& = e.To
             if to is null {
                 unknown.Push($" ." + e.Method)
@@ -832,7 +832,7 @@ fn (g Graph&) calls(found Vec<Def&>&) I32 {
 fn (g Graph&) walk(start Vec<Def&>&, back Bool, guesses Bool, depth I64, by mut Map<I64, Edge&>&) Vec<Def&> {
     seen Map<I64, Bool>
     order Vec<Def&>
-    for d in start {
+    for d in start.View() {
         seen.Put(d.No, true)
         order.Push(d)
     }
@@ -842,7 +842,8 @@ fn (g Graph&) walk(start Vec<Def&>&, back Bool, guesses Bool, depth I64, by mut 
         if first == last: break
         for i in range first, last {
             d :~ try order.Get(i) catch { break }
-            for e in (g.to(d) if back else g.from(d)) {
+            edges := g.to(d) if back else g.from(d)
+            for e in edges.View() {
                 there Def?& = e.From if back else e.To
                 if there is null or e.Kind == "member" or (e.Guess and not guesses): continue
                 if seen.Has(there.No): continue
@@ -860,7 +861,7 @@ fn (g Graph&) walk(start Vec<Def&>&, back Bool, guesses Bool, depth I64, by mut 
 fn (g Graph&) path(from Vec<Def&>&, to Vec<Def&>&) I32 {
     for pass in range 2 {
         by Map<I64, Edge&>
-        for d in g.walk(from, false, pass == 1, g.Defs.Len(), by) {
+        for d in g.walk(from, false, pass == 1, g.Defs.Len(), by).View() {
             if not by.Has(d.No) or not isIn(to, d): continue
             chain(d, by)
             return 0
@@ -889,7 +890,7 @@ fn chain(goal Def&, by Map<I64, Edge&>&) {
 }
 
 fn isIn(list Vec<Def&>&, d Def&) Bool {
-    for x in list {
+    for x in list.View() {
         if x is d: return true
     }
     return false
@@ -901,7 +902,7 @@ fn (g Graph&) impact(found Vec<Def&>&, depth I64) I32 {
     tests I64 = 0
     shown I64 = 0
     more I64 = 0
-    for d in g.walk(found, true, false, depth, by) {
+    for d in g.walk(found, true, false, depth, by).View() {
         e :~ try by.Get(d.No) catch MapError { continue }
         if d.Name.StartsWith("test ") {
             tests++
@@ -917,8 +918,8 @@ fn (g Graph&) impact(found Vec<Def&>&, depth I64) I32 {
     }
     if more > 0: say($"(" + $more + " more; give a smaller depth)\n")
     guessed I64 = 0
-    for d in found {
-        for e in g.to(d) {
+    for d in found.View() {
+        for e in g.to(d).View() {
             if e.Guess: guessed++
         }
     }
@@ -930,7 +931,7 @@ fn (g Graph&) impact(found Vec<Def&>&, depth I64) I32 {
 # and methods the language may call by itself (named as one of the standard library's) are not listed
 fn (g Graph&) unused(within String&) I32 {
     n I64 = 0
-    for d in g.Defs {
+    for d in g.Defs.View() {
         if d.File.Std or not d.File.Path.StartsWith(within): continue
         if d.Name == "main" or d.Name.StartsWith("test ") or d.Sig.StartsWith("extern ") or
             d.Sig.StartsWith("export ") or g.usedByOthers(d) or g.implicit(d): continue
@@ -943,7 +944,7 @@ fn (g Graph&) unused(within String&) I32 {
 }
 
 fn (g Graph&) usedByOthers(d Def&) Bool {
-    for e in g.to(d) {
+    for e in g.to(d).View() {
         if e.Kind != "member" and e.From is not d: return true
     }
     return false
@@ -952,7 +953,7 @@ fn (g Graph&) usedByOthers(d Def&) Bool {
 fn (g Graph&) implicit(d Def&) Bool {
     dot := try d.Name.FindByte('.') catch default -1
     if dot < 0: return false
-    for other in g.named(part(d.Name, dot, d.Name.Len())) {
+    for other in g.named(part(d.Name, dot, d.Name.Len())).View() {
         if other.File.Std: return true
     }
     return false
@@ -962,14 +963,14 @@ fn (g Graph&) implicit(d Def&) Bool {
 # which files import which
 fn (g Graph&) export() I32 {
     used Map<I64, Bool>
-    for e in g.Edges {
+    for e in g.Edges.View() {
         used.Put(e.From.No, true)
         to Def?& = e.To
         if to is not null: used.Put(to.No, true)
     }
     say("{\"nodes\":[\n")
     sep := ""
-    for d in g.Defs {
+    for d in g.Defs.View() {
         if d.File.Std and not used.Has(d.No): continue
         say($sep + "{\"id\":" + $d.No + ",\"name\":" + quoted(d.Name) + ",\"kind\":\"" + d.kind() + "\",\"file\":" +
             quoted(d.File.Path) + ",\"line\":" + $d.Line + "}")
@@ -977,7 +978,7 @@ fn (g Graph&) export() I32 {
     }
     say("\n],\"edges\":[\n")
     sep = ""
-    for e in g.Edges {
+    for e in g.Edges.View() {
         to Def?& = e.To
         if to is null: continue
         say($sep + "{\"from\":" + $e.From.No + ",\"to\":" + $to.No + ",\"kind\":\"" + e.Kind + "\",\"line\":" +
@@ -986,9 +987,9 @@ fn (g Graph&) export() I32 {
     }
     say("\n],\"imports\":[\n")
     sep = ""
-    for f in g.Files {
+    for f in g.Files.View() {
         if f.Std: continue
-        for no in f.Imports {
+        for no in f.Imports.View() {
             other :~ try g.Files.Get(no) catch { continue }
             say($sep + "[" + quoted(f.Path) + "," + quoted(other.Path) + "]")
             sep = ",\n"
