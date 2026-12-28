@@ -21307,7 +21307,10 @@ fn (c mut Checker&) multi(sp source.Span, m ast.Multi&) {
             args.Push(c.readLocal(sp, held[i]))
             c.emit(typed.Stmt.Eval(sp, c.invoke(sp, st.Sp, st.M, c.read(st.Sp, st.Base), Array<ast.Expr&>(0), c.packed(sp, st.M, st.Params, args.ToArray()))))
         } else if places[i] is not null {
-            c.emit(typed.Stmt.Assign(sp, places[i]!, c.readLocal(sp, held[i])))
+            # each store has a place of its own in the program: what is said of a store (that its value is copied into
+            # the target's storage) is kept by where it is, so two at one place would take each other's
+            tsp := m.Targets[i].Span()
+            c.emit(typed.Stmt.Assign(tsp, places[i]!, c.readLocal(tsp, held[i])))
         }
     }
 }

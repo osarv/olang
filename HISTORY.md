@@ -45506,3 +45506,12 @@ answers changes.
 - The scanner's runs, strings and comments; the graph's names and comments, and a file's imports as a list beside the table.
 Speed: sorting a million numbers or texts as before; Map's Put and Get within the noise of the machine, at most a tenth slower.
 A merge of two runs written as one loop was 40% slower and was not kept.
+
+## A parallel assignment's stores each have a place of their own (28 Dec 2026)
+
+`x, y = a, b` with a number or a Bool beside a text failed to build ("not lowered: Len of a Bool"), found while writing
+the Odysx app's open_on_device. `Checker.multi` gave every store of the statement the statement's span, and what is
+said of a store (that its value is copied into the target's storage) is kept by where it is, so the text's copy was
+applied to the number's store too. Each store now carries its target's span. Constants on the right never showed it
+(no copy), and a test that only asserts on a global is decided at compile time, so the regression test in
+`tests/assign.olang` also calls it at run time.
