@@ -45456,3 +45456,13 @@ looked through the promotion that makes the value's box: so `Push(x T)`, which s
 statement's block (or, the viewed storage unchanged in it, not copied at all) while the box lived where the Vec's
 elements do. A value boxed for a reference parameter the callee may keep a name of (`keepsNoRef`) is never read where it
 stands now. The same held for a text a call handed back (`Push(upper(t))`). Test: tests/keptarg.olang.
+
+## 2026-12-28: a Vec's copy of a value holding a writable reference goes with the local (D9h; the Odysx app's leak)
+
+`for t in c.Turns` and `t := v[i]` copy the element (the Vec's `At` hands back a view, the caller copies it, D9h). The
+copy was made where the call's result lives. For a value that also holds a writable reference (the app's `Turn`: text and
+a terminal's `mut` arrays) that is where the reference leads, the Vec's own scope, so every copy stayed: 12 MB a typed
+letter in Odysx 0.1.3855, 74 MB in its `asking` memory case (0 kB now). Lowering now makes such a copy where the local
+declared with it keeps its storage (`storageOf`), which the scope pass already lifts for a view kept longer. Checked
+both ways: forcing the copy into the loop's block instead makes a kept view read freed storage under `-sanitize`.
+Test: checks/fixtures/landing/splitcopy.olang (out of memory under 8 MB without the fix).

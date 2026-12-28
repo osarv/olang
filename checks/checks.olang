@@ -1094,6 +1094,15 @@ fn landing(r mut report&) ? Failed {
     try r.expect(sh(dir, "\"$OLANG\" build turncopy.olang > out.txt 2>&1") == 0, "turncopy build", dir)
     try r.expect(sh(dir, "(ulimit -v 8192 && ./build/turncopy) > out.txt 2>&1") == 0, "turncopy under 8 MB", dir)
     try r.expect(outOf(dir) == "1000000\n", "turncopy output", dir)
+    # D9h: a copy a Vec's At hands back of a value holding a writable reference - `for t in v`, `v[i]` - goes with its
+    # turn (every copy was kept where the reference leads), and one a view is kept of moves where the view is kept
+    try r.expect(sh(dir, "\"$OLANG\" build splitcopy.olang > out.txt 2>&1") == 0, "splitcopy build", dir)
+    try r.expect(sh(dir, "(ulimit -v 8192 && ./build/splitcopy) > out.txt 2>&1") == 0, "splitcopy under 8 MB", dir)
+    try r.expect(outOf(dir) == "12000000 101112 10000\n", "splitcopy output", dir)
+    try r.expect(sh(dir, "\"$OLANG\" -sanitize splitcopy.olang > out.txt 2>&1") == 0, "splitcopy -sanitize", dir)
+    try r.expect(outOf(dir) == "12000000 101112 10000\n", "splitcopy -sanitize output", dir)
+    try r.expect(sh(dir, "env OLANG_EVALUATE=1 \"$OLANG\" splitcopy.olang > out.txt 2>&1") == 0, "splitcopy interpreted", dir)
+    try r.expect(outOf(dir) == "12000000 101112 10000\n", "splitcopy interpreted output", dir)
     try r.expect(sh(dir, "\"$OLANG\" build lastuse.olang > out.txt 2>&1") == 0, "lastuse build", dir)
     try r.expect(sh(dir, "(ulimit -v 90000 && ./build/lastuse) > out.txt 2>&1") == 0, "lastuse under 90 MB", dir)
     try r.expect(outOf(dir) == "4000000\n", "lastuse output", dir)

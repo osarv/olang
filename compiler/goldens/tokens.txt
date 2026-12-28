@@ -2223,7 +2223,7 @@ ac7bbc48aabae008 d07ceb5856955925 checks/cases/x3address.olang
 be8ad4d232250c0f d9e5a463d0b6875d checks/cases/zeroeffect.olang
 ac0cb24df228eac5 494276e48e18f7fa checks/cases/zerofails.olang
 94ae6b408242df2d 30ea45a10a2424d8 checks/cases/zeroshared.olang
-680b521a2cc76f17 11d81bf0a98fe4b5 checks/checks.olang
+6aaf66be36066254 450ce6e3789133cb checks/checks.olang
 3636f5eb375a6811 737569dbddb4fa8a checks/fixtures/agree/agree.olang
 403c0d2e6952d5d4 efb54136ad6286dc checks/fixtures/agree/bfrand.olang
 7a26040b03756cbb 11ac830c3b4509ca checks/fixtures/agree/math.olang
@@ -2711,7 +2711,7 @@ bc528e9270375437 25bff070745ed39e compiler/jupyter.olang
 275831117231eac8 b6d71244063fc9c4 compiler/lineedit.olang
 be0a631c6e218907 04f094570df2288a compiler/listing.olang
 1723240d502042ba 761b04bf10db99ae compiler/load.olang
-4f1d7bf68f466285 46fb908d34f5627e compiler/lower.olang
+04efe575b38811de c8f6037d96357133 compiler/lower.olang
 28fc7bd63c4d50db b4e00092ff8f6fd9 compiler/lsp.olang
 affdbf67fc35d589 2bafffb50e2759ff compiler/mcp.olang
 7c216c1ebf6c50cf 195b69316b42f33e compiler/measure.olang
