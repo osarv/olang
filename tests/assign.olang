@@ -181,3 +181,22 @@ test "':~' of a new value with a destructor ends it once, as its block closes" {
     }
     assert log.seen.Len() == 1 and log.seen[0] == 7
 }
+
+# a parallel assignment of values of two kinds, one of them text: each store is its own (both used to be kept by the
+# statement's one place, so a Bool or a number was stored as if it were text and the build failed)
+fn mixed(a Bool, m I64, b String&) String {
+    x := false
+    n := 0
+    y := ""
+    x, y = a, b
+    first := $x + " " + y
+    n, y = m, b + "z"
+    return first + " " + $n + " " + y
+}
+Mixed := mixed(true, 7, "y")
+MixedM mut I64 = 7
+
+test mixed "parallel assignment of a scalar and a text" {
+    assert Mixed == "true y 7 yz"
+    assert mixed(MixedM == 7, MixedM, "y") == "true y 7 yz"
+}

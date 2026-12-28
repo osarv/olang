@@ -45466,3 +45466,12 @@ letter in Odysx 0.1.3855, 74 MB in its `asking` memory case (0 kB now). Lowering
 declared with it keeps its storage (`storageOf`), which the scope pass already lifts for a view kept longer. Checked
 both ways: forcing the copy into the loop's block instead makes a kept view read freed storage under `-sanitize`.
 Test: checks/fixtures/landing/splitcopy.olang (out of memory under 8 MB without the fix).
+
+## A parallel assignment's stores each have a place of their own (28 Dec 2026)
+
+`x, y = a, b` with a number or a Bool beside a text failed to build ("not lowered: Len of a Bool"), found while writing
+the Odysx app's open_on_device. `Checker.multi` gave every store of the statement the statement's span, and what is
+said of a store (that its value is copied into the target's storage) is kept by where it is, so the text's copy was
+applied to the number's store too. Each store now carries its target's span. Constants on the right never showed it
+(no copy), and a test that only asserts on a global is decided at compile time, so the regression test in
+`tests/assign.olang` also calls it at run time.
