@@ -1,0 +1,9 @@
+# a module whose mutable globals only some programs give another value (O8d, B3i)
+Growing mut Vec<I64> = [3, 5, 7]
+Named mut String = "one"
+
+fn Grown() I64 {
+    Growing.Push(1)
+    return Growing.Len()
+}
+fn Name() String& { return Named }

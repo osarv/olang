@@ -2274,17 +2274,21 @@ fn (f mut Free&) SetOnce(b I64, l I64) Bool {
     return l < f.onceSet.Len() and f.onceSet[l]
 }
 
-# an assignment's target that is a mutable global holding an owner by value or a reference freeing can meet, assigned
-# in a body other than its own initializer: a global place (keyField -4), every value it is given - its initializer's
-# too, a store and a let-go of the zeroed storage it starts as - built in a region of its own where it is sole, the one
-# it held released as it is given another (O8d: a global is a place like any other)
+# a mutable global holding an owner by value or a reference freeing can meet, whether or not a body of this program
+# assigns it - another program may, and its module's code is written alike in both, guarded (B3i): a global place (keyField -4), every
+# value it is given - its initializer's too, a store and a let-go of the zeroed storage it starts as - built in a
+# region of its own where it is sole, the one it held released as it is given another (O8d: a global is a place like
+# any other)
 fn (f mut Free&) globalCand(p typed.Lvalue&) {
     match p {
         case typed.Lvalue.Global(_, ty, m, n) {
             key := pair.Pair(m, I64(n))
             if f.globalOf.Has(key): return
             match f.Bodies[f.curBody].Of {
-                case typed.BodyOf.Global(_, _) { return }
+                case typed.BodyOf.Global(_, _) {
+                    v :~ f.P.GlobalDecl(m, n)
+                    if v is null or not generic.WrittenMut(v.Ty): return
+                }
                 case _ { }
             }
             ow := f.ownerCand(ty)

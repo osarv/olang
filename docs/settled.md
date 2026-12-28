@@ -1104,7 +1104,8 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   the entry is removed - no region per small text. **Freeing is a guarantee, O8f (the user, 2026-11-15: "It's
   important that we do actually free when we can, and I want this to be provably the case"; no free or destroy
   keyword; docs/freeing.md):** where O8d's conditions hold, a let-go IS reclaimed - an assignment of a local, field,
-  global or element, a removal, a `Put` or `SetAt` replacing, a turn left, a destructor value ended; a place keeps only
+  global or element, a removal, a `Put` or `SetAt` replacing, a turn left, a destructor value ended (a mutable global is a
+  candidate place in every program, assigned there or not, so its module is reused between programs - B3i, 2026-12-27); a place keeps only
   for a condition (not made for it, kept elsewhere, a view in use, a task or C calling back, a destructor to run). **A writable reference handed to a call (2026-11-29, mine):** an owner whose value a call changes in place
   (`a.Store.NewId()`, `v.lines.Push(x)`) stays sole where the callee's summary (free.parSumOf, a fixed point over
   the calls passing the reference on, a cycle pessimistic) shows that what it stores through the reference is only new

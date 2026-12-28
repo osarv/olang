@@ -1,0 +1,11 @@
+import "kept"
+fn give(n I64) {
+    v := Vec<I64>()
+    for i in range n: v.Push(i)
+    kept.Growing = v
+    kept.Named = "n" + $n
+}
+fn main() {
+    for n in range 3: give(n)
+    Print($kept.Grown() + " " + $kept.Name() + "\n")
+}

@@ -41,7 +41,7 @@ fn workers() I64 {
 # a failure, never skipped.
 Scenarios := Array<String&>["fix", "strheld", "reuseall", "fuzz", "testfuzz", "bench", "benchrun", "agree", "latermodule", "landing", "cgreview", "vechandle", "testends"
                      "scopesan", "frameenv", "crash", "interp", "interpbuilt", "target", "assertloc", "objnames", "spawnerr", "generators", "runfile"
-                     "chunkpool", "capscope", "reuse", "reusefact", "incremental", "records", "updir", "stale", "osargs", "scanln", "cmdline", "print", "inferfield", "tbaa", "pkg"
+                     "chunkpool", "capscope", "reuse", "reusefact", "reuseglobal", "incremental", "records", "updir", "stale", "osargs", "scanln", "cmdline", "print", "inferfield", "tbaa", "pkg"
                      "preludestale", "bits", "remote", "tcrash", "ttolerant", "vecalias", "output", "remotestale"
                      "format", "lazytype", "manymods", "k2", "listloop", "typereview", "osexit", "retslot", "readfirst", "protopriv"
                      "s18c", "regions", "manyifs", "enumwords", "twolists", "opvis", "static", "remotebad", "nestdeep"
@@ -457,6 +457,7 @@ fn scenario(r mut report&, name String&) ? Failed {
         case "stale" { try stale(r) }
         case "reuse" { try reuse(r) }
         case "reusefact" { try reusefact(r) }
+        case "reuseglobal" { try reuseglobal(r) }
         case "incremental" { try incremental(r) }
         case "twins" { try twins(r) }
         case "reuseall" { }
@@ -1556,6 +1557,24 @@ fn reusefact(r mut report&) ? Failed {
         try r.expect(outOf(dir).Contains(same), $prog + "'s reused objects: expected '" + $same + "'", dir)
     }
     try r.expect(sh(dir, "grep -qx 'true true 14' run.txt") == 0, "quiet's run, reused: expected 'true true 14'", dir)
+}
+
+# O8d, B3i: a mutable global one program gives another value and another only reads. Its module's code is written alike in
+# both, its regions guarded by the program's decision: a program that gives it a value, built after one that does not,
+# released the value the global started with as a region it never was (a crash, 27 Dec 2026)
+test "a global's module is reused by a program that gives the global another value" { assert passed("reuseglobal") }
+
+fn reuseglobal(r mut report&) ? Failed {
+    dir :~ fresh("reuseglobal")
+    os.Run("cp checks/fixtures/reuseglobal/* " + $os.Quote(dir) + " && mkdir " + $os.Quote($dir + "/build"))
+    for flags in Array<String&>["", "-quick -checked"] {
+        try r.expect(sh(dir, $"\"$OLANG\" build " + $flags + " -output build/reads reads.olang > out.txt 2>&1 && ./build/reads > run.txt") == 0, "reads' build", dir)
+        try r.expect(sh(dir, "grep -qx '4 one' run.txt") == 0, "reads' run: expected '4 one'", dir)
+        try r.expect(sh(dir, $"OLANG_CHECKREUSE=1 \"$OLANG\" build " + $flags + " -output build/gives gives.olang > out.txt 2>&1 && ./build/gives > run.txt") == 0
+                     "gives' build after reads'", dir)
+        try r.expect(outOf(dir).Contains("modules reused, every object the same"), "gives' reused objects: the ones written afresh", dir)
+        try r.expect(sh(dir, "grep -qx '3 n2' run.txt") == 0, "gives' run after reads' build: expected '3 n2'", dir)
+    }
 }
 
 # B3i, docs/wholeprog.md 10.3 (T2): an edit of every kind an input of the program can take, each built in the previous
