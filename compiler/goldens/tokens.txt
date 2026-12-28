@@ -2931,7 +2931,7 @@ d657a0c4f9d614ad 86c087835664f1a7 std/json.olang
 221b8519dc86705d dfed119dd3db340c std/list.olang
 f00b85d2f31619d4 1e4dffd81e8c96d1 std/net.olang
 e9aa94e405345e7a 4927fbcc42dcb6a9 std/order.olang
-17646b5a1a41faed fb9f7f892d29a06d std/os.olang
+76c04a1069e09d93 c808f7a6f2df6ece std/os.olang
 24e9518eef1badeb 60fcc1c4b56bd644 std/p256.olang
 17c08f79ab55afc4 3582f78520a746d0 std/pair.olang
 9d995dd756c4cc2e d364af9020e66b92 std/plot.olang
@@ -3079,7 +3079,7 @@ fd8299c96209066c 6d01d663a2638ae3 tests/nll.olang
 e723f730631121f0 38fcc2b65dc36b86 tests/nulltest.olang
 5d34e9e35f277228 aaabbcb8c73ded28 tests/o8fcaughtstore.olang
 0bdecb2557d961fc cf756e5f1248fb46 tests/o8freturncopy.olang
-b8f2e44723e4e42e 674b85b4bfbe9ee4 tests/osdisk.olang
+4c1fb0a517610549 c3013f338f248fd3 tests/osdisk.olang
 dc88d344844b98d7 d4adec62a9072410 tests/packed.olang
 8ec38eb7d7533e92 66ad12b6e7873297 tests/paramdefaults.olang
 48bb4636aa77e3f1 94578c7e1abf8ed8 tests/paramgrow.olang

@@ -696,6 +696,7 @@
 | ok - Sync and SyncDir answer for a file and a folder, and say what is wrong
 | ok - FreeSpace is the disk's, for a file and a folder alike
 | ok - a program in a group of its own takes what it started with it
+| ok - WriteFile on a full disk fails, whatever an earlier call left as its reason
 === test tests/packed.olang
 | status 0
 | ok - Header: fields read and written by their bits alone, computed while compiling as at run time
