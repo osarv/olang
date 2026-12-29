@@ -5660,6 +5660,54 @@ entry:
 
 define internal i32 @__olang_spawn_flags(ptr %path, ptr %args, i64 %count, i32 %in, i32 %out, i32 %err, ptr %dir, i32 %group) {
 entry:
+  %grouped = icmp ne i32 %group, 0
+  %flags = select i1 %grouped, i32 2, i32 0 ; POSIX_SPAWN_SETPGROUP
+  %env = load ptr, ptr @environ
+  %r = call i32 @__olang_spawn_all(ptr %path, ptr %args, i64 %count, i32 %in, i32 %out, i32 %err, ptr %dir, ptr %env, i32 %flags)
+  ret i32 %r
+}
+
+; os.Process.Start with an environment or a session of its own: the envCount NUL-terminated entries of env are the
+; program's whole environment (envCount 0: this process's own), and flags posix_spawnattr_setflags' (SETSID, say)
+define i32 @__olang_spawn_with(ptr %args, i64 %count, i32 %in, i32 %out, i32 %err, ptr %dir, ptr %env, i64 %envCount, i32 %flags) {
+entry:
+  %own = icmp slt i64 %envCount, 1
+  br i1 %own, label %inherit, label %make
+inherit:
+  %environ = load ptr, ptr @environ
+  %r0 = call i32 @__olang_spawn_all(ptr null, ptr %args, i64 %count, i32 %in, i32 %out, i32 %err, ptr %dir, ptr %environ, i32 %flags)
+  ret i32 %r0
+make:
+  %n1 = add i64 %envCount, 1
+  %bytes = mul i64 %n1, 8
+  %envp = call ptr @malloc(i64 %bytes)
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %make ], [ %i1, %step ]
+  %p = phi ptr [ %env, %make ], [ %p1, %step ]
+  %more = icmp slt i64 %i, %envCount
+  br i1 %more, label %step, label %built
+step:
+  %slot = getelementptr ptr, ptr %envp, i64 %i
+  store ptr %p, ptr %slot
+  %len = call i64 @strlen(ptr %p)
+  %len1 = add i64 %len, 1
+  %p1 = getelementptr i8, ptr %p, i64 %len1
+  %i1 = add i64 %i, 1
+  br label %loop
+built:
+  %end = getelementptr ptr, ptr %envp, i64 %envCount
+  store ptr null, ptr %end
+  %r = call i32 @__olang_spawn_all(ptr null, ptr %args, i64 %count, i32 %in, i32 %out, i32 %err, ptr %dir, ptr %envp, i32 %flags)
+  %saved = call ptr @__errno_location()
+  %code = load i32, ptr %saved
+  call void @free(ptr %envp)
+  store i32 %code, ptr %saved
+  ret i32 %r
+}
+
+define internal i32 @__olang_spawn_all(ptr %path, ptr %args, i64 %count, i32 %in, i32 %out, i32 %err, ptr %dir, ptr %env, i32 %flags) {
+entry:
   %attrs = alloca [512 x i8], align 16
   %fa = alloca [@@SPAWN_FILE_ACTIONS_BYTES@@ x i8], align 16
   %pid = alloca i32
@@ -5691,11 +5739,12 @@ built:
   %end = getelementptr ptr, ptr %argv, i64 %count
   store ptr null, ptr %end
   %ai = call i32 @posix_spawnattr_init(ptr %attrs)
-  %grouped = icmp ne i32 %group, 0
-  br i1 %grouped, label %lead, label %led
+  %flags16 = trunc i32 %flags to i16
+  %flagged = icmp ne i32 %flags, 0
+  br i1 %flagged, label %lead, label %led
 lead:
-  %af = call i32 @posix_spawnattr_setflags(ptr %attrs, i16 2) ; POSIX_SPAWN_SETPGROUP
-  %ag = call i32 @posix_spawnattr_setpgroup(ptr %attrs, i32 0)
+  %af = call i32 @posix_spawnattr_setflags(ptr %attrs, i16 %flags16)
+  %ag = call i32 @posix_spawnattr_setpgroup(ptr %attrs, i32 0) ; read with SETPGROUP alone
   br label %led
 led:
   %fi = call i32 @posix_spawn_file_actions_init(ptr %fa)
@@ -5717,7 +5766,6 @@ dupErr:
   %d2 = call i32 @posix_spawn_file_actions_adddup2(ptr %fa, i32 %err, i32 2)
   br label %doneErr
 doneErr:
-  %env = load ptr, ptr @environ
   %first = load ptr, ptr %argv
   %named = icmp eq ptr %path, null
   %prog = select i1 %named, ptr %first, ptr %path
