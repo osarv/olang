@@ -1,0 +1,9 @@
+eldprov 1
+# What `olang prove` must and must never do: SPEC B30. These lines cover compiler/prove, not Eldprov, the program it starts.
+
+module compiler/prove:
+  never loads code
+
+function compiler/prove.Mode:
+  is memory safe
+  finishes

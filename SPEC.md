@@ -8661,7 +8661,7 @@ other entry point; or it names a file, which is built and run (B3g):
 ```
 command   ::= "olang" [ mode-word ] { option } { argument }
 mode-word ::= "build" | "compile" | "test" | "run" | "format" | "explain" | "help" | "doc" | "fix"
-            | "bindgen" | "profile" | "api" | "check" | "graph" | "serve" server
+            | "bindgen" | "profile" | "api" | "check" | "graph" | "prove" | "serve" server
 server    ::= "lsp" | "mcp" | "jupyter"
 option    ::= "-output" PATH | "-debug" | "-quick" | "-checked" | "-race" | "-sanitize" | "-target" NAME
             | "-define" NAME "=" VALUE | "-update" | "-check" | "-html" DIR | "-library" | "-memory"
@@ -8674,7 +8674,7 @@ other word there is a mode, and one that names none is an error listing the mode
 and the protocol it serves; `serve` alone, or with a word naming no protocol, is an error. Nothing at all after `olang` opens the prompt (B22). After a mode, a word that is no option is one of its files, as written. The modes are `build` (B3), `compile` (B2), `test` (B3a), `run` (B3e), `format` (B13),
 `explain` (B11a, B11b), `help` (`help` lists the modes, `help MODE` a mode's options - `help serve lsp` a server's,
 `help serve` the servers -, `help file` scripting mode's), `doc` (B14), `fix` (B17), `bindgen` (§11 X16), `profile` (B20),
-`api` (B21), `check` (B26), `graph` (B29), `serve lsp` (B15), `serve mcp` (B16) and `serve jupyter` (B23). An
+`api` (B21), `check` (B26), `graph` (B29), `prove` (B30), `serve lsp` (B15), `serve mcp` (B16) and `serve jupyter` (B23). An
 **option** is a word beginning with `-`, written after the mode (or, in scripting mode, before the file), and applies to
 the modes this table names; an option given to another mode is an error naming the modes it applies to, and a word
 beginning with `-` that is no option is an error:
@@ -9927,6 +9927,14 @@ several. The graph is read from the files' tokens, not from a checked program, s
 check, and an edge that is a guess - a method called on a value whose type is not read - is marked `?`. It keeps nothing
 between runs, writes only to the standard output and error, uses no network and starts no program. The status is 0 where
 something was found, 1 where nothing was, 2 for a usage error or a missing directory. Its words are its own: the driver's
+options do not apply.
+
+**B30 (proving promises).** `prove [ARGUMENT...]` runs Eldprov, a separate program that proves what a program must and
+must never do from promises written in a file of their own. olang neither holds it nor decides anything for it: the first
+`eldprov` in a folder of `PATH` is started in olang's place, with the words after `prove` as its arguments, or `check` -
+decide every promise of the project in the current directory - where there are none. It is started with the folder of the
+running olang first on its `PATH`, so that what it asks of the compiler (B27, B28) is asked of this one. The status is
+Eldprov's; where there is no `eldprov`, or it cannot be started, an error says so and the status is 2. The driver's
 options do not apply.
 
 ## 11. External Functions
