@@ -2696,9 +2696,9 @@ adff471e17dc2601 3bffd2e1416d97c2 compiler/cond.olang
 4c59c949cb7d95b2 48babff273ee54ce compiler/diag.olang
 8eecc7e6e624f53a d60fad56d190f340 compiler/diagmsg.olang
 8f499e1810ae7e76 9d204be5689c5766 compiler/doc.olang
-87137ee585027232 d7c3266f75838863 compiler/effects.olang
+6fdedcc3e85ef4c6 f8b9484937bc5b63 compiler/effects.olang
 98efd49f48107ca3 8cda3040dc752512 compiler/emit.olang
-07970a292ae9d706 17ab1285328d97c8 compiler/eval.olang
+12502efc976b78eb 89afb346ec82957b compiler/eval.olang
 70f484aaa14bc8a9 f6b156c802d29759 compiler/explain.olang
 7536a7ec14e38796 7bd65f2a9937b9b0 compiler/facts.olang
 eefaed92769b2b0a e712b1628a5b4f17 compiler/fetch.olang
@@ -2727,6 +2727,7 @@ a3740f05796acef9 e19ae809f8cc12cc compiler/olang.olang
 212c5ccc99cfef60 a1a8cff7ee0bdf33 compiler/parse.olang
 7601a21002df9198 31a01a936fc852db compiler/profile.olang
 272d6a55c40bf259 13812d2fef7358f3 compiler/prompt.olang
+c9c0499b5fd18b64 eb54e728cfc8588a compiler/prove.olang
 33a30ddbdf1812c5 91fe0f9f5d141f66 compiler/records.olang
 a862dd715a1b1739 452e27b9ae6dd79b compiler/runtime.olang
 48f8989722a30976 2b35dc05308f49a0 compiler/scan.olang
@@ -2931,7 +2932,7 @@ d657a0c4f9d614ad a21f1ee234acf672 std/json.olang
 221b8519dc86705d 75a97cd9f2afbb71 std/list.olang
 f00b85d2f31619d4 67ce81937c2ec84a std/net.olang
 e9aa94e405345e7a f136bf23c1f483ab std/order.olang
-321d5c37bc027ae0 c19f69bc0efa87c8 std/os.olang
+39d50983b604cc70 a5c729a44e82b89b std/os.olang
 24e9518eef1badeb 55cd3bdc36d33700 std/p256.olang
 17c08f79ab55afc4 b4a22233d00c7e49 std/pair.olang
 9d995dd756c4cc2e 27472a692fbe2416 std/plot.olang

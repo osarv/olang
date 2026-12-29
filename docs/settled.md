@@ -1416,6 +1416,11 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   study: a channel made without it hung). A wait given a token (`RecvUntil`, `SendUntil`, `Process.WaitUntil`) blocks
   until what it waits for, `Cancel()` or the deadline - never woken on a timer (2026-11-23: cancel's waiters, woken by
   `Cancel()` and by the channel; a pidfd and an eventfd in poll for a process). `spawn` is for parallelism, not I/O concurrency.
+- **A program started to be talked to (`std/os`, 29 Dec 2026, mine).** `Process.Start` takes `env` (the program's whole
+  environment), `session` (setsid: no terminal, one group to end) and `open` (standard input stays open for `Write` and
+  `CloseInput`); `Printed(from)` reads captured output while it runs, `Exited()` asks without waiting. The input is a
+  socket pair so a write to a program that has gone fails instead of raising SIGPIPE. None of the three on Windows.
+
 
 ### Modules and the build
 

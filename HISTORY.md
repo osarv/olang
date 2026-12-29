@@ -45527,6 +45527,18 @@ its `target-features` and one plain, and a dispatcher that reads `HWCAP_ASIMDDP`
 builds a program for aarch64-linux, runs it under qemu on a cortex-a72 (no dotprod) and a cortex-a76, expects the same
 sums as plain arithmetic on both, and checks the disassembly has `sdot`.
 
+## Process.Start can talk to the program it started (29 Dec 2026)
+
+The Odysx core needs to run Google's Antigravity CLI: show the address its sign-in prints while it still runs, write the
+code the user pastes into it afterwards, give it an environment holding none of the core's variables, and keep it in a
+session of its own so it has no terminal and its whole group can be ended. `Process.Start` took all input up front, had
+no environment argument and gave output only at the end. The user's rule is that olang is fixed, not worked around, so
+`std/os` got `env`, `session` and `open` on `Start`, and `Write`, `CloseInput`, `Printed` and `Exited` on `Process`.
+The open input is a socket pair sent to with MSG_NOSIGNAL: ignoring SIGPIPE instead would be inherited by every program
+started afterwards. `Printed` reads with pread, since the program writes at the offset the two share. The runtime gained
+`__olang_spawn_with` (posix_spawn with an environment and attribute flags), and the evaluator answers for it.
+
+
 ## `olang prove` starts Eldprov (B30, 29 Dec 2026)
 
 The user wanted promises proved from olang itself, as `olang graph` answers from olang itself, with nothing of Eldprov, a

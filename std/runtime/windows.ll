@@ -928,6 +928,11 @@ define i32 @__olang_spawn_group(ptr %args, i64 %count, i32 %in, i32 %out, i32 %e
   ret i32 -1
 }
 
+; an environment or a session of its own: std/os fails before it gets here
+define i32 @__olang_spawn_with(ptr %args, i64 %count, i32 %in, i32 %out, i32 %err, ptr %dir, ptr %env, i64 %envCount, i32 %flags) {
+  ret i32 -1
+}
+
 define i32 @__olang_spawn_as(ptr %path, ptr %args, i64 %count, i32 %in, i32 %out, i32 %err, ptr %dir) {
 entry:
   %ep = call ptr @_errno()

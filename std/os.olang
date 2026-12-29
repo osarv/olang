@@ -22,6 +22,7 @@ if TargetOs != "windows" {
     import cpoll "poll.h"
     import cfile "sys/file.h"
     import cstatvfs "sys/statvfs.h"
+    import csocket "sys/socket.h"
 }
 # memfd_create's header: read only where memfd() calls it (Android makes the system call itself, macOS has none)
 if TargetOs != "windows" and TargetOs != "android" and TargetOs != "macos" {
@@ -44,6 +45,8 @@ extern {
     fn __olang_realpath(path Array<U8>, buf Array<U8>, cap I64) I64
     fn __olang_spawn(args Array<U8>, count I64, stdin I32, stdout I32, stderr I32, dir Array<U8>) I32
     fn __olang_spawn_group(args Array<U8>, count I64, stdin I32, stdout I32, stderr I32, dir Array<U8>) I32
+    fn __olang_spawn_with(args Array<U8>, count I64, stdin I32, stdout I32, stderr I32, dir Array<U8>
+                          env Array<U8>, envCount I64, flags I32) I32
     fn __olang_exec(path Array<U8>, args Array<U8>, count I64) I32
     fn __olang_mkdtemp(template mut Array<U8>&) I32
     fn __olang_run_on_stack(bytes I64, f fn&())
@@ -319,7 +322,10 @@ type Process struct(pid I32, out I32, errs I32, capture Bool) {
     errs
     capture
     waited Bool = false
-    group Bool = false  # Start's group: Kill and Wait end every process of it
+    group Bool = false  # Start's group or session: Kill and Wait end every process of it
+    feeding I32 = -1    # Start's open: this end of the program's standard input, -1 once closed
+    reaped Bool = false # Exited found it ended: its wait status is in ending, for Wait
+    ending I32 = 0
     wakes I64 = 0       # how often WaitUntil's wait woke: what its tests count to see it blocks, not polls
 }
 
@@ -328,11 +334,25 @@ fn (p Process&) Pid() I32 { return p.pid }
 
 # starts the program args[0] as Exec does - its command line, input, capture and directory alike - and gives it back
 # running, without waiting for it: a program to run beside this one (a server a test talks to, several commands at
-# once), or one to give up on. Fails as Exec does when it cannot be started
-fn Process.Start(args ...String&, input Array<U8>& = "", capture Bool = true, dir String& = "", group Bool = false) Process ? Error {
+# once), or one to give up on. Fails as Exec does when it cannot be started.
+#
+# env, when not empty, is the program's whole environment, each entry "NAME=value", in place of this program's; args[0]
+# is still looked up through this program's PATH. With session, the program leads a session of its own (setsid), so a
+# process group too, with no terminal to ask for anything on; Kill and Wait end the whole group, as with group. With
+# open, its standard input stays open after input: Write sends more, CloseInput ends it - for a program that is answered
+# while it runs, whose output Printed reads meanwhile. env, session and open fail with Failed on Windows
+fn Process.Start(args ...String&, input Array<U8>& = "", capture Bool = true, dir String& = "", group Bool = false
+                 env Array<String&>& = Array<String&>(0, ""), session Bool = false, open Bool = false) Process ? Error {
     line := try commandLine(args, dir)
-    feed := try feedFor(input, args[0])
+    if TargetOs == "windows" and (env.Len() > 0 or session or open): error Error.Failed(args[0])
+    set := try envBlock(env)
+    ends := try inputFor(input, args[0], open)
+    feed := ends[0]
     defer: unistd.close(feed)
+    started := false
+    defer {                                             # this end of an open input is the Process's once it runs
+        if not started and ends[1] >= 0: unistd.close(ends[1])
+    }
     out I32 = -1                                        # -1: this program's own, which the child inherits
     errs I32 = -1
     if capture {                                        # the Process keeps both: closed by Wait, or here if Start fails
@@ -341,7 +361,13 @@ fn Process.Start(args ...String&, input Array<U8>& = "", capture Bool = true, di
         if e < 0: try closeAndRaise(out, __olang_err(), "")
         errs = e
     }
-    pid := startGroup(args, line, feed, out, errs, $dir + "\0") if group else startProgram(args, line, feed, out, errs, $dir + "\0")
+    pid I32 = -1
+    if env.Len() > 0 or session {
+        flags I32 = (0x400 if TargetOs == "macos" else 0x80) if session else (2 if group else 0)
+        pid = startWith(args, line, feed, out, errs, $dir + "\0", set, env.Len(), flags)
+    } else {
+        pid = startGroup(args, line, feed, out, errs, $dir + "\0") if group else startProgram(args, line, feed, out, errs, $dir + "\0")
+    }
     if pid < 0 {
         code := __olang_err()
         if capture {
@@ -351,8 +377,112 @@ fn Process.Start(args ...String&, input Array<U8>& = "", capture Bool = true, di
         try raise(code, args[0])
     }
     p := Process(pid, out, errs, capture)
-    p.group = group
+    p.group = group or session
+    p.feeding = ends[1]
+    started = true
+    if open and input.Len() > 0 {
+        try p.Write(input) catch Error { }              # a program that ended without reading it: Wait says how it did
+    }
     return p
+}
+
+# env's entries as one block, each ended by a zero byte, as the arguments are
+fn envBlock(env Array<String&>&) Array<U8> ? Error {
+    size I64 = 0
+    for e in env {
+        zero := true
+        try e.FindByte(0) catch { zero = false }
+        if zero: error Error.Failed("")
+        size += e.Len() + 1
+    }
+    block := Array<U8>(size)
+    at I64 = 0
+    for e in env {
+        for c in e {
+            block[at] = c
+            at++
+        }
+        at++
+    }
+    return block
+}
+
+# the program's end of its standard input, and this program's end when it is left open (else -1). Open, it is a socket
+# pair, not a pipe: a write to a pipe nobody reads any more kills the writer with SIGPIPE, and a socket can ask not to
+fn inputFor(input Array<U8>&, program String&, open Bool) Array<I32> ? Error {
+    ends := Array<I32>[-1, -1]
+    if not open {
+        ends[0] = try feedFor(input, program)
+        return ends
+    }
+    if TargetOs != "windows" {
+        pair := Array<I32>(2)
+        kind I32 = 1 if TargetOs == "macos" else 0x80001        # SOCK_STREAM, with SOCK_CLOEXEC where it is a flag
+        try check(I64(csocket.socketpair(1, kind, 0, pair)), program)    # AF_UNIX
+        if TargetOs == "macos" {
+            fcntl.fcntl(pair[0], 2, 1)                          # F_SETFD, FD_CLOEXEC
+            fcntl.fcntl(pair[1], 2, 1)
+            one := Array<I32>[1]
+            csocket.setsockopt(pair[1], 0xFFFF, 0x1022, one, 4) # SO_NOSIGPIPE
+        }
+        ends[0] = pair[0]
+        ends[1] = pair[1]
+    }
+    return ends
+}
+
+# writes data to the standard input of a program started open, all of it, waiting while the program is not reading.
+# Failed when the input is closed, was never open, or the program has stopped reading
+fn (p Process&) Write(data Array<U8>&) ? Error {
+    if p.feeding < 0: error Error.Failed("")
+    if TargetOs != "windows" {
+        done I64 = 0
+        for done < data.Len() {
+            n := csocket.send(p.feeding, data[done:], U64(data.Len() - done), 0 if TargetOs == "macos" else 0x4000)  # MSG_NOSIGNAL
+            if n <= 0: error Error.Failed("")
+            done += n
+        }
+    }
+}
+
+# ends the input of a program started open: it reads the end of the file. Nothing when it is closed already
+fn (p mut Process&) CloseInput() {
+    if p.feeding < 0: return
+    unistd.close(p.feeding)
+    p.feeding = -1
+}
+
+# what a captured program has written to its standard output so far, from byte "from" on, while it runs. Failed when it
+# was not captured or has been waited for, and on Windows
+fn (p Process&) Printed(from I64 = 0) String& ? Error {
+    if p.waited or not p.capture or from < 0: error Error.Failed("")
+    if TargetOs == "windows" {
+        error Error.Failed("")
+    } else {
+        got := Vec<U8>()
+        chunk := Array<U8>(4096)
+        at := from
+        for {
+            n := unistd.pread(p.out, chunk, 4096, at)   # pread: the offset the program writes at is left alone
+            if n < 0: try raise(__olang_err(), "")
+            if n == 0: break
+            for i in range n: got.Push(chunk[i])
+            at += n
+        }
+        return String(got.ToArray())
+    }
+}
+
+# whether the program has ended, without waiting for it. Wait still has to be called, and then gives what it did
+fn (p mut Process&) Exited() Bool ? Error {
+    if p.waited or p.reaped: return true
+    waited := Array<I32>(1)
+    got := waitFor(p.pid, waited, true)
+    if got < 0: try p.lost(__olang_err())
+    if got != p.pid: return false
+    p.reaped = true
+    p.ending = waited[0]
+    return true
 }
 
 # the program args[0] with args as its command line, as Exec runs it, its standard input the null device and its output
@@ -397,6 +527,17 @@ fn commandLine(args Array<String&>&, dir String&) Array<U8> ? Error {
         at++
     }
     return line
+}
+
+# __olang_spawn_with: the program with an environment of its own (envCount above 0, else this program's) and
+# posix_spawn's flags
+fn startWith(args Array<String&>&, line Array<U8>&, feed I32, out I32, errs I32, dir String&, env Array<U8>&, envCount I64
+             flags I32) I32 {
+    if TargetOs == "windows" {
+        return -1
+    } else {
+        return __olang_spawn_with(line, args.Len(), feed, out, errs, dir, env, envCount, flags)
+    }
 }
 
 # __olang_spawn, or on Windows the command line CreateProcess takes (B12f)
@@ -461,6 +602,7 @@ fn waitFor(pid I32, waited mut Array<I32>&, nohang Bool) I32 {
 # the caller puts it. Fails with Failed when it was waited for already
 fn (p mut Process&) Wait() Output ? Error {
     if p.waited: error Error.Failed("")
+    if p.reaped: return try p.ended(p.ending)
     waited := Array<I32>(1)
     if waitFor(p.pid, waited, false) < 0: try p.lost(__olang_err())
     return try p.ended(waited[0])
@@ -469,6 +611,7 @@ fn (p mut Process&) Wait() Output ? Error {
 # a wait that failed: there is no program left to wait for - its descriptors closed, and the failure named
 fn (p mut Process&) lost(code I32) ? Error {
     p.waited = true
+    p.CloseInput()
     if TargetOs != "windows" and p.group { csignal.kill(-p.pid, 9) }    # what the program started goes with it
     if p.capture {
         unistd.close(p.out)
@@ -485,6 +628,7 @@ fn (p mut Process&) lost(code I32) ? Error {
 # at once
 fn (p mut Process&) WaitUntil(tok cancel.Token&) Output ? Error, cancel.Stopped {
     if p.waited: error Error.Failed("")
+    if p.reaped: return try p.ended(p.ending)
     if TargetOs == "linux" or TargetOs == "android" {
         return try p.waitPolling(tok)
     } else {
@@ -563,7 +707,7 @@ if TargetOs == "linux" or TargetOs == "android" {
 # ends the program now (SIGKILL), unless it has ended and been waited for - then nothing, since its process id may
 # already be another program's. Wait still has to be called, and gives a status of 137 (128 + 9) when this ended it
 fn (p mut Process&) Kill() {
-    if p.waited: return
+    if p.waited or p.reaped: return
     if TargetOs == "windows" {
         __olang_win_kill(p.pid)
     } else {
@@ -574,6 +718,7 @@ fn (p mut Process&) Kill() {
 # what the program did, from its wait status, its descriptors closed after what it wrote is read back
 fn (p mut Process&) ended(waitStatus I32) Output ? Error {
     p.waited = true
+    p.CloseInput()
     if TargetOs != "windows" and p.group { csignal.kill(-p.pid, 9) }    # what the program started goes with it
     status I32 = (waitStatus >> 8) & 0xFF
     if (waitStatus & 0x7F) != 0 { status = 128 + (waitStatus & 0x7F) }      # ended by a signal
@@ -1899,4 +2044,74 @@ if TestBuild {
             assert bad[t] == 0 and stackSlots[t].v == t * 1000000 + 4999 and stackSlots[t].pad[7] == t * 1000000 + 4999
         }
     }
+}
+
+test Process.Start "with env, the program's environment is exactly those entries" {
+    env := Array<String&>["GREETING=hello there", "PATH=/usr/bin:/bin"]
+    p := try Process.Start("sh", "-c", "echo \"$GREETING|$HOME|$PATH\"", env = env)
+    out := try p.Wait()
+    assert out.Stdout == "hello there||/usr/bin:/bin\n"
+}
+
+test Process.Start "with session, the program leads a session of its own, and Wait ends what it started" {
+    if TargetOs == "linux" {
+        p := try Process.Start("sh", "-c", "sleep 100 & echo $!; ps -o sid= -p $$", session = true)
+        out := try p.Wait()
+        parts := out.Stdout.Split("\n")
+        child := parts[0]
+        assert parts[1].Trim() == $p.Pid()
+        gone := false
+        for _ in range 200 {
+            try ReadFile("/proc/" + child + "/stat") catch Error { gone = true }
+            if gone: break
+            state := try ReadFile("/proc/" + child + "/stat") catch default ""
+            if state.Contains(") Z "): gone = true
+            if gone: break
+            Run("sleep 0.01")
+        }
+        assert gone
+    }
+}
+
+test Process.Start "open: input written while the program runs, its output read meanwhile" {
+    p := try Process.Start("sh", "-c", "echo ready; read a; echo \"got $a\"; read b || echo end", input = "", open = true)
+    for _ in range 500 {
+        if try p.Exited(): break
+        now := try p.Printed()
+        if now.Contains("ready\n"): break
+        Run("sleep 0.01")
+    }
+    assert try p.Printed() == "ready\n"
+    assert not try p.Exited()
+    try p.Write("one\n")
+    p.CloseInput()
+    out := try p.Wait()
+    assert out.Stdout == "ready\ngot one\nend\n"
+}
+
+test Process.Printed "from an offset" {
+    p := try Process.Start("printf", "abcdef")
+    for _ in range 500 {
+        if try p.Exited(): break
+        Run("sleep 0.01")
+    }
+    assert try p.Printed(2) == "cdef"
+    assert try p.Printed() == "abcdef"
+    out := try p.Wait()
+    assert out.Stdout == "abcdef"
+    failed := false
+    try p.Printed() catch Error { failed = true }
+    assert failed
+}
+
+test Process.Write "a program that has ended: Failed, not a signal that kills this one" {
+    p := try Process.Start("true", open = true)
+    for _ in range 500 {
+        if try p.Exited(): break
+        Run("sleep 0.01")
+    }
+    failed := false
+    try p.Write("late\n") catch Error { failed = true }
+    assert failed
+    try p.Wait()
 }
