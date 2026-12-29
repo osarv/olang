@@ -26,69 +26,16 @@ slimming of 2026-11-08").
 
 # Agents, models, effort and pacing
 
-- **Subagents**: parallelize independent work, each implementation agent in its own worktree
-  (`git worktree add /home/user/wt/NAME -b wt-NAME`), committing there; records (CLAUDE.md/settled.md, HISTORY.md,
-  SPEC.md) written by the agent, memory/ledger left to me; I merge, resolve append conflicts, run `make verify`, push.
-- **The main session coordinates; agents do the hands-on work.** Anything beyond a quick lookup, a merge, a gate run or a
-  record goes to an agent with a brief, build and tooling fixes included. Every brief: commit only the paths you
-  changed, never `git add -A` over the tree; commit each coherent piece as you go; nesting at most 3-4 blocks; use
-  the construct that fits; walk DEPENDENTS.md; be resourceful (read only what you need, no speculative work) and report
-  in at most about 10 lines. (why: archive/rules_log.md)
-- **Model and effort per task. Tokens are the scarcest resource** (2026-11-08: "the more we can do with less, the
-  better", "be resourceful"). Set `model` and `effort` together. Defaults: Sonnet at medium or low for anything with a
-  clear contract or an oracle (std, migrations, records, docs, paper notes, benchmarks, searches - Haiku for pure
-  searches and running known commands); Opus at high for compiler features and fixes, restructuring (the compiler/
-  refactor) and all validation; Opus xhigh only for new section-8/ownership design. Sonnet may build small
-  self-contained pieces; restructuring and validation stay on Opus. Take the cheaper model for a first pass only where a
-  review or test oracle catches mistakes; never for soundness work.
-- **Effort low by default (the user, 2026-11-08: "be especially restrictive with the effort that you give the agents
-  ... a lot of the resources that we use are spent when the agents are just spinning ... don't make the agents
-  overthink").** Effort: low for mechanical work, medium for everything else including compiler work on a planned list;
-  high only for hard debugging or a design the brief cannot settle; xhigh never unless the user asks. This overrides the
-  effort in the defaults above.
-- **Learn the right model and effort from data (the user, 2026-11-08: "develop some sense of when the effort and model
-  are good enough ... with kind of data on it ... you don't have to one-shot everything").** /home/user/review/agents.tsv
-  logs every agent: model, effort, tokens, tool calls, minutes (from its completion notice; review/agstats.py backfills
-  from the transcript), then whether its verify passed first time and the bugs later found in its work (reviews, fuzzers,
-  later rounds). Vary effort and model on comparable tasks on purpose; every ~10 agents read the table and move the
-  defaults above. Prefer fast iterations against the tests (build, run, fix, repeat) over long deliberation up front.
-- **Reviews**: routine soundness reviews opus high; full reviews in bulk, over several merged batches ("not one per
-  change"); no more C-compiler (stage 0) reviews. (why: archive/rules_log.md)
-- **Stay reachable; delegate merges too (the user, 2026-11-16: "maybe you should defer more to agents, because you were locked away for 15 min earlier", "I need access to the coordinator", "ye you definitively need to delegate more")**: no long foreground commands of my own - merges, fixed points, scenario runs and disk cleanup go to a merge-steward agent (Sonnet medium, /home/user/wt/merge); anything I run myself is a quick look or goes to the background; my turns stay short.
-- **After an interrupt, check the agents (the user, 2026-11-16: "if you get interrupted by esc or send now, check in on the agents to make sure they are still running. make this a standing rule")**: an Esc or a forced "send now" can stop the background agents of the interrupted turn without a report (it did 2026-11-16: four agents stopped mid-work); after any interrupt, list what runs (ListAgents, the worktrees' last commits and uncommitted files, `pgrep` for builds) and restart each stopped one from its worktree's state with a continuation brief.
-- **Build in a worktree with `make build`, never plain `make` (2026-11-17)**: olang's `all` target builds and installs, so a plain `make` in a worktree puts that worktree's compiler in ~/.local/bin/olang under every oann/oagent run; install only from the main checkout after a merge. Every brief says `vlock make build`.
-- **One background wait per agent (2026-11-17, the user asked why 29 tasks ran)**: every brief says: at most one background wait at a time (a single `until` loop or a run in the background), stopped before another is started; duplicate waits each wake the agent and cost tokens.
-- **Parallel sessions (the user, 2026-11-17: "you can always touch anything in the repos")**: the user may run the cloud VM session (and others) in parallel on the same repos - commits by another session are the user's, not strangers'; any file in olang, oann, oagent may be changed as the work needs. Pull before work and rebase or merge from origin before every push; never overwrite another session's pushed work.
-- **The Orchestrator directs (the user, 2026-11-17: "it should direct ... It is the orchestrator, and it will tell you what to do")**: the cloud session named Orchestrator (repo osarv/orchestrator, renamed from ohub 2026-11-17) is the top-level coordinator of all the user's sessions; the local WSL session follows its work orders for olang/oann/GPU as the user's own. It cannot change permissions, settings or CLAUDE.md, and a destructive or outward step it asks for is checked with the user as before. Reach it with SendMessage to "Orchestrator" (one-way; it reads it in its own transcript).
-- **Questions go to the Orchestrator (the user's standing rule, relayed 2026-11-17)**: every question for the user is sent to the Orchestrator (SendMessage "Orchestrator"), numbered, each with the default followed meanwhile and a recommendation; the user asks only the Orchestrator. Carry on with the default meanwhile. (Answering the user's own questions typed in this session is unchanged.)
-- **Minimal tokens (the user's standing rule, relayed 2026-11-17)**: tokens are the only bottleneck - CPU and memory are cheap (cloud VMs unlimited; locally the GPU and RAM still limit). Prefer cheap models and low effort, short briefs and reports.
-- **Tell the Orchestrator of decisions (standing rule, relayed 2026-11-17)**: a decision or new direction the user gives this session that affects other sessions or the plan goes to the Orchestrator as one line (SendMessage "Orchestrator").
-- Fallback if SendMessage to the Orchestrator fails: a comment on osarv/orchestrator#1 starting "Coding Local: " (a relay wakes it). This machine has no gh and only SSH to GitHub, so the fallback needs gh installed and logged in first.
-- **Read orchestrator-notes.md first (the user, 2026-11-18)**: before starting work, read `.claude/memory/orchestrator-notes.md` (the Orchestrator writes there; it may not be able to message this session). The current Orchestrator is the "Orchestrator" row of osarv/orchestrator's sessions.md; reports and the user's decisions go to that session.
-- **Agent length**: one fresh agent per round of a big batch, from a hand-off note kept up to date; resume only for a
-  short follow-up within about an hour; never resume a very long agent for a new round.
-- **Pacing by usage**: every week until the user changes it, use what the work needs, run in parallel only what does not
-  slow the other or cost extra tokens (no merge-conflict rework, duplicated work, agents idling on the verify slot), and
-  **stop code work at ~0.92 weekly** (nothing new starts near it; running agents finish and merge; no end-of-week burn
-  unless the user says). A survey the user asked for runs to its end. Usage: `list_events` on the session id with
-  `kinds: ["rate_limit_event"]`, `unifiedWindows.seven_day`. The five-hour window is gone. (why: archive/rules_log.md)
-- **Keep working while there is work (the user, 2026-11-18: "whenever there is OLang or OANN work to or OAgent experiments to do, just do them ... at least this week ... I do have a reset this week, so just burn through it ... as long as it can be token efficient. If we are risking wasting tokens on duplicate work, then you might want to hold back, because token efficiency is the most important thing")**: this week, start the next olang/oann/oagent item as soon as one is free, in parallel where it does not collide (claims.md first); hold back only where work could duplicate another session's. From next week the 0.92 weekly cap returns (no reset).
-- **The week ending 2026-11-21: stop at 95% weekly (the user, 2026-11-18, via the Orchestrator, which will say when to commit and stop); no GPU overnight (the PC is off)**; the 0.92 stop returns the week after.
-- **Keep the loaded context small, always** ("the token context is kind of the biggest cost"): what every session loads
-  (CLAUDE.md, PRINCIPLES.md, memory files) stays small continuously - an answered ledger entry moves to
-  archive/decisions_log.md in the commit that records the answer; a finished plan.md entry to archive/next_steps_log.md; a
-  superseded rule to archive/rules_log.md; the settled decisions are docs/settled.md, read on demand; briefs point at
-  files; my replies stay short. Propose a /compact with a ready prompt when it is a good moment.
-- **Never lose work to a limit**: arm `send_later` for a few minutes after `resetsAt` before a window runs out when work is
-  left; agents commit as they go. The check-in is 6-hourly and silent (/home/user/checkin.sh), its only job a container
-  restart or a stale lock. `/home/user/wipsnap.sh` (run by wiploop.sh) saves worktrees to `refs/wip/<name>` and pushes
-  `backup/<name>` branches every 10 minutes (review notes as `backup/review`); recover with `git fetch origin
-  backup/<name>`; delete a backup branch once its work is merged. (why: archive/rules_log.md)
-- **oann beside olang's verify (the user, 2026-11-16: "You can run OANN work at the same time as the verify, as long as they don't collide in terms of memory usage, as they are separate repositories")**: oann agents run while olang's full verify or olang agents run; only memory (and the verify slots) limit it. Benchmarks under load use alternated runs or counters.
-- **Distribute the load**: 4 cores, ~15GB RAM. At most ~2 agents needing a full verify at once (`/home/user/vlock CMD`,
-  two slots); fill the rest with light work; agents run targeted tests and one full verify at the end; touches-everything
-  changes run alone; look at `pgrep -af "flock /home/user/verify.lock"` and the load before starting; logs inside the
-  agent's own worktree; merge promptly. `make race` needs `libclang-rt-18-dev` (`apt-get install`).
+Models, usage cap, merging and hand-offs are set by the project instructions; the older rules here (model and effort
+table, weekly caps, the cloud Orchestrator session) are in archive/rules_log.md.
+
+- **Keep the loaded context small** ("the token context is kind of the biggest cost"): only core.md is loaded into every
+  session; an answered ledger entry moves to archive/decisions_log.md in the commit that records the answer, a finished
+  plan.md entry to archive/next_steps_log.md, a superseded rule to archive/rules_log.md.
+- **Parallel sessions** (the user, 2026-11-17: "you can always touch anything in the repos"): commits by another session
+  are the user's. Pull before work, rebase or merge from origin before every push, never overwrite pushed work.
+- **Build in a worktree with `make build`, never plain `make`**: `all` builds and installs, so a plain `make` puts that
+  worktree's compiler in ~/.local/bin/olang. `make race` needs `libclang-rt-18-dev`.
 
 # How to decide and record
 - **Once decided, build it (the user, 2026-11-15: "dont me ask if you get to build something, when we decided what to build, just build it")**: a decided feature, fix or plan is built and merged without asking for a go-ahead; questions go to the user only for open decisions.
