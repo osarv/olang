@@ -1,5 +1,5 @@
 - [Core](core.md) — the only memory file loaded into every session
-- [Rules](rules.md) — the user's standing rules, short form: commits and git (no Claude attribution, push always, merge promptly); agents, models and effort (tokens are scarcest: Sonnet/Haiku for clear contracts, Opus high for compiler work, xhigh only for new section-8 design; resourceful, reports at most ~10 lines), pacing (0.92 weekly stop, silent 6-hourly check-in), keep loaded context small; how to decide and record; language rules; code rules; the compilers
+- [Rules](rules.md) — the user's standing rules, short form: commits and git (no Claude attribution, push always, merge promptly); keep loaded context small; how to decide and record; language rules; code rules; the compilers
 - [Direction](direction.md) — the user's principles for olang (no manual memory, C-like perf, natural language, minimal syntax, multi-purpose, solid and smooth), oann/oagent/research plan, settling networks, how to read dictated messages, times in CET
 - [Plan](plan.md) — work order, recorded future work, parked items and revisit-ifs
 - [Decisions](decisions.md) — numbered ledger of open questions (each with default + recommendation)
