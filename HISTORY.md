@@ -45515,3 +45515,14 @@ said of a store (that its value is copied into the target's storage) is kept by 
 applied to the number's store too. Each store now carries its target's span. Constants on the right never showed it
 (no copy), and a test that only asserts on a global is decided at compile time, so the regression test in
 `tests/assign.olang` also calls it at run time.
+
+## The byte dot product is sdot/udot on aarch64 (28 Dec 2026)
+
+E39 says `(x * w).Sum<I32>()` over bytes is the target's byte dot product. On aarch64 it never was: the helper was built
+for x86's vpdpbusd only and ARM got the widening multiply-add, even with `-target ...:cortex-a76`. Porting the Parakeet
+speech model to olang (for the Odysx app's dictation) made this the hot loop on a phone, so it is fixed: for `U8` x `U8`
+and `I8` x `I8` the aarch64 helper is `olang_lanedot.sdot16`, a 16-lane sdot/udot step. Phones differ (ARMv8.0 has no
+dotprod, and the app's APK is baseline ARMv8), so a target without `+dotprod` gets two bodies, one with the feature in
+its `target-features` and one plain, and a dispatcher that reads `HWCAP_ASIMDDP` once. `checks/checks.olang armdot`
+builds a program for aarch64-linux, runs it under qemu on a cortex-a72 (no dotprod) and a cortex-a76, expects the same
+sums as plain arithmetic on both, and checks the disassembly has `sdot`.

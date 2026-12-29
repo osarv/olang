@@ -1751,7 +1751,8 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   link (sha256 level with C, the opaque-call rows 25% slower) - HISTORY.md, "after the back end's cut". E39's byte dot
   product (`(x * w).Sum<I32>()` over `U8` x `I8`, `LaneDot`) is one helper over every lane: vectors of `I32` lanes
   carried to the end and reduced once, four steps a turn, the short last step masked (AVX-512BW) or byte by byte; a step
-  is vpdpbusd, called by name where the target has avx512vnni or avxvnni, else a widening multiply-add; an `I64` total
+  is vpdpbusd, called by name where the target has avx512vnni or avxvnni, else a widening multiply-add; on aarch64 (`U8` x `U8` or `I8` x `I8`) it is one sdot/udot step
+  where the processor has dotprod, chosen at run time from HWCAP where the target does not (2026-12-28); an `I64` total
   reduces every 8192 steps so no lane overflows (2026-11-17). The **grouped total** `a.Sum<A>(n)` (E39, mine,
   2026-11-17, no syntax added) is an `Array<A>` of a lane per `n` lanes, an operand of exactly `n` lanes one group's,
   shared by every group; `x += (a4 * w).Sum<I32>(4)` over bytes (`LaneDots`) is vpdpbusd acc, broadcast(a4), w where
