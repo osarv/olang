@@ -45538,3 +45538,13 @@ The open input is a socket pair sent to with MSG_NOSIGNAL: ignoring SIGPIPE inst
 started afterwards. `Printed` reads with pread, since the program writes at the offset the two share. The runtime gained
 `__olang_spawn_with` (posix_spawn with an environment and attribute flags), and the evaluator answers for it.
 
+
+## `olang prove` starts Eldprov (B30, 29 Dec 2026)
+
+The user wanted promises proved from olang itself, as `olang graph` answers from olang itself, with nothing of Eldprov, a
+product of its own, in this public repository. So the mode is a handing on: the first `eldprov` on PATH takes olang's place
+with the words after `prove`, `check` where there are none. What olang does supply was here already: `build -mir` and
+`build -llvm` (B28, B27) write the program out for a tool to read, and Eldprov asks for them itself; the olang that was run
+is put first on its PATH so that both are of one version. Weighed and not done: olang writing Eldprov's own in-between code.
+That lowering is part of Eldprov, not of olang, and
+an Eldprov and an olang of different days would have to agree on it. Test: `checks/checks.olang proves`, with a stand-in.

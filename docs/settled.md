@@ -49,6 +49,9 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   `uses`, `type` and `member` edges; `find`, `show`, `callers`, `calls`, `outline`, `path`, `impact`, `unused`, `export`.
   Read from tokens, not the checked program, so it answers for code that does not check; a guessed edge is marked `?` and
   drawn only to a method in the same file or one imported. Nothing is cached, so an answer is never stale.
+- **`olang prove` (B30, the user, 2026-12-29).** Starts Eldprov, found on PATH, with the words after it (`check` where there
+  are none). olang holds nothing of how a promise is proved: Eldprov is a product of its own and reads the program through
+  B27 and B28. olang's own prover (`docs/prover.md`) stays dropped. `compiler/prove.olang`.
 - **`build -mir DIR` (B28, 2026-12-23).** Writes what each function does, step by step (mir.Fn's own lists as `$` renders
   them), with the types, globals and C functions they name, before early freeing (after it with `-free early` written out,
   2026-12-24), and `sources.txt` as B27's. For a tool

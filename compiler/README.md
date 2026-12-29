@@ -49,6 +49,7 @@ which builds the optimized one); `make fixedpoint` checks that compiler builds i
 | `needs.olang` | what a generic's body asks of each type variable, read off its text: explain's `# T needs:` line (B11b, G18a) |
 | `api.olang` | `olang api OLD NEW PATH` (B21): two versions' exported interfaces compared, each change breaking or not |
 | `graph.olang` | `olang graph` (B29): what a tree's `.olang` files define and who calls what, from their tokens, for agents |
+| `prove.olang` | `olang prove` (B30): starts Eldprov, a separate program found on PATH, on the promises written for the program |
 | `doc.olang` | doc comments (L4b), read from the text by a declaration's span; `olang doc` (B14): a module's documentation as text or HTML |
 | `prompt.olang` | the prompt (B22): a session of cells, each checked with the session as one program and run compiled (`cells.olang`) - or interpreted on a machine of its own, its kept values saved and restored between them (`OLANG_CELLS=interpret`); what a notebook's kernel drives |
 | `cells.olang` | cells run compiled (B22-B24, DESIGN.md 1.12): a cell's program built through the front end into a shared object without the runtime, its kept values' symbols renamed to the storage earlier cells hold; the worker - a small olang program holding the runtime - built into the cache, started, forked per cell, its frames read and its output relayed |
