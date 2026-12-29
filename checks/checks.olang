@@ -46,7 +46,7 @@ Scenarios := Array<String&>["fix", "strheld", "reuseall", "fuzz", "testfuzz", "b
                      "format", "lazytype", "manymods", "k2", "listloop", "typereview", "osexit", "retslot", "readfirst", "protopriv"
                      "s18c", "regions", "manyifs", "enumwords", "twolists", "opvis", "static", "remotebad", "nestdeep"
                      "nestparse", "catchcontinue", "words", "diag", "sidebyside", "cinterop", "embed", "cinputs", "earlyfree", "freeing", "widealign", "definit"
-                     "profile", "apicaps", "listing", "llvmout", "mirout", "memoryplaced", "scopefind", "twins", "weakmods", "clones", "fieldset"
+                     "profile", "apicaps", "listing", "armdot", "llvmout", "mirout", "memoryplaced", "scopefind", "twins", "weakmods", "clones", "fieldset"
                      "agentdiag", "prompt", "promptkeys", "spinner", "jupyter", "notebook", "checkedbuild", "linkinline", "racetests", "dwarf"
                      "nodump", "cdiffer", "thinlink", "frontmem"]
 
@@ -493,6 +493,7 @@ fn scenario(r mut report&, name String&) ? Failed {
         case "llvmout" { try llvmOut(r) }
         case "mirout" { try mirOut(r) }
         case "listing" { try listed(r) }
+        case "armdot" { try armDot(r) }
         case "agentdiag" { try agentdiag(r) }
         case "memoryplaced" { try memoryplaced(r) }
         case "tbaa" { try tbaa(r) }
@@ -2368,6 +2369,34 @@ fn mirOut(r mut report&) ? Failed {
 # what has no code says why; a generic's instances each in turn; -quick's per module; a name of no function refused;
 # the listing's objects apart from a plain build's, whose IR holds no line tables
 test "olang check writes JSON diagnostics with certain fixes; help agent prints the card; doc takes std/os (B26)" { assert passed("agentdiag") }
+test "a byte product on aarch64 is sdot where the processor has it, and the same sum where it has not" { assert passed("armdot") }
+
+# E39 on aarch64: Sum<I32> of a byte product is one helper with an sdot body and a plain one, picked by HWCAP_ASIMDDP;
+# both give the sums a scalar loop gives (a cortex-a72 has no sdot: SIGILL if it were reached)
+fn armDot(r mut report&) ? Failed {
+    if not crossLibc("aarch64") or not hasEmulator("aarch64") or os.Run("command -v qemu-aarch64-static > /dev/null 2>&1") != 0: return
+    dir :~ fresh("armdot")
+    prog := "import \"std/io\"\nfn main() {\n    n I64 = 1000\n    a := Array<I8>(n)\n    b := Array<I8>(n)\n    u := Array<U8>(n)\n" +
+        "    for i in range n {\n        a[i] = I8((i * 37 + 11) % 256 - 128)\n        b[i] = I8((i * 91 + 5) % 256 - 128)\n        u[i] = U8((i * 53 + 7) % 256)\n    }\n" +
+        "    bad I64 = 0\n    for len in [0, 1, 15, 16, 17, 63, 64, 65, 200, 1000] {\n        s I32 = 0\n        t U32 = 0\n" +
+        "        for i in range len {\n            s += I32(a[i]) * I32(b[i])\n            t += U32(u[i]) * U32(u[i])\n        }\n" +
+        "        if (a[:len] * b[:len]).Sum<I32>() != s: bad += 1\n        if (u[:len] * u[:len]).Sum<U32>() != t: bad += 1\n" +
+        "        if (a[:len] * b[:len]).Sum<I64>() != I64(s): bad += 1\n    }\n" +
+        "    try io.PutLn(\"bad \" + $bad) catch {}\n}\n"
+    try os.WriteFile($dir + "/d.olang", prog) catch { try r.expect(false, "writing the program", dir) }
+    built := sh(dir, "\"$OLANG\" build -target aarch64-linux-gnu d.olang > out.txt 2>&1") == 0
+    if not built {
+        try r.expect(outOf(dir).Contains("error[B12a]"), "aarch64 refused for no reason", dir)
+        return
+    }
+    for cpu in ["cortex-a72", "cortex-a76"] {
+        ran := sh(dir, "qemu-aarch64-static -cpu " + cpu + " -L /usr/aarch64-linux-gnu build/d > run.txt 2>&1 && grep -qx 'bad 0' run.txt") == 0
+        try r.expect(ran, "byte dot on " + cpu, dir)
+    }
+    try r.expect(sh(dir, "aarch64-linux-gnu-objdump -d build/d | grep -q sdot") == 0 or os.Run("command -v aarch64-linux-gnu-objdump > /dev/null 2>&1") != 0
+                 "no sdot in the built program", dir)
+}
+
 test "olang explain -asm and -ir show a function's code with its source lines and LLVM's remarks" { assert passed("listing") }
 
 fn listed(r mut report&) ? Failed {

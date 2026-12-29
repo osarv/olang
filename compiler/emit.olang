@@ -6427,6 +6427,7 @@ type laneDotForm struct() {
     L I64 = 16
     Dp I64 = 0
     Wide Bool = false           # AVX2 without VNNI: the step widens to i16 and adds pairs (vpmaddwd), Dp 256
+    Sdot Bool = false           # aarch64: a step is sdot (udot for two U8s), four adjacent products into each of 4 lanes
     Ux Bool = false
     Uy Bool = false
     Masked Bool = false
@@ -6476,16 +6477,21 @@ fn (e mut Emitter&) laneDotFn(ux Bool, uy Bool, wide Bool) String {
     d.L = d.V / 4 if d.Dp > 0 else d.V
     d.Masked = e.feature("avx512bw") and (d.V == 64 or e.feature("avx512vl"))
     d.Rt ~ "i64" if wide else "i32"
-    name := $"olang_lanedot." + $("dp" if d.Dp > 0 else "w") + $d.V + "." + $("u" if ux else "s") + $("u" if uy else "s") +
-        $(".m" if d.Masked else "") + "." + $d.Rt
+    # (asking the processor needs Linux's getauxval: another system's aarch64 uses sdot only where its target has it)
+    if e.Arch == "aarch64" and ux == uy and (e.feature("dotprod") or e.Os == "linux" or e.Os == "android") {
+        d.Sdot = true
+        d.V = 16
+        d.L = 4
+    }
+    name := $"olang_lanedot." + $("sdot" if d.Sdot else ("dp" if d.Dp > 0 else "w")) + $d.V + "." + $("u" if ux else "s") +
+        $("u" if uy else "s") + $(".m" if d.Masked else "") + "." + $d.Rt
     if e.has(name): return name
-    e.laneDotDecls(d)
     if not wide {
-        e.item(name, HomeShared, laneDotBody(name, d))
+        e.laneDotStepped(name, d)
         return name
     }
     part := $name + ".part"
-    e.item(part, HomeShared, laneDotBody(part, d))
+    e.laneDotStepped(part, d)
     chunk := 8192 * d.V
     b := StringBuilder()
     b.Push($"define linkonce_odr hidden i64 @" + $name + "(ptr %p, ptr %q, i64 %n) alwaysinline #0 {\nentry:\n  br label %h\n")
@@ -6499,6 +6505,52 @@ fn (e mut Emitter&) laneDotFn(ux Bool, uy Bool, wide Bool) String {
     return name
 }
 
+# E39: the helper of form d under name. An aarch64 target without the dot product (ARMv8.2, which the baseline
+# leaves out) gets both bodies and picks by what the processor says it has (getauxval's HWCAP_ASIMDDP, asked once):
+# the sdot one carries the feature on itself and is never inlined into a caller without it
+fn (e mut Emitter&) laneDotStepped(name String&, d laneDotForm&) {
+    if not d.Sdot or e.feature("dotprod") {
+        e.laneDotDecls(d)
+        e.item(name, HomeShared, laneDotBody(name, d, "alwaysinline #0"))
+        return
+    }
+    soft := laneDotForm()
+    soft.Ux = d.Ux
+    soft.Uy = d.Uy
+    soft.Rt ~ d.Rt
+    soft.L = 16
+    plain := $name + ".plain"
+    e.laneDotDecls(soft)
+    e.item(plain, HomeShared, laneDotBody(plain, soft, "alwaysinline #0"))
+    hw := $name + ".hw"
+    e.laneDotDecls(d)
+    with := e.Attrs.Replace("\"target-features\"=\"", "\"target-features\"=\"+dotprod,")
+    e.item(hw, HomeShared, laneDotBody(hw, d, "noinline nounwind null_pointer_is_valid " + $with))
+    e.hasDotprod()
+    b := StringBuilder()
+    b.Push($"define linkonce_odr hidden " + $d.Rt + " @" + $name + "(ptr %p, ptr %q, i64 %n) alwaysinline #0 {\nentry:\n")
+    b.Push("  %h = call i1 @__olang_has_dotprod()\n  br i1 %h, label %y, label %no\ny:\n")
+    b.Push($"  %a = call " + $d.Rt + " @" + $hw + "(ptr %p, ptr %q, i64 %n)\n  ret " + $d.Rt + " %a\nno:\n")
+    b.Push($"  %b = call " + $d.Rt + " @" + $plain + "(ptr %p, ptr %q, i64 %n)\n  ret " + $d.Rt + " %b\n}\n")
+    e.item(name, HomeShared, b.ToString())
+}
+
+# whether this processor has sdot and udot (Linux's and Android's auxiliary vector, AT_HWCAP 16, HWCAP_ASIMDDP bit 20),
+# asked at the first call and kept (0 not asked, 1 no, 2 yes)
+fn (e mut Emitter&) hasDotprod() {
+    if e.has("__olang_has_dotprod"): return
+    e.declare("getauxval", "i64 @getauxval(i64)")
+    e.item("__olang_dotprod", HomeShared, "@__olang_dotprod = linkonce_odr hidden global i8 0\n")
+    b := StringBuilder()
+    b.Push("define linkonce_odr hidden i1 @__olang_has_dotprod() alwaysinline #0 {\nentry:\n")
+    b.Push("  %v = load atomic i8, ptr @__olang_dotprod monotonic, align 1\n  %known = icmp ne i8 %v, 0\n")
+    b.Push("  br i1 %known, label %done, label %ask\nask:\n  %caps = call i64 @getauxval(i64 16)\n")
+    b.Push("  %bit = and i64 %caps, 1048576\n  %yes = icmp ne i64 %bit, 0\n  %new = select i1 %yes, i8 2, i8 1\n")
+    b.Push("  store atomic i8 %new, ptr @__olang_dotprod monotonic, align 1\n  br label %done\ndone:\n")
+    b.Push("  %w = phi i8 [ %v, %entry ], [ %new, %ask ]\n  %r = icmp eq i8 %w, 2\n  ret i1 %r\n}\n")
+    e.item("__olang_has_dotprod", HomeShared, b.ToString())
+}
+
 # the intrinsics a LaneDot helper of form d calls
 fn (e mut Emitter&) laneDotDecls(d laneDotForm&) {
     vt := $"<" + $d.L + " x i32>"
@@ -6506,6 +6558,10 @@ fn (e mut Emitter&) laneDotDecls(d laneDotForm&) {
     if d.Dp > 0 {
         dp := $"llvm.x86.avx512.vpdpbusd." + $d.Dp
         e.declare(dp, $vt + " @" + $dp + "(" + $vt + ", " + $vt + ", " + $vt + ")")
+    }
+    if d.Sdot {
+        sd := $"llvm.aarch64.neon." + $("udot" if d.Ux else "sdot") + ".v4i32.v16i8"
+        e.declare(sd, $vt + " @" + $sd + "(" + $vt + ", " + $bt + ", " + $bt + ")")
     }
     if d.Masked {
         ml := $"llvm.masked.load.v" + $d.V + "i8.p0"
@@ -6519,10 +6575,10 @@ LaneDotTurn I64 = 4
 
 # the text of LaneDot helper name of form d: LaneDotTurn steps a turn while they fit, then one at a time, the rest
 # masked or byte by byte, the vector reduced once
-fn laneDotBody(name String&, d laneDotForm&) String {
+fn laneDotBody(name String&, d laneDotForm&, attrs String&) String {
     vt := $"<" + $d.L + " x i32>"
     b := StringBuilder()
-    b.Push($"define linkonce_odr hidden " + $d.Rt + " @" + $name + "(ptr %p, ptr %q, i64 %n) alwaysinline #0 {\nentry:\n")
+    b.Push($"define linkonce_odr hidden " + $d.Rt + " @" + $name + "(ptr %p, ptr %q, i64 %n) " + $attrs + " {\nentry:\n")
     # LaneDotTurn steps a turn, each into a vector of its own
     b.Push("  br label %h\nh:\n  %i = phi i64 [ 0, %entry ], [ %e, %u ]\n")
     for k in range LaneDotTurn: b.Push($"  %a" + $k + " = phi " + $vt + " [ zeroinitializer, %entry ], [ %a" + $k + "n, %u ]\n")
@@ -6583,9 +6639,15 @@ fn laneDotStep(b mut StringBuilder&, d laneDotForm&, r String&, acc String&, at 
             b.Push($"  " + $o + " = call " + $bt + " @llvm.masked.load.v" + $d.V + "i8.p0(ptr " + $o + "p, i32 1, <" + $d.V +
                    " x i1> " + $mask + ", " + $bt + " zeroinitializer)\n")
         }
+        if d.Sdot: continue
         un := d.Ux if side == "x" else d.Uy
         how :~ "bitcast" if d.Dp > 0 else ("zext" if un else "sext")
         b.Push($"  " + $o + "w = " + $how + " " + $bt + " " + $o + " to " + $vt + "\n")
+    }
+    if d.Sdot {
+        b.Push($"  %" + $r + " = call " + $vt + " @llvm.aarch64.neon." + $("udot" if d.Ux else "sdot") + ".v4i32.v16i8(" + $vt + " " +
+               $acc + ", " + $bt + " %" + $r + ".x, " + $bt + " %" + $r + ".y)\n")
+        return
     }
     if d.Dp > 0 {
         b.Push($"  %" + $r + " = call " + $vt + " @llvm.x86.avx512.vpdpbusd." + $d.Dp + "(" + $vt + " " + $acc + ", " + $vt + " %" +
