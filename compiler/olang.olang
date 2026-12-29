@@ -38,6 +38,7 @@ import "views"
 import "explain"
 import "api"
 import "graph"
+import "prove"
 import "bindgen"
 import "profile"
 import "listing"
@@ -85,7 +86,8 @@ ModeWords Array<String&> = Array<String&>["", "build", "compile", "test", "run",
     "api"
     "serve jupyter"
     "check"
-    "graph"]
+    "graph"
+    "prove"]
 Run I64 = 0
 Build I64 = 1
 Compile I64 = 2
@@ -132,6 +134,7 @@ ModeUsage Array<String&> = Array<String&>[
     "olang serve jupyter [OPTION...] CONNECTION_FILE | -install"
     "olang check [OPTION...] FILE.olang"
     "olang graph [-C DIR] find|show|callers|calls|outline|path|impact|unused|export ..."
+    "olang prove [FILE...] [ARGUMENT...]"
 ]
 ModeWhat Array<String&> = Array<String&>[
     "scripting mode: builds the program FILE.olang is the root of as build does, into olang's cache - nothing is written beside you - and runs it with the arguments after the file, options before it (B3g); a notebook FILE.ipynb has its code cells run in order and their outputs written back (B24)"
@@ -152,6 +155,7 @@ ModeWhat Array<String&> = Array<String&>[
     "serves a Jupyter kernel on the ports CONNECTION_FILE names, each notebook cell run as the prompt runs one (B23)"
     "checks the program FILE.olang is the root of as build does, building nothing, and writes its diagnostics as JSON on the standard output - each with its file, line, column, rule, message, notes and the fixes that are certain - for agents and scripts (B26)"
     "says what the .olang files under DIR define and who calls what, as a graph, for agents to read code with fewer tokens (B29)"
+    "has Eldprov, a separate program found on PATH, decide the promises written for the program (B30)"
 ]
 
 # the options: their word, the value that follows ("" for none), the modes they apply to (a bit per mode number) and
@@ -647,6 +651,8 @@ fn analyzes(cl CommandLine&) Bool {
 fn runWith<F build.Frontend>(args Array<String&>&, fe mut F&) I32 {
     # B29: its words are its own, not the driver's options
     if args.Len() > 1 and args[1] == "graph": return graph.Mode(args[2:], load.StdDir())
+    # B30: Eldprov's words, not the driver's options
+    if args.Len() > 1 and args[1] == "prove": return prove.Mode(args[2:])
     d := diag.Diagnostics(diag.ColorWanted())
     c := build.Config()
     c.Color = d.Color

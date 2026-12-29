@@ -46,7 +46,7 @@ Scenarios := Array<String&>["fix", "strheld", "reuseall", "fuzz", "testfuzz", "b
                      "format", "lazytype", "manymods", "k2", "listloop", "typereview", "osexit", "retslot", "readfirst", "protopriv"
                      "s18c", "regions", "manyifs", "enumwords", "twolists", "opvis", "static", "remotebad", "nestdeep"
                      "nestparse", "catchcontinue", "words", "diag", "sidebyside", "cinterop", "embed", "cinputs", "earlyfree", "freeing", "widealign", "definit"
-                     "profile", "apicaps", "listing", "armdot", "llvmout", "mirout", "memoryplaced", "scopefind", "twins", "weakmods", "clones", "fieldset"
+                     "profile", "apicaps", "listing", "armdot", "llvmout", "mirout", "proves", "memoryplaced", "scopefind", "twins", "weakmods", "clones", "fieldset"
                      "agentdiag", "prompt", "promptkeys", "spinner", "jupyter", "notebook", "checkedbuild", "linkinline", "racetests", "dwarf"
                      "nodump", "cdiffer", "thinlink", "frontmem"]
 
@@ -492,6 +492,7 @@ fn scenario(r mut report&, name String&) ? Failed {
         case "apicaps" { try apicaps(r) }
         case "llvmout" { try llvmOut(r) }
         case "mirout" { try mirOut(r) }
+        case "proves" { try proves(r) }
         case "listing" { try listed(r) }
         case "armdot" { try armDot(r) }
         case "agentdiag" { try agentdiag(r) }
@@ -2336,6 +2337,21 @@ fn llvmOut(r mut report&) ? Failed {
                  "the IR is the whole program", dir)
     try r.expect(sh(dir, "\"$OLANG\" build -llvm out/ir app.olang > out.txt 2>&1") == 1 and outOf(dir).Contains("error[B27]")
                  "a directory with IR in it refused", dir)
+}
+
+test "olang prove hands its words to the eldprov on PATH and gives back its status" { assert passed("proves") }
+
+# B30: a stand-in eldprov, a script that says what it was given: olang prove passes every word as written, "check" where
+# there is none, its standard input, and its status on; the olang run is the one found first; without one, an error, status 2
+fn proves(r mut report&) ? Failed {
+    dir :~ fresh("proves")
+    try r.expect(sh(dir, "mkdir -p tools/eldprov none 'a b' && printf '#!/bin/sh\\nfor a in \"$@\"; do echo \"[$a]\"; done\\n" + $
+            "command -v olang\\nread l; echo \"in $l\"\\nexit 3\\n' > 'a b/eldprov' && chmod +x 'a b/eldprov'") == 0, "writing the stand-in", dir)
+    try r.expect(sh(dir, "echo hi | PATH=\"$PWD/tools:$PWD/a b:$PATH\" \"$OLANG\" prove why 'x y' -target > out.txt 2>&1") == 3, "its status", dir)
+    try r.expect(sh(dir, "head -n 3 out.txt | tr -d '\\n' | grep -qxF '[why][x y][-target]' && grep -qx 'in hi' out.txt") == 0, "its words and input, a folder named eldprov passed over", dir)
+    try r.expect(sh(dir, "exe=$(realpath \"$OLANG\"); test \"$(basename \"$exe\")\" != olang || grep -qxF \"$exe\" out.txt") == 0, "this olang first on its PATH", dir)
+    try r.expect(sh(dir, "PATH=\"$PWD/a b:$PATH\" \"$OLANG\" prove < /dev/null > out.txt 2>&1; test $? = 3 && head -n 1 out.txt | grep -qxF '[check]'") == 0, "check where no word is given", dir)
+    try r.expect(sh(dir, "PATH=\"$PWD/none\" \"$OLANG\" prove > out.txt 2>&1") == 2 and outOf(dir).Contains("Eldprov is not installed"), "no eldprov", dir)
 }
 
 test "olang build -mir writes what a program's functions do and names the files it was made from" { assert passed("mirout") }

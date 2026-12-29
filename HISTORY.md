@@ -45526,3 +45526,13 @@ dotprod, and the app's APK is baseline ARMv8), so a target without `+dotprod` ge
 its `target-features` and one plain, and a dispatcher that reads `HWCAP_ASIMDDP` once. `checks/checks.olang armdot`
 builds a program for aarch64-linux, runs it under qemu on a cortex-a72 (no dotprod) and a cortex-a76, expects the same
 sums as plain arithmetic on both, and checks the disassembly has `sdot`.
+
+## `olang prove` starts Eldprov (B30, 29 Dec 2026)
+
+The user wanted promises proved from olang itself, as `olang graph` answers from olang itself, with nothing of Eldprov, a
+product of its own, in this public repository. So the mode is a handing on: the first `eldprov` on PATH takes olang's place
+with the words after `prove`, `check` where there are none. What olang does supply was here already: `build -mir` and
+`build -llvm` (B28, B27) write the program out for a tool to read, and Eldprov asks for them itself; the olang that was run
+is put first on its PATH so that both are of one version. Weighed and not done: olang writing Eldprov's own in-between code.
+That lowering is part of Eldprov, not of olang, and
+an Eldprov and an olang of different days would have to agree on it. Test: `checks/checks.olang proves`, with a stand-in.

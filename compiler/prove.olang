@@ -1,0 +1,49 @@
+# prove - "olang prove" (B30): hands the program's promises to Eldprov (eldprov on PATH), a program of its own that is
+# not part of olang and holds every rule about proving. Nothing is decided here. Eldprov reads the program through
+# "olang build -mir" and "-llvm" (B28, B27), so this olang is put first on the PATH it is started with.
+
+import "std/os"
+import "std/io"
+import "std/filepath"
+
+Tool String& = "eldprov.exe" if TargetOs == "windows" else "eldprov"
+Between String& = ";" if TargetOs == "windows" else ":"
+
+Missing String& = "olang prove: Eldprov is not installed (no eldprov on the PATH). It is a separate program: https://odysx.se"
+
+# Eldprov's own status; 2 where it is not there or cannot be started
+fn Mode(args Array<String&>&) I32 {
+    path := $(try os.Env("PATH") catch default "")
+    tool := find(path)
+    if tool == "" {
+        complain(Missing)
+        return 2
+    }
+    try os.SetEnv("PATH", withOwn(path)) catch os.Error { }
+    line Vec<String&>
+    line.Push("eldprov")
+    if args.Len() == 0: line.Push("check")
+    for a in args: line.Push(a)
+    try os.ExecInPlace(tool, ...line.ToArray()) catch e { complain($"olang prove: cannot start " + $tool + ": " + $e) }
+    return 2
+}
+
+fn complain(text String&) { try io.PutErrLn(text) catch io.Error { } }
+
+# where eldprov is, by the folders PATH names in their order; "" for nowhere
+fn find(path String&) String {
+    for dir in path.Split(Between) {
+        if dir == "": continue
+        at := filepath.Join(dir, Tool)
+        if os.Exists(at) and not os.IsDir(at): return $at
+    }
+    return ""
+}
+
+# PATH with this olang's folder first, so that the olang Eldprov asks is the one that was run
+fn withOwn(path String&) String {
+    exe :~ try os.Executable() catch os.Error { return $path }
+    name :~ filepath.Base(exe)
+    if name != "olang" and name != "olang.exe": return $path
+    return $filepath.Dir(exe) + Between + $path
+}
