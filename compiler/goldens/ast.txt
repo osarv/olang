@@ -2727,6 +2727,7 @@ a3740f05796acef9 e19ae809f8cc12cc compiler/olang.olang
 212c5ccc99cfef60 a1a8cff7ee0bdf33 compiler/parse.olang
 7601a21002df9198 31a01a936fc852db compiler/profile.olang
 272d6a55c40bf259 13812d2fef7358f3 compiler/prompt.olang
+c9c0499b5fd18b64 eb54e728cfc8588a compiler/prove.olang
 33a30ddbdf1812c5 91fe0f9f5d141f66 compiler/records.olang
 a862dd715a1b1739 452e27b9ae6dd79b compiler/runtime.olang
 48f8989722a30976 2b35dc05308f49a0 compiler/scan.olang
