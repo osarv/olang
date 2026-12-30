@@ -2843,7 +2843,8 @@ done:
 ; std/os ReleaseMemory: what the pools keep of phases that are over given back to the system now, not at the bound or
 ; a thread's end - the calling thread's own pool (what other threads gave back to it first) and the shared one, where
 ; finished tasks' chunks wait for whoever needs them. Every pooled chunk came from a closed scope, so nothing refers
-; to it. A parked worker keeps its batch (1MB at most)
+; to it. Not drained: what a parked worker keeps (its 1MB batch, and what was given back to its home - results it made
+; that its joiner has since let go of)
 define void @__olang_pool_trim() {
 entry:
   %back = call i1 @__olang_home_drain()

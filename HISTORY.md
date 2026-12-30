@@ -45556,7 +45556,8 @@ The Odysx app on a phone lets its 800 MB dictation model go when it leaves the s
 before it ever loaded it, and Android closed it "for memory". The model's decoding runs on tasks, and what finished tasks
 leave moves into the pool every thread shares, bounded at 256MB (O8b): right for a program that works again, wrong for one
 that has just put something large away. So std/os gets `ReleaseMemory()` over a new runtime function, `__olang_pool_trim`,
-which drains the caller's pool and the shared one; a parked worker keeps its 1MB batch at most. Weighed and not done: a
+which drains the caller's pool and the shared one; parked workers keep their 1MB batch and what was given back to their
+homes. Weighed and not done: a
 smaller bound on phones (every loop with large scratch would pay for it) and trimming on every thread's end (the program
 knows when its large phase is over; the runtime does not). Measured in the test: 224 MB kept after four tasks' work, 60 KB
 after the call. Test: `checks/fixtures/chunkpool/release.olang` in the chunkpool scenario.
