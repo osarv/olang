@@ -2840,6 +2840,32 @@ done:
   ret void
 }
 
+; std/os ReleaseMemory: what the pools keep of phases that are over given back to the system now, not at the bound or
+; a thread's end - the calling thread's own pool (what other threads gave back to it first) and the shared one, where
+; finished tasks' chunks wait for whoever needs them. Every pooled chunk came from a closed scope, so nothing refers
+; to it. Not drained: what a parked worker keeps (its 1MB batch, and what was given back to its home - results it made
+; that its joiner has since let go of)
+define void @__olang_pool_trim() {
+entry:
+  %back = call i1 @__olang_home_drain()
+  call void @__olang_pool_drain()
+  call void @__olang_region_lists_drain()
+  call i32 @pthread_mutex_lock(ptr @__olang_shared_lock)
+  br label %each
+each:
+  %c = call ptr @__olang_pool_oldest(ptr @__olang_shared_pool)
+  %none = icmp eq ptr %c, null
+  br i1 %none, label %done, label %release
+release:
+  call void @__olang_pool_unlink(ptr @__olang_shared_pool, ptr %c)
+  call void @__olang_chunk_release(ptr %c)
+  br label %each
+done:
+  call void @__olang_shared_publish()
+  call i32 @pthread_mutex_unlock(ptr @__olang_shared_lock)
+  ret void
+}
+
 define void @__olang_thread_ended(ptr %v) {
 entry:
   store i8 0, ptr @__olang_end_told

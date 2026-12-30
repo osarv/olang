@@ -912,7 +912,7 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
 
 - **Memory lives in scopes (O1, O2).** Each block is an arena, reclaimed in one step at its close; globals live in the
   program's scope (O1b). The arena aligns by size, 64 at 64 bytes (O8a). The chunk pool is per-thread size classes
-  bounded by 256MB (RAM/8 where less) with an LRU (O8b).
+  bounded by 256MB (RAM/8 where less) with an LRU (O8b); `os.ReleaseMemory()` gives the caller's and the shared pool back to the system at once, for a program that has just let something large go (29 Dec 2026).
 - **Scopes inferred, none written (QCB, O28, the user's decision 2026-10-30: "Yes, do this scoping rework").** Every
   scope marker is gone (`&x`, `&return`, scope arguments, `outlives`); the compiler places each value in the
   shortest-lived scope every use allows (region inference over the whole program), a value kept longer built directly

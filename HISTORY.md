@@ -45548,3 +45548,16 @@ with the words after `prove`, `check` where there are none. What olang does supp
 is put first on its PATH so that both are of one version. Weighed and not done: olang writing Eldprov's own in-between code.
 That lowering is part of Eldprov, not of olang, and
 an Eldprov and an olang of different days would have to agree on it. Test: `checks/checks.olang proves`, with a stand-in.
+
+
+## `os.ReleaseMemory` gives the pooled memory back (29 Dec 2026)
+
+The Odysx app on a phone lets its 800 MB dictation model go when it leaves the screen, yet stayed about 250 MB larger than
+before it ever loaded it, and Android closed it "for memory". The model's decoding runs on tasks, and what finished tasks
+leave moves into the pool every thread shares, bounded at 256MB (O8b): right for a program that works again, wrong for one
+that has just put something large away. So std/os gets `ReleaseMemory()` over a new runtime function, `__olang_pool_trim`,
+which drains the caller's pool and the shared one; parked workers keep their 1MB batch and what was given back to their
+homes. Weighed and not done: a
+smaller bound on phones (every loop with large scratch would pay for it) and trimming on every thread's end (the program
+knows when its large phase is over; the runtime does not). Measured in the test: 224 MB kept after four tasks' work, 60 KB
+after the call. Test: `checks/fixtures/chunkpool/release.olang` in the chunkpool scenario.
