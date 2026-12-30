@@ -50,6 +50,7 @@ extern {
     fn __olang_exec(path Array<U8>, args Array<U8>, count I64) I32
     fn __olang_mkdtemp(template mut Array<U8>&) I32
     fn __olang_run_on_stack(bytes I64, f fn&())
+    fn __olang_pool_trim()
     fn __olang_on_crash(message Array<U8>, len I64)
     # B12f: Windows' processes and files (std/runtime/windows.ll)
     fn __olang_win_spawn(app Array<U8>, cmd Array<U8>, stdin I32, stdout I32, stderr I32, dir Array<U8>) I32
@@ -212,6 +213,16 @@ fn Exit(code I32) noreturn {
 # the evaluator's own limits on depth standing for the stack's
 fn RunOnStack(bytes I64, f fn&()) {
     __olang_run_on_stack(bytes, f)
+}
+
+# gives the system back the memory the program no longer uses but keeps for its next allocations: what closed scopes
+# and finished tasks left pooled (up to 256MB a pool). A program does not need this: the pools are bounded and reused.
+# It is for one that has just let something large go and will not need its like soon, where the memory is scarce or
+# watched - an app on a phone leaving the screen, say. Call it once the large thing's scope has closed (a thread that
+# held it has ended). Later allocations take new pages from the system, so calling it in a loop is slow. While
+# compiling, and under -i, it does nothing
+fn ReleaseMemory() {
+    __olang_pool_trim()
 }
 
 # what the program writes to its standard error if it crashes - a segmentation fault (a null dereference, a stack
@@ -2114,4 +2125,12 @@ test Process.Write "a program that has ended: Failed, not a signal that kills th
     try p.Write("late\n") catch Error { failed = true }
     assert failed
     try p.Wait()
+}
+
+test "ReleaseMemory: what the program still holds is untouched" {
+    a := Array<I64>[i for i in range 100000]
+    ReleaseMemory()
+    ReleaseMemory()
+    b := Array<I64>[i for i in range 100000]
+    assert a[99999] == 99999 and b[99999] == 99999
 }

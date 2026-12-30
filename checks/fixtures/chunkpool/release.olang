@@ -1,0 +1,45 @@
+# std/os ReleaseMemory: four tasks each allocate and let go of 30MB, so their chunks wait in the shared pool (and the
+# main thread's own holds what it let go of). Released, the memory is the system's again: prints the anonymous resident
+# set the phase left over, before and after the call, in kB. Then the same work again, over released pools
+import "std/os"
+import "std/io"
+
+fn anonKb() I64 {
+    status :~ try os.ReadFile("/proc/self/status") catch default ""
+    at := try status.Find("RssAnon:") catch default -1
+    if at < 0: return -1
+    line :~ status[at + 8:]
+    end := try line.FindByte('\n') catch default line.Len()
+    return try line[:end].Trim().Split(" ")[0].ParseInt() catch default -1
+}
+
+fn work(t I64) I64 {
+    sum I64 = 0
+    for r in range 6 {
+        a := Array<I64>[k + t for k in range 700000 * (r + 1)]
+        sum += a[0]
+    }
+    return sum
+}
+
+fn phase() I64 {
+    out := Array<I64>(4)
+    join {
+        for t in range 4: spawn out[t] = work(t)
+    }
+    return out[0] + out[1] + out[2] + out[3]
+}
+
+fn main() ? {
+    start := anonKb()
+    assert phase() == 36
+    kept := anonKb() - start
+    os.ReleaseMemory()
+    left := anonKb() - start
+    try io.Put($kept + " " + $left + "\n")
+    assert kept > 40000 and left < 8192
+    assert phase() == 36
+    os.ReleaseMemory()
+    os.ReleaseMemory()                               # nothing pooled: nothing to do
+    assert anonKb() - start < 8192
+}

@@ -5061,6 +5061,7 @@ fn (m mut Machine&) runtimeFn(fi I64, name String&, args mir.Range, ty types.Typ
             }
         }
         case "__olang_fuzz_input" { v = -1 }     # no fuzzer runs a test interpreted
+        case "__olang_pool_trim" { }              # std/os ReleaseMemory: the evaluator has no pool to give back
         # B19b: no benchmark build is evaluated - nothing counted, no counter, the work run once
         case "__olang_bench_on", "__olang_bench_allocs_made", "__olang_bench_bytes_made" { v = 0 }
         case "__olang_bench_instructions" { v = -1 }

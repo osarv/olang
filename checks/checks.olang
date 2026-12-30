@@ -3360,6 +3360,8 @@ fn chunkpool(r mut report&) ? Failed {
     try r.expect(sh(dir, "\"$CLANG\" -shared -fPIC -o sysconf.so sysconf.c -ldl > out.txt 2>&1") == 0, "sysconf.so", dir)
     try r.expect(sh(dir, "\"$OLANG\" build budget.olang > out.txt 2>&1") == 0, "budget.olang did not build", dir)
     try r.expect(sh(dir, "LD_PRELOAD=./sysconf.so ./build/budget > out.txt 2>&1") == 0, "budget", dir)
+    # (release: std/os ReleaseMemory gives the system what closed scopes and finished tasks left pooled)
+    try r.expect(sh(dir, "\"$OLANG\" release.olang > out.txt 2>&1") == 0, "release: memory stayed pooled after ReleaseMemory", dir)
 }
 
 # X2, X9-X14: olang and C, both ways - a program calling C compiled by clang (structs by value and by pointer as the
