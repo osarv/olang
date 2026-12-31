@@ -45561,3 +45561,9 @@ homes. Weighed and not done: a
 smaller bound on phones (every loop with large scratch would pay for it) and trimming on every thread's end (the program
 knows when its large phase is over; the runtime does not). Measured in the test: 224 MB kept after four tasks' work, 60 KB
 after the call. Test: `checks/fixtures/chunkpool/release.olang` in the chunkpool scenario.
+
+**The graph core moved into `std/digraph` (2026-12-31).** The user asked for a general graph engine, typed networks
+nested under nodes, and then said it should reuse olang's graph code "so that a bug in one ends up in both, and closing
+that bug solves it in both". `compiler/graph.olang` held its own adjacency maps, walk and chain; those are now
+`std/digraph.Digraph` (nodes and edges as numbers, what they are stays with the caller), used by both. `olang graph`'s
+output is unchanged (its tests pass as they were).

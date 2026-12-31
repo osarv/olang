@@ -2,22 +2,21 @@
 # stays with the caller. olang graph and the typed-network engine both stand on it, so a walk fixed here is fixed for
 # both.
 
-type Digraph struct(Count I64 = 0) {
-    Count               # the edges added
-    Src Vec<I64>
+type Digraph struct() {
+    Src Vec<I64>        # an edge's ends, by its number
     Dst Vec<I64>
     Outs Map<I64, Vec<I64>>     # the edges from a node, and to it
     Ins Map<I64, Vec<I64>>
 }
 
-# adds the edge and gives its number. An end that is not known is -1: the edge is kept from its other end alone
+# adds the edge and gives its number. A node is 0 or more; an end that is not known is negative: the edge is kept from
+# its other end alone
 fn (g mut Digraph&) Add(from I64, to I64) I64 {
-    no := g.Count
+    no := g.Src.Len()
     g.Src.Push(from)
     g.Dst.Push(to)
     if from >= 0: hang(g.Outs, from, no)
     if to >= 0: hang(g.Ins, to, no)
-    g.Count += 1
     return no
 }
 
@@ -40,12 +39,14 @@ fn (g Digraph&) Out(node I64) Vec<I64> { return listed(g.Outs, node) }
 fn (g Digraph&) In(node I64) Vec<I64> { return listed(g.Ins, node) }
 
 # walks from the nodes in start, a step at a time, along edges out (or, back, into) them, through those follow takes,
-# depth steps at most. Gives start and then each node reached, nearest first; by gets the edge that first reached a
-# node, and has none for start
+# depth steps at most. Gives start and then each node reached, nearest first, each once; by is emptied first, then gets
+# the edge that first reached a node, and has none for start
 fn (g Digraph&) Walk(start Vec<I64>&, back Bool, depth I64, follow fn&(e I64) Bool, by mut Map<I64, I64>&) Vec<I64> {
+    by.Clear()
     seen Map<I64, Bool>
     order Vec<I64>
     for n in start.View() {
+        if seen.Has(n): continue
         seen.Put(n, true)
         order.Push(n)
     }
@@ -82,6 +83,8 @@ fn (g Digraph&) Chain(goal I64, by Map<I64, I64>&) Vec<I64> {
     node := goal
     for _ in range by.Len() {
         e := try by.Get(node) catch MapError { break }
+        to := try g.Dst.Get(e) catch { break }
+        if to != node: break        # not a forward walk's: stop there
         taken.Push(e)
         node = try g.Src.Get(e) catch { break }
     }
@@ -111,4 +114,21 @@ test Walk "nearest first, one way, no edge twice" {
     assert g.Out(0).Len() == 2 and g.In(0).Len() == 1
     near Map<I64, I64>
     assert g.Walk(one, true, 1, all, near).Len() == 2
+}
+
+test Walk "a map used again, a start given twice and a backward walk's map lead nowhere wrong" {
+    g mut Digraph& = Digraph()
+    g.Add(0, 1)
+    g.Add(1, 0)
+    by Map<I64, I64>
+    all := fn(e I64) Bool { return true }
+    from Vec<I64>
+    from.Push(1)
+    g.Walk(from, false, 10, all, by)
+    from[0] = 0
+    from.Push(0)
+    order := g.Walk(from, false, 10, all, by)
+    assert order.Len() == 2 and g.Chain(0, by).Len() == 0 and g.Chain(1, by).Len() == 1
+    g.Walk(from, true, 10, all, by)
+    assert g.Chain(1, by).Len() == 0
 }
