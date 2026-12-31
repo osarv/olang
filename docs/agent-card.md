@@ -14,7 +14,7 @@ functions, methods, types and fields are Capitalised or lowerCamel as you like, 
 ```olang
 import "std/os"
 
-type Point struct(x I64, y I64) { x, y }          # fields; `{ x, y }` lists what `$p`/`==` show and compare
+type Point struct(x I64, y I64) { x, y }          # `{ x, y }` names which parameters are fields; one left out is only the constructor's. `$p`/`==` use them all
 fn (p Point&) Sum() I64 { return p.x + p.y }       # method: receiver first, `&` = borrowed (read-only)
 fn (p mut Point&) Move(dx I64) { p.x += dx }       # `mut ...&` = borrowed and writable
 
@@ -77,7 +77,8 @@ fn main() {
 ## Errors: no exceptions, no Option, no Result
 
 A function that can fail says so with `?` after its return type, optionally naming error words. A caller must handle
-it: `try` passes the error on (the caller then needs `?` too), `catch` handles it.
+it: `try` passes the error on (the caller then needs `?` too), `catch` handles it. An error word may carry data, `Bad(why String)`:
+raise it with `error E.Bad("...")`, read it with `catch E.Bad e { Println(e.why) }`.
 
 ```olang
 import "std/os"
