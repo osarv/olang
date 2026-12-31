@@ -7,6 +7,7 @@ written `import "std/name"`; a module is one file, and a directory only groups f
 
 | file | what it is |
 |---|---|
+| `digraph.olang` | a directed graph's shape: nodes and edges as numbers, walks and chains (`Add`, `Out`, `In`, `Walk`, `Chain`) |
 | `io.olang` | file descriptors, `Print`/`Println`, `Show` (a value written with its place and given back), buffered `Writer`, `Lines`, buffered `Reader` (`Line`, `Word`, `Next<T>`, `Bytes`, `All`) |
 | `os.olang` | arguments, environment, files and directories, `Exec`/`Start` without a shell (a clean environment, a session of its own, input written while it runs), `Exit`, `ReleaseMemory` (the pooled memory given back to the system) |
 | `filepath.olang` | path text: `Dir`, `Base`, `Ext`, `Join`, `Clean`, `Rel` |
