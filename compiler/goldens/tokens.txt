@@ -2280,6 +2280,7 @@ c8e36c70c127288b 51e3eae9997f4c4d checks/fixtures/cgreview/matcharena.olang
 23ba78a84375f00a 029eaed5bdc5a08c checks/fixtures/checkedbuild/release.olang
 b703627a04b23295 ff953a9329429db5 checks/fixtures/checkedbuild/vecpast.olang
 00a58e84f0bbff95 b69fada6f4516f33 checks/fixtures/chunkpool/budget.olang
+84f3baa5569bc89f 7aab811dc0a4f3ac checks/fixtures/chunkpool/release.olang
 ebf811821bf90dc3 8fce75b5f80a9841 checks/fixtures/cinterop/abi.olang
 0f167929d883f736 90ac425ff5cdef35 checks/fixtures/cinterop/bindimport.olang
 40608cdf9d943712 50b3e475348539aa checks/fixtures/cinterop/callback.olang
@@ -2706,7 +2707,7 @@ eefaed92769b2b0a e564f906e54e7492 compiler/fetch.olang
 b867c3eb9161cf25 6ea30ce349260e6e compiler/fmt.olang
 5f13782668883446 ffba7e1f5912e198 compiler/free.olang
 765cbfdd2c1a3467 db837da95565cc0d compiler/generic.olang
-bea0a9c79b2855a1 23387b7ced100231 compiler/graph.olang
+8a214d74df1835b3 1b0f537f09406f44 compiler/graph.olang
 8f57c76290935ba0 1089c92cda80bf44 compiler/interp.olang
 bc528e9270375437 25bff070745ed39e compiler/jupyter.olang
 275831117231eac8 b6d71244063fc9c4 compiler/lineedit.olang
@@ -2910,6 +2911,7 @@ c1f989ef6c30d305 98a453642bbb0c0b std/chacha.olang
 c163f4e2fac6a8bb 0e919ead47213288 std/csv.olang
 60390e1ec232da2f 042dc0bc231510a0 std/curve25519.olang
 51323c140cfa4866 c1a042fcc1ab6964 std/deque.olang
+124429cd101fbef2 0c57182b7a503de4 std/digraph.olang
 ca5635753069f1f8 a446b89aa8018100 std/ed25519.olang
 c9a567592977f803 42d43d3811e894ce std/ffi.olang
 cf1789ae9071dda1 de6e675c5f56e432 std/filepath.olang

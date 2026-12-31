@@ -49,6 +49,9 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   `uses`, `type` and `member` edges; `find`, `show`, `callers`, `calls`, `outline`, `path`, `impact`, `unused`, `export`.
   Read from tokens, not the checked program, so it answers for code that does not check; a guessed edge is marked `?` and
   drawn only to a method in the same file or one imported. Nothing is cached, so an answer is never stale.
+- **The graph core is `std/digraph` (2026-12-31).** `olang graph` and the typed-network engine (oagent `graph/`)
+  stand on one directed-graph shape (add, out, in, walk, chain), so a fault in a walk is fixed once for both (the
+  user's call).
 - **`olang prove` (B30, the user, 2026-12-29).** Starts Eldprov, found on PATH, with the words after it (`check` where there
   are none). olang holds nothing of how a promise is proved: Eldprov is a product of its own and reads the program through
   B27 and B28. olang's own prover (`docs/prover.md`) stays dropped. `compiler/prove.olang`.
