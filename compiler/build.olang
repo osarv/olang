@@ -931,6 +931,7 @@ fn (c mut Config&) Link(objs Vec<String&>&, bin String&, dyncall Bool, links Vec
         args.Push($"-Wl,-soname," + $filepath.Base(bin))
     }
     args.Push("-o")
+    at := args.Len()
     args.Push(bin)
     for o in objs: args.Push(o)
     for x in links { args.Push(x) }      # X9: after the objects, so a static library's members are found
@@ -962,10 +963,23 @@ fn (c mut Config&) Link(objs Vec<String&>&, bin String&, dyncall Bool, links Vec
     # B3m: ThinLTO's back ends side by side as many as compiles run at once, not one per core - left out of the hash,
     # which says what is linked, not how fast
     if c.Thin: args.Push($"-flto-jobs=" + $c.width())
+    # a program is linked in a directory of this process's own and renamed over bin, so another build of it running
+    # beside this one never starts one half written (B3g). Its name stays bin's, which some linkers write into the
+    # program. A library is linked where it is asked for (macOS records that path), and so is an output that is not a
+    # plain file (-output /dev/null)
+    sweepLinking(bin)
+    own := $bin + "." + $unistd.getpid() + LinkingExt
+    defer: try os.RemoveAll(own) catch os.Error { }
+    linked String& = bin
+    if exports is null and plainOrAbsent(bin) {
+        try os.MkDirAll(own) catch os.Error { error Failed.Reported }
+        linked ~ own + "/" + $filepath.Base(bin)
+    }
+    args[at] ~ linked
     # the ELF linkers write down every file they read - which libz.a or libz.so a -lz found - and the stamp keeps them
-    deps := $bin + ".link.d"
+    deps := $linked + ".link.d"
     if c.Target.Os == "linux" or c.Target.Os == "android": args.Push($"-Wl,--dependency-file=" + $deps)
-    if c.mergesBeforeLink(): try c.linkMerged(args, objs, bin)
+    if c.mergesBeforeLink(): try c.linkMerged(args, objs, linked)
     else {
         out := try os.Output.Exec(...args.ToArray(), capture = false) catch os.Error { error Failed.Reported }
         if out.Status != 0: error Failed.Reported
@@ -973,8 +987,39 @@ fn (c mut Config&) Link(objs Vec<String&>&, bin String&, dyncall Bool, links Vec
     c.Linked++
     libs := c.librariesRead(deps)
     try os.Remove(deps) catch os.Error { }
-    info := try os.FileInfo.Stat(bin) catch os.Error { return }
-    try os.WriteFile(stamp, $h + " " + $info.Size + " " + $info.ModTime + "\n" + $libs) catch os.Error { }
+    # read before the rename, which keeps both: after it bin may be another build's already
+    info := try os.FileInfo.Stat(linked) catch os.Error { return }
+    if linked != bin { try os.Rename(linked, bin) catch os.Error { error Failed.Reported } }
+    writeStamp(stamp, $h + " " + $info.Size + " " + $info.ModTime + "\n" + $libs)
+}
+
+# what ends the name of the directory a program is linked in (Link), its process's number before it
+LinkingExt String& = ".linking"
+
+# removes the directories links of bin were left in by builds that ended part way (ten minutes old, Fresh: no link
+# takes that long)
+fn sweepLinking(bin String&) {
+    dir := filepath.Dir(bin)
+    begins := $filepath.Base(bin) + "."
+    names :~ try os.ReadDir(dir) catch os.Error { return }
+    for n in names {
+        if not n.StartsWith(begins) or not n.EndsWith(LinkingExt): continue
+        info := try os.FileInfo.Stat($dir + "/" + $n) catch os.Error { continue }
+        if info.ModTime < Recent(): try os.RemoveAll($dir + "/" + $n) catch os.Error { }
+    }
+}
+
+# whether path is a plain file, or nothing is there
+fn plainOrAbsent(path String&) Bool {
+    info := try os.FileInfo.Stat(path) catch os.Error { return not os.Exists(path) }
+    return info.Kind == os.FileKind.FILE
+}
+
+# a link's stamp written by way of a temporary renamed into place, so a build reading it never sees half of one
+fn writeStamp(stamp String&, text String&) {
+    tmp := $stamp + "." + $unistd.getpid() + ".tmp"
+    try os.WriteFile(tmp, text) catch os.Error { return }
+    try os.Rename(tmp, stamp) catch os.Error { try os.Remove(tmp) catch os.Error { } }
 }
 
 # the libraries a link read, from the dependency file its linker wrote (a make rule: "bin: \\", then a file a line, a
@@ -1631,8 +1676,7 @@ RunCacheCap := 1 << 30
 # directory in it (its records and ThinLTO's cache, each kept within a cap of its own). Only a cache: what goes is built
 # again where it is wanted
 fn Prune(dir String&, keep String&, cap I64) {
-    Touch(keep)
-    restamp(keep)
+    touchBinary(keep)
     kept Map<String&, Bool>
     kept.Put(filepath.Base(keep), true)
     held := Holdings(dir, 0, false)
@@ -1743,16 +1787,20 @@ fn OnlineCores() I64 {
     }
 }
 
-# the link stamp of bin (linkCurrent's) said again with bin's time as touching left it, so touching a binary to mark it
-# used never makes its next run link it again
-fn restamp(bin String&) {
+# marks the binary bin used (Touch), its link stamp (linkCurrent's) said again with the time touching left it, so
+# marking it never makes its next run link it again. Only a stamp that held bin's size and time before: one of another
+# link, as a build beside this one may leave, stays wrong, and the next run links again
+fn touchBinary(bin String&) {
     stamp := $bin + ".link"
-    text :~ try os.ReadFile(stamp) catch os.Error { return }
-    info := try os.FileInfo.Stat(bin) catch os.Error { return }
+    text :~ try os.ReadFile(stamp) catch os.Error default ""
+    before := try os.FileInfo.Stat(bin) catch os.Error { return }
+    Touch(bin)
     end := try text.FindByte('\n') catch { return }
     words :~ text[:end].Split(" ")
-    if words.Len() != 3: return
-    try os.WriteFile(stamp, $words[0] + " " + $info.Size + " " + $info.ModTime + $text[end:]) catch os.Error { }
+    if words.Len() != 3 or words[1] != $before.Size or words[2] != $before.ModTime: return
+    info := try os.FileInfo.Stat(bin) catch os.Error { return }
+    if info.Size != before.Size: return
+    writeStamp(stamp, $words[0] + " " + $info.Size + " " + $info.ModTime + $text[end:])
 }
 
 # where olang keeps what it builds for itself from one run to the next - interpret's programs ("run"), the prompt's
@@ -2182,6 +2230,41 @@ test "a build compiles and links only what changed: modules, -define, the target
     # (built, scripting mode runs the program in this process's place, B3g: the evaluated path is the one that returns)
     c.Evaluated = true
     assert Interpret(fe, c, "app.olang", Array<String&>["a", "b"], d) == 2
+}
+
+test "B3g: while a program is linked again, the one there is still the whole previous one" {
+    clang := target.FindClang()
+    if clang == "": return
+    dir :~ try os.MkTemp("", "olang-linking-")
+    defer: try os.RemoveAll(dir) catch os.Error { }
+    d := diag.Diagnostics(false)
+    # a clang that, at a link, leaves its output half written, runs the program there and notes the status
+    slow := $dir + "/clang"
+    during := $dir + "/during"
+    script := ("#!/bin/sh\nout=; prev=; compiling=\nfor a in \"$@\"; do [ \"$prev\" = -o ] && out=$a; [ \"$a\" = -c ] && compiling=1; prev=$a; done\n" + $
+            "if [ -z \"$compiling\" ] && [ -n \"$out\" ] && [ -e " + $dir + "/app ]; then echo 'exit 7' > \"$out\"; " + $
+            $dir + "/app; echo $? > " + $during + "; fi\nexec " + $os.Quote(clang) + " \"$@\"\n")
+    try os.WriteFile(slow, script)
+    assert (try os.Output.Exec("chmod", "+x", slow)).Status == 0
+    c := Config()
+    c.Dir ~ dir
+    c.Clang ~ slow
+    c.Quiet = true
+    c.Target = try target.Target.Resolve("native", clang, false, d)
+    fe := stubFrontend()
+    bin := $dir + "/app"
+    assert BuildProgram(fe, c, "app.olang", d) == 0, $"first build: " + $d.Render()
+    fe.Edit = 1
+    assert BuildProgram(fe, c, "app.olang", d) == 0, $"second build: " + $d.Render()
+    assert try os.ReadFile(during) == "41\n" and statusOf(bin) == 42
+    left :~ try os.ReadDir(dir)
+    assert not left.Some(fn(n String&) Bool { return n.EndsWith(LinkingExt) or n.EndsWith(".tmp") })
+    # a stamp of another link is not made the binary's by marking it used: the next build links again
+    stamp :~ try os.ReadFile($bin + ".link")
+    try os.WriteFile(bin, "#!/bin/sh\nexit 9\n")
+    touchBinary(bin)
+    assert try os.ReadFile($bin + ".link") == stamp
+    assert BuildProgram(fe, c, "app.olang", d) == 0 and statusOf(bin) == 42
 }
 
 test "B3j: an object another directory's build left in the store is taken from it, never compiled again" {
