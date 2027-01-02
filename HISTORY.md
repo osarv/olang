@@ -45574,7 +45574,7 @@ Found by the app's start-up work: running a not yet built `.olang` file twice at
 `error[B3g]: the program cannot be run: it cannot be started` (6 of 16 runs; 7 of 8 pairs when reproduced). Objects were
 already compiled to a file of the process's own and renamed into place (B3k), but the link wrote the program straight at
 its name in the shared cache, so one run started it while the other was still writing it. A program is now linked in a
-directory of the process's own beside it (the name kept, which some linkers write into the program) and renamed over it,
+new directory beside it (the name kept, which some linkers write into the program) and renamed over it,
 and the link's stamp is written the same way. Libraries, and an output that is no plain file (`-output /dev/null`), are
 linked in place as before. Marking a cached program used no longer rewrites a stamp that did not match it before, which
 could have made another build's program pass for this one's. Regression: `compiler/build.olang`, "B3g: while a program

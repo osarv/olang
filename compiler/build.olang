@@ -963,18 +963,20 @@ fn (c mut Config&) Link(objs Vec<String&>&, bin String&, dyncall Bool, links Vec
     # B3m: ThinLTO's back ends side by side as many as compiles run at once, not one per core - left out of the hash,
     # which says what is linked, not how fast
     if c.Thin: args.Push($"-flto-jobs=" + $c.width())
-    # a program is linked in a directory of this process's own and renamed over bin, so another build of it running
-    # beside this one never starts one half written (B3g). Its name stays bin's, which some linkers write into the
-    # program. A library is linked where it is asked for (macOS records that path), and so is an output that is not a
-    # plain file (-output /dev/null)
-    sweepLinking(bin)
-    own := $bin + "." + $unistd.getpid() + LinkingExt
-    defer: try os.RemoveAll(own) catch os.Error { }
-    linked String& = bin
+    # a program is linked in a new directory beside bin and renamed over it, so another build of it running beside this
+    # one never starts one half written (B3g). Its name stays bin's, which some linkers write into the program. A library
+    # is linked where it is asked for (macOS records that path), and so is an output that is not a plain file
+    # (-output /dev/null, a symlink) or whose directory takes no new one (the linker then says what is wrong)
+    own String& = ""
     if exports is null and plainOrAbsent(bin) {
-        try os.MkDirAll(own) catch os.Error { error Failed.Reported }
-        linked ~ own + "/" + $filepath.Base(bin)
+        sweepLinking(filepath.Dir(bin), $filepath.Base(bin) + LinkingExt)
+        own ~ try os.MkTemp(filepath.Dir(bin), $filepath.Base(bin) + LinkingExt) catch os.Error default ""
     }
+    defer {
+        if own != "": try os.RemoveAll(own) catch os.Error { }
+    }
+    linked String& = bin
+    if own != "": linked ~ $own + "/" + $filepath.Base(bin)
     args[at] ~ linked
     # the ELF linkers write down every file they read - which libz.a or libz.so a -lz found - and the stamp keeps them
     deps := $linked + ".link.d"
@@ -988,37 +990,43 @@ fn (c mut Config&) Link(objs Vec<String&>&, bin String&, dyncall Bool, links Vec
     libs := c.librariesRead(deps)
     try os.Remove(deps) catch os.Error { }
     # read before the rename, which keeps both: after it bin may be another build's already
-    info := try os.FileInfo.Stat(linked) catch os.Error { return }
+    # no program where the link said it wrote one is a failed link, never bin left as it was
+    info := try os.FileInfo.Stat(linked) catch os.Error {
+        if linked != bin: error Failed.Reported
+        return
+    }
     if linked != bin { try os.Rename(linked, bin) catch os.Error { error Failed.Reported } }
     writeStamp(stamp, $h + " " + $info.Size + " " + $info.ModTime + "\n" + $libs)
 }
 
-# what ends the name of the directory a program is linked in (Link), its process's number before it
-LinkingExt String& = ".linking"
+# what follows bin's name in the name of a directory it is linked in (Link), os.MkTemp's six characters after it
+LinkingExt String& = ".linking-"
 
-# removes the directories links of bin were left in by builds that ended part way (ten minutes old, Fresh: no link
-# takes that long)
-fn sweepLinking(bin String&) {
-    dir := filepath.Dir(bin)
-    begins := $filepath.Base(bin) + "."
+# removes the directories in dir, begun as begins says, that links were left in by builds that ended part way: an hour
+# old, which no link takes
+fn sweepLinking(dir String&, begins String&) {
+    old := time.Wall() - 3600 * 1000000000
     names :~ try os.ReadDir(dir) catch os.Error { return }
     for n in names {
-        if not n.StartsWith(begins) or not n.EndsWith(LinkingExt): continue
+        if not n.StartsWith(begins) or not n.Contains(LinkingExt): continue
         info := try os.FileInfo.Stat($dir + "/" + $n) catch os.Error { continue }
-        if info.ModTime < Recent(): try os.RemoveAll($dir + "/" + $n) catch os.Error { }
+        if info.Kind == os.FileKind.DIR and info.ModTime < old: try os.RemoveAll($dir + "/" + $n) catch os.Error { }
     }
 }
 
-# whether path is a plain file, or nothing is there
+# whether path is a plain file itself, no symlink, or nothing is there
 fn plainOrAbsent(path String&) Bool {
-    info := try os.FileInfo.Stat(path) catch os.Error { return not os.Exists(path) }
-    return info.Kind == os.FileKind.FILE
+    info := try os.FileInfo.Lstat(path) catch os.Error { return not os.Exists(path) }
+    return info.Kind == os.FileKind.FILE and not info.IsLink
 }
 
 # a link's stamp written by way of a temporary renamed into place, so a build reading it never sees half of one
 fn writeStamp(stamp String&, text String&) {
     tmp := $stamp + "." + $unistd.getpid() + ".tmp"
-    try os.WriteFile(tmp, text) catch os.Error { return }
+    try os.WriteFile(tmp, text) catch os.Error {
+        try os.Remove(tmp) catch os.Error { }
+        return
+    }
     try os.Rename(tmp, stamp) catch os.Error { try os.Remove(tmp) catch os.Error { } }
 }
 
@@ -1677,6 +1685,7 @@ RunCacheCap := 1 << 30
 # again where it is wanted
 fn Prune(dir String&, keep String&, cap I64) {
     touchBinary(keep)
+    sweepLinking(dir, "")
     kept Map<String&, Bool>
     kept.Put(filepath.Base(keep), true)
     held := Holdings(dir, 0, false)
@@ -2258,13 +2267,19 @@ test "B3g: while a program is linked again, the one there is still the whole pre
     assert BuildProgram(fe, c, "app.olang", d) == 0, $"second build: " + $d.Render()
     assert try os.ReadFile(during) == "41\n" and statusOf(bin) == 42
     left :~ try os.ReadDir(dir)
-    assert not left.Some(fn(n String&) Bool { return n.EndsWith(LinkingExt) or n.EndsWith(".tmp") })
+    assert not left.Some(fn(n String&) Bool { return n.Contains(LinkingExt) or n.EndsWith(".tmp") })
     # a stamp of another link is not made the binary's by marking it used: the next build links again
     stamp :~ try os.ReadFile($bin + ".link")
     try os.WriteFile(bin, "#!/bin/sh\nexit 9\n")
     touchBinary(bin)
     assert try os.ReadFile($bin + ".link") == stamp
     assert BuildProgram(fe, c, "app.olang", d) == 0 and statusOf(bin) == 42
+    # what an ended link left goes once it is an hour old, and nothing else does; a symlink is no plain file
+    for n in Array<String&>["app.linking-old", "app.linking-new", "app.linking"]: try os.MkDir($dir + "/" + $n)
+    assert os.Run("cd " + $os.Quote(dir) + " && touch -d @1001 app.linking-old app.linking && ln -s app sym") == 0
+    sweepLinking(dir, "")
+    assert not os.Exists($dir + "/app.linking-old") and os.Exists($dir + "/app.linking-new") and os.Exists($dir + "/app.linking")
+    assert plainOrAbsent(bin) and plainOrAbsent($dir + "/none") and not plainOrAbsent($dir + "/sym") and not plainOrAbsent(dir)
 }
 
 test "B3j: an object another directory's build left in the store is taken from it, never compiled again" {
