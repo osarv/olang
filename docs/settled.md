@@ -110,7 +110,8 @@ moved 2026-10-17"). "(the user's call)" marks a decision the user made; the rest
   then olang run FILE builds and runs").** `olang [options] f.olang args...` builds as `build` does by default (unchecked,
   -O3, LTO - reversing 2026-11-13's -quick; `-quick` and `-checked` are options, as of build, compile, run, the prompt and the
   kernel) into `$XDG_CACHE_HOME/olang/run` (objects reused, B3i; nothing in the working directory; kept within 1 GiB, the
-  oldest files going first), unread locals and unused imports warnings (D3b/M5a), then runs it (its status,
+  oldest files going first; a program is linked aside and renamed into place, so runs side by side never start a
+  half-written one, 2027-01-02), unread locals and unused imports warnings (D3b/M5a), then runs it (its status,
   `#!/usr/bin/env olang` scripts). **`olang run f.olang args...`** builds exactly as `build` does, into `build/`, `-output`
   (B3h) allowed, and runs it. The `interpret` mode and `-evaluate` are gone from the command line (B3e).
 - **`olang format [-check]` (B13)** rewrites files in one gofmt-style layout, no options; only whitespace changes.

@@ -8932,7 +8932,8 @@ would stand (one ending in `.ipynb` is a notebook, run as B24 says) - builds the
 optimization, B2d; `-quick`, B2g, and `-checked`, E16g, are its options, and `-debug`, `-race`, `-sanitize` and `-memory` apply as
 to `build`) but **into olang's own cache** - the directory `olang/run` of `$XDG_CACHE_HOME`, else of `~/.cache` - rather
 than into `build/`: every module's object is reused there while current (B3i), the binary is named by the file and where
-it is run from, and nothing is written beside the program or in the working directory. The cache is kept within 1 GiB,
+it is run from, and nothing is written beside the program or in the working directory. A program is linked aside
+and renamed into place, so runs of one file started side by side do not start each other's half-written programs. The cache is kept within 1 GiB,
 the files used longest ago going first, never the program just built (B3i's caps). The program is analyzed as under `build`, `main`
 required (B4), but for an unread local (D3b), an unused import (M5a), which are only untidy, and a condition the same on
 every build (S8a), which a script switches code with: each is a **warning**, a
